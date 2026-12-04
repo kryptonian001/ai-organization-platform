@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
+  <Project Path="Organization.Contracts/Organization.Contracts/Organization.Contracts.csproj" Id="562ec690-d543-43db-86ae-8be194f7ab47" />
+</Solution>
