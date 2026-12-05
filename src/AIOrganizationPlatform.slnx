@@ -1,4 +1,10 @@
 <Solution>
-  <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
-  <Project Path="Organization.Contracts/Organization.Contracts/Organization.Contracts.csproj" Id="562ec690-d543-43db-86ae-8be194f7ab47" />
+  <Folder Name="/src/">
+    <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
+    <Project Path="Organization.Application/Organization.Application/Organization.Application.csproj" Id="69188b4b-3076-48f8-9cdc-e8de662141cb" />
+    <Project Path="Organization.Contracts/Organization.Contracts/Organization.Contracts.csproj" Id="562ec690-d543-43db-86ae-8be194f7ab47" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests/AgentEvaluationTests.csproj" Id="a2bf7d63-9f92-48b5-91fc-86e9a57849df" />
+  </Folder>
 </Solution>

@@ -5,7 +5,10 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using OpenAI.Chat;
+using Organization.Application.Services;
+using Organization.Application.Services.Delegation;
 using Organization.Contracts.Models;
+using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Tools;
 using System.ClientModel;
 using System.ComponentModel;
@@ -72,6 +75,10 @@ builder.AddAIAgent("CTO", (sp, key) => new ChatClientAgent(
 builder.AddIncidentWorkflowAgents()
        .AddIncidentInvestigationWorkflow();
 
+builder.Services.AddScoped<
+    IDelegationService,
+    DelegationService>();
+
 // Register services for OpenAI responses and conversations (also required for DevUI)
 builder.Services.AddOpenAIResponses();
 builder.Services.AddOpenAIConversations();
@@ -93,6 +100,35 @@ app.MapOpenAIConversations();
 
 if (builder.Environment.IsDevelopment())
 {
+    app.MapPost("/test/cto/delegate", async (
+    DelegationRequest request,
+    IDelegationService delegationService,
+    CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var result = await delegationService.ExecuteAsync(
+                request,
+                cancellationToken);
+
+            return Results.Ok(result);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Invalid delegation request."
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Problem(
+                title: "Delegation execution rejected or failed.",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+    });
+
     app.MapPost("/test/workflows/incident", async (
     [FromKeyedServices("incident-investigation-agent")]
         AIAgent workflowAgent,
