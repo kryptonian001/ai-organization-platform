@@ -1,0 +1,95 @@
+﻿using AgentEvaluationTests.Infrastructure;
+using Organization.Contracts.Models.Delegation;
+using Xunit;
+
+namespace AgentEvaluationTests.Delegation;
+
+public sealed class DelegationCancellationTests
+{
+    [Fact]
+    public async Task DEL_REL_005_Cancellation_StopsExecution()
+    {
+        await using var fixture = new AgentTestFixture();
+
+        using var cancellationSource =
+            new CancellationTokenSource();
+
+        var employeeStarted = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cancellationObserved =
+            new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var plan = DelegationTestData.CreatePlan(
+            DelegationTestData.CreateAssignment(1, "SRE"),
+            DelegationTestData.CreateAssignment(
+                2, "SoftwareEngineer"));
+
+        DelegationTestData.RegisterCto(fixture, plan);
+
+        fixture.RegisterAgent(
+            "SRE",
+            async (_, _, cancellationToken) =>
+            {
+                employeeStarted.TrySetResult(true);
+
+                try
+                {
+                    await Task.Delay(
+                        Timeout.InfiniteTimeSpan,
+                        cancellationToken);
+
+                    return MockChatClientFactory.CreateResponse(
+                        "Unexpected completion.");
+                }
+                catch (OperationCanceledException)
+                {
+                    cancellationObserved.TrySetResult(true);
+                    throw;
+                }
+            });
+
+        fixture.RegisterTextAgent(
+            "SoftwareEngineer",
+            "Unexpected execution.");
+
+        var service = fixture.Build();
+
+        var execution = service.ExecuteAsync(
+            new DelegationRequest("Investigate incident."),
+            cancellationSource.Token);
+
+        try
+        {
+            await employeeStarted.Task.WaitAsync(
+                TimeSpan.FromSeconds(5));
+
+            cancellationSource.Cancel();
+
+            await Assert.ThrowsAnyAsync<
+                OperationCanceledException>(
+                async () =>
+                {
+                    await execution.WaitAsync(
+                        TimeSpan.FromSeconds(5));
+                });
+
+            Assert.True(
+                await cancellationObserved.Task.WaitAsync(
+                    TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(1, fixture.Tracker.Count("SRE"));
+
+            Assert.Equal(
+                0,
+                fixture.Tracker.Count("SoftwareEngineer"));
+
+            Assert.Equal(1, fixture.Tracker.Count("CTO"));
+        }
+        finally
+        {
+            cancellationSource.Cancel();
+        }
+    }
+}
