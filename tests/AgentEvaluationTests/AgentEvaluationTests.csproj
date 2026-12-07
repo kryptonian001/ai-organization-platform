@@ -10,7 +10,8 @@
   <ItemGroup>
 	  <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
 	<PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
-    <PackageReference Include="coverlet.collector" Version="10.1.1">
+	<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
+	<PackageReference Include="coverlet.collector" Version="10.1.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -32,12 +33,14 @@
 
   <ItemGroup>
     <Folder Include="Budget\" />
-    <Folder Include="Usage\" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\Organization.Application\Organization.Application.csproj" />
-    <ProjectReference Include="..\..\..\src\Organization.Contracts\Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Agents.Runtime\Agents.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Agents.WebAPI\Agents.WebAPI.csproj" />
+    <ProjectReference Include="..\..\src\Organization.Application\Organization.Application.csproj" />
+    <ProjectReference Include="..\..\src\Organization.Contracts\Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Organization.Infrastructure\Organization.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

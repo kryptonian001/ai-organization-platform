@@ -2,8 +2,13 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services;
 using Organization.Application.Services.Delegation;
+
+using Agents.Runtime.Context;
+using Agents.Runtime.Middleware;
+using Organization.Infrastructure.Usage;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -13,6 +18,9 @@ public sealed class AgentTestFixture : IAsyncDisposable
 
     private readonly Dictionary<string, Mock<IChatClient>>
         _clients = new(StringComparer.Ordinal);
+
+    public InMemoryUsageRecorder UsageRecorder { get; }
+    = new();
 
     private ServiceProvider? _provider;
     private AsyncServiceScope? _scope;
@@ -26,6 +34,11 @@ public sealed class AgentTestFixture : IAsyncDisposable
         _services.AddScoped<
             IDelegationService,
             DelegationService>();
+
+        _services.AddSingleton<UsageExecutionContext>();
+        _services.AddSingleton<IUsageExecutionContext>(
+            sp => sp.GetRequiredService<UsageExecutionContext>());
+        _services.AddSingleton<IUsageRecorder>(UsageRecorder);
     }
 
     public void RegisterAgent(
@@ -51,11 +64,24 @@ public sealed class AgentTestFixture : IAsyncDisposable
 
         _services.AddKeyedSingleton<AIAgent>(
             employeeRole,
-            (_, _) => new ChatClientAgent(
-                mockClient.Object,
-                name: employeeRole,
-                instructions:
-                    $"You are the {employeeRole}."));
+            (sp, _) =>
+            {
+                var trackedClient =
+                    new UsageTrackingChatClient(
+                        mockClient.Object,
+                        sp.GetRequiredService<IUsageRecorder>(),
+                        sp.GetRequiredService<
+                            UsageExecutionContext>(),
+                        employeeRole,
+                        "Mock",
+                        "test-model");
+
+                return new ChatClientAgent(
+                    trackedClient,
+                    name: employeeRole,
+                    instructions:
+                        $"You are the {employeeRole}.");
+            });
     }
 
     public void RegisterTextAgent(
