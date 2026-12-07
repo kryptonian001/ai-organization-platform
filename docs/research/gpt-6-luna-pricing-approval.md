@@ -5,12 +5,13 @@
 - Approval reference: FIN-CATALOG-003-APPROVAL-001
 - Approver identity: OWNER-0001
 - Approver role: Human CEO
-- Approval date: December 6, 2026
+- Approval date: December 6, 2026 (owner's local date)
+- Approval recorded (`ApprovedAt`, UTC): `2026-12-07T02:21:26.8985364+00:00`
 - Approval status: Approved
-- Verification date: December 5, 2026
-- Verification evidence: FIN-CATALOG-002 independent evaluation
+- Verification evidence date: December 5, 2026; FIN-CATALOG-002 independent evaluation
+- Configuration `VerifiedAt` marker (UTC): `2026-12-06T08:00:00.0000000+00:00` (the migration script's conservative marker, not an observed verification timestamp)
 - Provider-effective date: Unknown
-- Organization-effective date: December 7, 2026, 00:00 UTC
+- Organization-effective (`EffectiveFrom`, UTC): `2026-12-07T02:21:26.8985364+00:00`
 
 ## Human authorization
 
