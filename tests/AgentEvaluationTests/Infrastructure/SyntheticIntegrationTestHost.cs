@@ -14,7 +14,7 @@ internal static class SyntheticIntegrationTestHost
         "Financial:Pricing:Entries:0:";
 
     internal static Dictionary<string, string?> CreateSettings(
-        string? model = "test-model",
+        string? model = "gpt-6-luna",
         string? apiKey = "test-key")
     {
         return new Dictionary<string, string?>
@@ -46,7 +46,8 @@ internal static class SyntheticIntegrationTestHost
     internal static void Configure(
         IWebHostBuilder builder,
         string environment,
-        IReadOnlyDictionary<string, string?> settings)
+        IReadOnlyDictionary<string, string?> settings,
+        ExternalProviderRequestGuard? requestGuard = null)
     {
         builder.UseEnvironment(environment);
         builder.ConfigureAppConfiguration((_, configuration) =>
@@ -58,7 +59,14 @@ internal static class SyntheticIntegrationTestHost
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<OpenAIClientOptions>();
-            services.AddSingleton<ExternalProviderRequestGuard>();
+            if (requestGuard is null)
+            {
+                services.AddSingleton<ExternalProviderRequestGuard>();
+            }
+            else
+            {
+                services.AddSingleton(requestGuard);
+            }
             services.AddSingleton<OpenAIClientOptions>(sp =>
                 new OpenAIClientOptions
                 {

@@ -107,9 +107,13 @@ public sealed class FinancialCompositionTests
                     "unregistered-model"
             };
 
+        using var requestGuard = new ExternalProviderRequestGuard();
         await using var factory =
             new FinancialWebApplicationFactory(
-                configurationOverrides: overrides);
+                configurationOverrides: overrides)
+            {
+                RequestGuard = requestGuard
+            };
 
         var exception = Record.Exception(
             () =>
@@ -119,9 +123,11 @@ public sealed class FinancialCompositionTests
 
         Assert.NotNull(exception);
 
-        AssertPricingStartupFailure(
-            exception,
-            "unregistered-model");
+        Assert.Contains(
+            "Only the OpenAI model 'gpt-6-luna' is authorized.",
+            exception.ToString(),
+            StringComparison.Ordinal);
+        Assert.Equal(0, requestGuard.RequestCount);
     }
 
     [Fact]

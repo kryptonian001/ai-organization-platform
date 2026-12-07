@@ -12,10 +12,12 @@ namespace AgentEvaluationTests.Infrastructure;
 public sealed class FinancialWebApplicationFactory
     : WebApplicationFactory<Program>
 {
-    public const string TestModel = "test-model";
+    public const string TestModel = "gpt-6-luna";
 
     public const string PricingPrefix =
         "Financial:Pricing:Entries:0:";
+
+    internal ExternalProviderRequestGuard? RequestGuard { get; init; }
 
     private readonly string _environment;
 
@@ -66,7 +68,8 @@ public sealed class FinancialWebApplicationFactory
         SyntheticIntegrationTestHost.Configure(
             builder,
             _environment,
-            settings);
+            settings,
+            RequestGuard);
 
         builder.ConfigureTestServices(
             services =>

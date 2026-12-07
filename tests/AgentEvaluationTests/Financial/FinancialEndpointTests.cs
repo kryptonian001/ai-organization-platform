@@ -28,7 +28,8 @@ public sealed class FinancialEndpointTests
         RecordUsage(
             factory,
             executionId,
-            FinancialTestData.CreateUsage());
+            FinancialTestData.CreateUsage(
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         var result = await client
             .GetFromJsonAsync<UsageCostSummary>(
@@ -106,7 +107,8 @@ public sealed class FinancialEndpointTests
             factory,
             executionId,
             FinancialTestData.CreateUsage(
-                cached: null));
+                cached: null,
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         var result = await client
             .GetFromJsonAsync<UsageCostSummary>(
@@ -231,13 +233,15 @@ public sealed class FinancialEndpointTests
         RecordUsage(
             factory,
             executionId,
-            FinancialTestData.CreateUsage());
+            FinancialTestData.CreateUsage(
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         RecordUsage(
             factory,
             executionId,
             FinancialTestData.CreateUsage(
-                cached: null));
+                cached: null,
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         RecordUsage(
             factory,
@@ -343,7 +347,8 @@ public sealed class FinancialEndpointTests
         RecordUsage(
             factory,
             executionId,
-            FinancialTestData.CreateUsage());
+            FinancialTestData.CreateUsage(
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         using var response = await client.GetAsync(
             GetCostUrl(executionId),
@@ -408,7 +413,8 @@ public sealed class FinancialEndpointTests
         RecordUsage(
             factory,
             executionId,
-            FinancialTestData.CreateUsage());
+            FinancialTestData.CreateUsage(
+                actualModel: FinancialWebApplicationFactory.TestModel));
 
         using var response = await client.GetAsync(
             GetCostUrl(executionId),

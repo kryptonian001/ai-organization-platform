@@ -37,6 +37,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Agents.Runtime\Agents.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\AI.OpenAI\AI.OpenAI.csproj" />
     <ProjectReference Include="..\..\src\Agents.WebAPI\Agents.WebAPI.csproj" />
     <ProjectReference Include="..\..\src\Organization.Application\Organization.Application.csproj" />
     <ProjectReference Include="..\..\src\Organization.Contracts\Organization.Contracts.csproj" />

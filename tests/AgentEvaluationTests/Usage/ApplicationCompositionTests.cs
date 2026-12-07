@@ -17,7 +17,8 @@ namespace AgentEvaluationTests.Usage;
 public sealed class ApplicationCompositionTests
 {
     private static WebApplicationFactory<Program> CreateFactory(
-        string? model = "test-model", string? apiKey = "test-key")
+        string? model = "gpt-6-luna", string? apiKey = "test-key",
+        ExternalProviderRequestGuard? requestGuard = null)
     {
         var settings = SyntheticIntegrationTestHost
             .CreateSettings(model, apiKey);
@@ -27,7 +28,8 @@ public sealed class ApplicationCompositionTests
                 SyntheticIntegrationTestHost.Configure(
                     builder,
                     "Production",
-                    settings));
+                    settings,
+                    requestGuard));
     }
 
     [Theory]
@@ -56,7 +58,7 @@ public sealed class ApplicationCompositionTests
         Assert.IsType<InMemoryModelPricingCatalog>(catalog);
         var price = catalog.Find(
             "OpenAI",
-            "test-model",
+            "gpt-6-luna",
             ProcessingTiers.Standard,
             DateTimeOffset.UtcNow);
 
@@ -68,7 +70,7 @@ public sealed class ApplicationCompositionTests
             ProcessingTiers.Standard,
             DateTimeOffset.UtcNow));
         Assert.Null(catalog.Find(
-            "OpenAI", "gpt-6-luna", ProcessingTiers.Standard, DateTimeOffset.UtcNow));
+            "OpenAI", "test-model", ProcessingTiers.Standard, DateTimeOffset.UtcNow));
         Assert.Null(catalog.Find(
             "OpenAI", "gpt-6-luna", ProcessingTiers.Fast, DateTimeOffset.UtcNow));
     }
@@ -76,7 +78,8 @@ public sealed class ApplicationCompositionTests
     [Fact]
     public async Task USGH_007_ExternalProviderRequestsAreBlocked()
     {
-        await using var factory = CreateFactory();
+        using var requestGuard = new ExternalProviderRequestGuard();
+        await using var factory = CreateFactory(requestGuard: requestGuard);
         var client = factory.Services
             .GetRequiredKeyedService<IChatClient>("CTO");
 
@@ -89,10 +92,8 @@ public sealed class ApplicationCompositionTests
 
         Assert.NotNull(exception);
         Assert.True(ContainsProviderRequestBlock(exception));
-        Assert.True(
-            factory.Services
-                .GetRequiredService<ExternalProviderRequestGuard>()
-                .RequestCount > 0);
+        Assert.Same(requestGuard, factory.Services.GetRequiredService<ExternalProviderRequestGuard>());
+        Assert.True(requestGuard.RequestCount > 0);
         var record = Assert.Single(
             factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
         Assert.Equal(ProcessingTiers.Standard, record.RequestedProcessingTier);
@@ -151,6 +152,7 @@ public sealed class ApplicationCompositionTests
     [Theory]
     [InlineData(null, "test-key", "OpenAI:Model")]
     [InlineData("test-model", null, "OpenAI:ApiKey")]
+    [InlineData("gpt-6-luna", null, "OpenAI:ApiKey")]
     public async Task USGH_006_MissingConfigurationFailsStartup(
         string? model, string? apiKey, string missingKey)
     {

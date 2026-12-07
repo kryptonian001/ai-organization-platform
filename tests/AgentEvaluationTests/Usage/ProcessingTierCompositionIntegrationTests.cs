@@ -18,7 +18,8 @@ public sealed class ProcessingTierCompositionIntegrationTests
 {
     private static WebApplicationFactory<Program> CreateFactory(
         SyntheticOpenAIResponseHandler? handler = null,
-        IReadOnlyDictionary<string, string?>? overrides = null)
+        IReadOnlyDictionary<string, string?>? overrides = null,
+        ExternalProviderRequestGuard? requestGuard = null)
     {
         var settings = SyntheticIntegrationTestHost.CreateSettings("gpt-6-luna", "synthetic-test-key");
         if (overrides is not null)
@@ -30,7 +31,7 @@ public sealed class ProcessingTierCompositionIntegrationTests
         }
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            SyntheticIntegrationTestHost.Configure(builder, "Development", settings);
+            SyntheticIntegrationTestHost.Configure(builder, "Development", settings, requestGuard);
             if (handler is not null)
             {
                 builder.ConfigureTestServices(services =>
@@ -75,9 +76,13 @@ public sealed class ProcessingTierCompositionIntegrationTests
     [InlineData("Financial:Pricing:Entries:0:ProcessingTier", "Fast", "No effective pricing definition exists")]
     public async Task FIN_COMP_002_005_InvalidConfigurationFailsStartup(string key, string? value, string expected)
     {
-        await using var factory = CreateFactory(overrides: new Dictionary<string, string?> { [key] = value });
+        using var requestGuard = new ExternalProviderRequestGuard();
+        await using var factory = CreateFactory(
+            overrides: new Dictionary<string, string?> { [key] = value },
+            requestGuard: requestGuard);
         var exception = Assert.ThrowsAny<Exception>(() => factory.Services);
         Assert.Contains(expected, exception.ToString(), StringComparison.Ordinal);
+        Assert.Equal(0, requestGuard.RequestCount);
     }
 
     [Fact]
