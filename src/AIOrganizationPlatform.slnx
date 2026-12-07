@@ -4,12 +4,15 @@
     <Project Path="Agents.Runtime/Agents.Runtime.csproj" />
     <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
   </Folder>
+  <Folder Name="/src/AI/">
+    <Project Path="AI.OpenAI/AI.OpenAI/AI.OpenAI.csproj" Id="f1448230-3ee2-4f4a-bfa7-f680cdc87db2" />
+  </Folder>
   <Folder Name="/src/Organization/">
     <Project Path="Organization.Application/Organization.Application.csproj" />
     <Project Path="Organization.Contracts/Organization.Contracts.csproj" />
     <Project Path="Organization.Infrastructure/Organization.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests/AgentEvaluationTests.csproj" Id="a2bf7d63-9f92-48b5-91fc-86e9a57849df" />
+    <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests.csproj" />
   </Folder>
 </Solution>

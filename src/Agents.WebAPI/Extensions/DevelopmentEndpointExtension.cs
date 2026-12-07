@@ -1,0 +1,291 @@
+﻿using Microsoft.Agents.AI;
+using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Usage;
+using Organization.Application.Services.Delegation;
+using Organization.Contracts.Financial;
+using Organization.Contracts.Models;
+using Organization.Contracts.Models.Delegation;
+
+namespace Agents.WebAPI.Extensions;
+
+public static class DevelopmentEndpointExtension
+{
+    public static void MapDevelopmentEndpoints(this WebApplication app)
+    {
+
+        app.MapGet(
+            "/test/usage/{executionId:guid}/cost",
+            (
+                Guid executionId,
+                IUsageRecorder recorder,
+                IUsageCostCalculator calculator,
+                IUsageCostAggregator aggregator) =>
+            {
+                if (executionId == Guid.Empty)
+                {
+                    return Results.BadRequest(
+                        "Execution ID is required.");
+                }
+
+                var records =
+                    recorder.GetRecords(executionId);
+
+                if (records.Count == 0)
+                {
+                    return Results.NotFound();
+                }
+
+                var costs = records
+                    .Select(calculator.Calculate)
+                    .ToArray();
+
+                var summary =
+                    aggregator.Aggregate(
+                        executionId,
+                        costs);
+
+                return Results.Ok(summary);
+            });
+
+        app.MapGet(
+        "/test/usage",
+        (IUsageRecorder recorder) =>
+        {
+            return Results.Ok(recorder.GetRecords());
+        });
+
+        app.MapGet(
+            "/test/usage/{executionId:guid}",
+            (
+                Guid executionId,
+                IUsageRecorder recorder
+            ) =>
+            {
+                return Results.Ok(
+                    recorder.GetRecords(executionId));
+            });
+
+        app.MapPost("/test/cto/delegate", async (
+        DelegationRequest request,
+        IDelegationService delegationService,
+        CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var result = await delegationService.ExecuteAsync(
+                    request,
+                    cancellationToken);
+
+                return Results.Ok(result);
+            }
+            catch (ArgumentException)
+            {
+                return Results.BadRequest(new
+                {
+                    Error = "Invalid delegation request."
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Problem(
+                    title: "Delegation execution rejected or failed.",
+                    detail: ex.Message,
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+        });
+
+        app.MapPost("/test/workflows/incident", async (
+        [FromKeyedServices("incident-investigation-agent")]
+        AIAgent workflowAgent,
+        IncidentTestRequest request,
+        IUsageExecutionContext usageExecutionContext,
+        CancellationToken cancellationToken) =>
+        {
+            var executionId = Guid.NewGuid();
+            using var executionScope = usageExecutionContext.BeginScope(executionId);
+            var startedAt = DateTimeOffset.UtcNow;
+
+            var response = await workflowAgent.RunAsync(
+                request.IncidentDetails,
+                cancellationToken: cancellationToken);
+
+            var completedAt = DateTimeOffset.UtcNow;
+
+            return Results.Ok(new
+            {
+                Workflow = "incident-investigation",
+                ExecutionId = executionId,
+                StartedAt = startedAt,
+                CompletedAt = completedAt,
+                DurationMilliseconds =
+                    (completedAt - startedAt).TotalMilliseconds,
+                Response = response.Text
+            });
+        });
+
+        //app.MapGet("/test/cto/assessment", async (
+        //[FromKeyedServices("CTO")] AIAgent agent,
+        //CancellationToken cancellationToken) =>
+        //{
+        //    var response = await agent.RunAsync<CtoAssessment>(
+        //        """
+        //    Retrieve the current organizational information
+        //    using your available tools.
+
+        //    Assess the organization and identify its risks.
+
+        //    Recommend three development priorities in
+        //    order of importance.
+
+        //    Identify whether any recommendations require
+        //    human approval.
+        //    """,
+        //        cancellationToken: cancellationToken);
+
+        //    return Results.Ok(response.Result);
+        //});
+
+        //app.MapGet("/test/cto/session", async (
+        //[FromKeyedServices("CTO")] AIAgent agent,
+        //CancellationToken cancellationToken) =>
+        //{
+        //    var session = await agent.CreateSessionAsync(
+        //        cancellationToken);
+
+        //    var firstResponse = await agent.RunAsync(
+        //        """
+        //    Our current project is called Project Phoenix.
+        //    Its primary objective is website reliability.
+        //    Remember this information.
+        //    """,
+        //        session,
+        //        cancellationToken: cancellationToken);
+
+        //    var secondResponse = await agent.RunAsync(
+        //        """
+        //    What is our current project name
+        //    and its primary objective?
+        //    """,
+        //        session,
+        //        cancellationToken: cancellationToken);
+
+        //    var independentSession = await agent.CreateSessionAsync(
+        //    cancellationToken);
+
+        //    var independentResponse = await agent.RunAsync(
+        //        """
+        //What project name and primary objective
+        //did I previously provide in this conversation?
+
+        //If no information was provided, say UNKNOWN.
+        //Do not guess or invoke tools.
+        //""",
+        //        independentSession,
+        //        cancellationToken: cancellationToken);
+
+
+        //    return Results.Ok(new
+        //    {
+        //        FirstResponse = firstResponse.Text,
+        //        SecondResponse = secondResponse.Text,
+        //        IndependentResponse = independentResponse.Text
+        //    });
+        //});
+
+        //app.MapPost("/test/cto/session/save", async (
+        //    [FromKeyedServices("CTO")] AIAgent agent,
+        //    CancellationToken cancellationToken) =>
+        //{
+        //    var session = await agent.CreateSessionAsync(
+        //        cancellationToken);
+
+        //    var referenceCode = Guid.NewGuid().ToString("N");
+
+        //    var response = await agent.RunAsync(
+        //        $"""
+        //        Our current project is Project Phoenix.
+        //        Its primary objective is website reliability.
+        //        Its reference code is {referenceCode}.
+
+        //        Acknowledge this information.
+        //        """,
+        //        session,
+        //        cancellationToken: cancellationToken);
+
+        //    var serializedSession =
+        //        await agent.SerializeSessionAsync(
+        //            session,
+        //            cancellationToken: cancellationToken);
+
+        //    var directory = Path.Combine(
+        //        Environment.GetFolderPath(
+        //            Environment.SpecialFolder.LocalApplicationData),
+        //        "AgentOrganization",
+        //        "Sessions");
+
+        //    Directory.CreateDirectory(directory);
+
+        //    var filePath = Path.Combine(
+        //        directory, "cto-session.json");
+
+        //    await File.WriteAllTextAsync(
+        //        filePath,
+        //        serializedSession.GetRawText(),
+        //        cancellationToken);
+
+        //    return Results.Ok(new
+        //    {
+        //        Message = "Session saved successfully.",
+        //        ReferenceCode = referenceCode,
+        //        FilePath = filePath,
+        //        Response = response.Text
+        //    });
+        //});
+
+
+        //app.MapPost("/test/cto/session/restore", async (
+        //    [FromKeyedServices("CTO")] AIAgent agent,
+        //    CancellationToken cancellationToken) =>
+        //{
+        //    var filePath = Path.Combine(
+        //        Environment.GetFolderPath(
+        //            Environment.SpecialFolder.LocalApplicationData),
+        //        "AgentOrganization",
+        //        "Sessions",
+        //        "cto-session.json");
+
+        //    if (!File.Exists(filePath))
+        //    {
+        //        return Results.NotFound(
+        //            "No saved CTO session was found.");
+        //    }
+
+        //    var json = await File.ReadAllTextAsync(
+        //        filePath,
+        //        cancellationToken);
+
+        //    using var document = JsonDocument.Parse(json);
+
+        //    var session = await agent.DeserializeSessionAsync(
+        //        document.RootElement,
+        //        cancellationToken: cancellationToken);
+
+        //    var response = await agent.RunAsync(
+        //        """
+        //        What project name, primary objective,
+        //        and reference code were previously provided
+        //        in this conversation?
+
+        //        Do not guess or invoke tools.
+        //        """,
+        //        session,
+        //        cancellationToken: cancellationToken);
+
+        //    return Results.Ok(new
+        //    {
+        //        Message = "Session restored successfully.",
+        //        Response = response.Text
+        //    });
+        //});
+    }
+}

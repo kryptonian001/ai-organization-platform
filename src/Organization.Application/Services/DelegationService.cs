@@ -1,6 +1,7 @@
 ﻿using Microsoft.Agents.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services.Delegation;
 using Organization.Contracts.Models.Delegation;
 using System.Text.Json;
@@ -11,7 +12,8 @@ namespace Organization.Application.Services;
 
 public sealed class DelegationService(
     IServiceProvider serviceProvider,
-    ILogger<DelegationService> logger)
+    ILogger<DelegationService> logger,
+    IUsageExecutionContext usageExecutionContext)
     : IDelegationService
 {
     private const int MaxAssignments = 5;
@@ -44,6 +46,10 @@ public sealed class DelegationService(
         }
 
         var executionId = Guid.NewGuid();
+
+        using var executionScope =
+            usageExecutionContext.BeginScope(executionId);
+
         var startedAt = DateTimeOffset.UtcNow;
 
         logger.LogInformation(
@@ -237,6 +243,12 @@ public sealed class DelegationService(
         CancellationToken cancellationToken)
     {
         var assignmentId = Guid.NewGuid();
+
+        using var assignmentScope =
+            usageExecutionContext.BeginScope(
+                executionId,
+                assignmentId);
+
         var startedAt = DateTimeOffset.UtcNow;
 
         logger.LogInformation(

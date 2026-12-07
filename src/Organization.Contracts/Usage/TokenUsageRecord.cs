@@ -17,7 +17,9 @@ public sealed record TokenUsageRecord(
     TimeSpan Duration,
     UsageExecutionStatus Status,
     string? ErrorType,
-    bool IsStreaming)
+    bool IsStreaming,
+    string? RequestedProcessingTier = null,
+    string? ActualProcessingTier = null)
 {
     public bool HasUsageData =>
         InputTokens.HasValue ||

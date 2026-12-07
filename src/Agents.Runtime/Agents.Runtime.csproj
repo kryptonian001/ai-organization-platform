@@ -10,4 +10,9 @@
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Organization.Application\Organization.Application.csproj" />
+    <ProjectReference Include="..\Organization.Contracts\Organization.Contracts.csproj" />
+  </ItemGroup>
+
 </Project>

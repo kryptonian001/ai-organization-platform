@@ -19,8 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Agents.Runtime\Agents.Runtime.csproj" />
+    <ProjectReference Include="..\AI.OpenAI\AI.OpenAI\AI.OpenAI.csproj" />
     <ProjectReference Include="..\Organization.Application\Organization.Application.csproj" />
     <ProjectReference Include="..\Organization.Contracts\Organization.Contracts.csproj" />
+    <ProjectReference Include="..\Organization.Infrastructure\Organization.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
