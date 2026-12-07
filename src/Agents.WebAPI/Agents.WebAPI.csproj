@@ -11,8 +11,6 @@
     <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
     <PackageReference Include="Microsoft.Agents.AI.DevUI" Version="1.13.0-preview.260703.1" />
     <PackageReference Include="Microsoft.Agents.AI.Hosting" Version="1.13.0-preview.260703.1" />
-    <PackageReference Include="Microsoft.Agents.AI.Hosting.OpenAI" Version="1.13.0-alpha.260703.1" />
-    <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" Version="1.28.0" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
     <PackageReference Include="OpenTelemetry.Api" Version="1.21.0" />
@@ -20,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Agents.Runtime\Agents.Runtime.csproj" />
+    <ProjectReference Include="..\AI.OpenAI\AI.OpenAI.csproj" />
     <ProjectReference Include="..\Organization.Application\Organization.Application.csproj" />
     <ProjectReference Include="..\Organization.Contracts\Organization.Contracts.csproj" />
     <ProjectReference Include="..\Organization.Infrastructure\Organization.Infrastructure.csproj" />

@@ -4,6 +4,8 @@ namespace Agents.WebAPI.Configuration;
 
 public sealed class OpenAIRuntimeSettings
 {
+    private const string AuthorizedModel = "gpt-6-luna";
+
     private OpenAIRuntimeSettings(
         string model,
         string apiKey,
@@ -33,6 +35,12 @@ public sealed class OpenAIRuntimeSettings
 
         var tier = Required(
             configuration, "OpenAI:ProcessingTier");
+
+        if (!string.Equals(model, AuthorizedModel, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Only the OpenAI model 'gpt-6-luna' is authorized.");
+        }
 
         if (tier != ProcessingTiers.Standard)
         {

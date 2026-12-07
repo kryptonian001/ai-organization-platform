@@ -3,14 +3,13 @@ using Agents.Runtime.Middleware;
 using Agents.WebAPI.Agents;
 using Agents.WebAPI.Configuration;
 using Agents.WebAPI.Extensions;
+using AI.OpenAI;
 using AI.OpenAI.Middleware;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hosting;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services;
@@ -22,18 +21,8 @@ using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Tools;
 using Organization.Infrastructure.Financial;
 using Organization.Infrastructure.Usage;
-using System.ClientModel;
-using System.ComponentModel;
-using System.Text.Json;
-
-
 
 var builder = WebApplication.CreateBuilder(args);
-
-//var chatClient = new ChatClient(
-//        model,
-//        new ApiKeyCredential(apiKey))
-//    .AsIChatClient();
 
 string[] agentNames =
 [
@@ -43,10 +32,16 @@ string[] agentNames =
     "QAEngineer"
 ];
 
-builder.Services.AddSingleton<OpenAIClientOptions>();
 builder.Services.AddSingleton<OpenAIRuntimeSettings>(
     sp => OpenAIRuntimeSettings.Load(
         sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddOpenAIProviderClients(
+    agentNames,
+    sp =>
+    {
+        var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+        return new OpenAIProviderSettings(settings.Model, settings.ApiKey);
+    });
 
 foreach (var agentName in agentNames)
 {
@@ -55,20 +50,13 @@ foreach (var agentName in agentNames)
         (sp, key) =>
         {
             var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
-            var providerClient =
-                new ChatClient(
-                    settings.Model,
-                    new ApiKeyCredential(settings.ApiKey),
-                    sp.GetRequiredService<OpenAIClientOptions>())
-                .AsIChatClient();
-            var tierClient = new OpenAIProcessingTierChatClient(
-                providerClient, settings.Model);
+            var providerClient = sp.GetRequiredKeyedService<
+                OpenAIProcessingTierChatClient>(key);
 
             return new UsageTrackingChatClient(
-                tierClient,
+                providerClient,
                 sp.GetRequiredService<IUsageRecorder>(),
-                sp.GetRequiredService<
-                    UsageExecutionContext>(),
+                sp.GetRequiredService<UsageExecutionContext>(),
                 (string)key!,
                 "OpenAI",
                 settings.Model,
@@ -144,13 +132,6 @@ if (builder.Environment.IsDevelopment())
     app.MapDevelopmentEndpoints();
 }
 
- app.Run();
-
-[Description("Formats the story for publication, revealing its title.")]
-string FormatStory(string title, string story) => $"""
-    **Title**: {title}
-
-    {story}
-    """;
+app.Run();
 
 public partial class Program;
