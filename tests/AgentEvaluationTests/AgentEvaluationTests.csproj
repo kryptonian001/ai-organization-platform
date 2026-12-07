@@ -43,4 +43,11 @@
     <ProjectReference Include="..\..\src\Organization.Infrastructure\Organization.Infrastructure.csproj" />
   </ItemGroup>
 
+	<ItemGroup>
+		<None
+			Include="..\..\src\Agents.WebAPI\appsettings.json"
+			Link="Configuration/CheckedInAppSettings.json"
+			CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
 </Project>
