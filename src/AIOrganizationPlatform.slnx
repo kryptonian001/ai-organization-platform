@@ -5,7 +5,7 @@
     <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
   </Folder>
   <Folder Name="/src/AI/">
-    <Project Path="AI.OpenAI/AI.OpenAI/AI.OpenAI.csproj" Id="f1448230-3ee2-4f4a-bfa7-f680cdc87db2" />
+    <Project Path="AI.OpenAI/AI.OpenAI.csproj" />
   </Folder>
   <Folder Name="/src/Organization/">
     <Project Path="Organization.Application/Organization.Application.csproj" />
