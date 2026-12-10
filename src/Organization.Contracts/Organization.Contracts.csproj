@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Remove="$(MSBuildProjectName)\bin\**\*.cs;$(MSBuildProjectName)\obj\**\*.cs" />
+  </ItemGroup>
+
 </Project>

@@ -7,6 +7,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<Compile Remove="$(MSBuildProjectName)\bin\**\*.cs;$(MSBuildProjectName)\obj\**\*.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference
 			Include="Microsoft.Agents.AI"
 			Version="1.28.0" />
