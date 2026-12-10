@@ -193,4 +193,21 @@ public sealed class FinancialCompositionTests
             $"{expectedMessage}{Environment.NewLine}" +
             $"Actual exception: {exception}");
     }
+
+    [Fact]
+    public async Task BOUND_023_ResolvesActualCostBoundCalculator()
+    {
+        await using var factory =
+            new FinancialWebApplicationFactory();
+
+        var calculator = factory.Services
+            .GetRequiredService<IRequestCostBoundCalculator>();
+
+        Assert.IsType<RequestCostBoundCalculator>(calculator);
+
+        var secondResolution = factory.Services
+            .GetRequiredService<IRequestCostBoundCalculator>();
+
+        Assert.Same(calculator, secondResolution);
+    }
 }
