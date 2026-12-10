@@ -428,3 +428,4 @@ FodyWeavers.xsd
 #*.lscache
 /.postman
 /docs/evaluations/multi-agent-delegation
+/docs/evaluations/FIN-ASSESS-001
