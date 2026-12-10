@@ -22,6 +22,7 @@ using Organization.Contracts.Tools;
 using Organization.Infrastructure.Financial;
 using Organization.Infrastructure.Usage;
 
+
 var builder = WebApplication.CreateBuilder(args);
 
 string[] agentNames =
@@ -116,6 +117,10 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<
     IUsageCostAggregator,
     UsageCostAggregator>();
+
+builder.Services.AddSingleton<
+    IRequestCostBoundCalculator,
+    RequestCostBoundCalculator>();
 
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
