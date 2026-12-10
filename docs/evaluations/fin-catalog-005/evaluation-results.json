@@ -1,0 +1,171 @@
+{
+  "evaluation": "FIN-CATALOG-005",
+  "evaluatedAt": "2026-12-06",
+  "determination": "PASS - close recommended",
+  "acceptanceCriteria": [
+    {
+      "id": "architecture-1",
+      "criterion": "OpenAI SDK client construction resides within AI.OpenAI.",
+      "status": "Passed",
+      "evidence": "src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs:51-59 constructs OpenAI.Chat.ChatClient; Agents.WebAPI/Program.cs:38-44 registers the adapter and does not construct an SDK client."
+    },
+    {
+      "id": "architecture-2",
+      "criterion": "Default provider-specific transport configuration resides within AI.OpenAI.",
+      "status": "Passed",
+      "evidence": "src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs:39 registers the default OpenAIClientOptions via TryAddSingleton; tests can replace it before resolving the keyed clients."
+    },
+    {
+      "id": "architecture-3",
+      "criterion": "AI.OpenAI exposes a dependency-injection registration extension.",
+      "status": "Passed",
+      "evidence": "src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs:27-32 exposes AddOpenAIProviderClients."
+    },
+    {
+      "id": "architecture-4",
+      "criterion": "Agents.WebAPI consumes the provider extension without directly constructing OpenAI SDK clients.",
+      "status": "Passed",
+      "evidence": "src/Agents.WebAPI/Program.cs:38-64 consumes AddOpenAIProviderClients and composes keyed usage-tracked clients; no SDK construction remains in WebAPI source."
+    },
+    {
+      "id": "architecture-5",
+      "criterion": "Agents.WebAPI no longer directly references unnecessary OpenAI-specific packages.",
+      "status": "Passed",
+      "evidence": "src/Agents.WebAPI/Agents.WebAPI.csproj:10-25 has no OpenAI-specific direct PackageReference. Microsoft.Agents.AI.OpenAI and Microsoft.Agents.AI.Hosting.OpenAI direct references were removed. Resolved transitive OpenAI packages remain through AI.OpenAI and Microsoft.Agents.AI.DevUI; these are not direct WebAPI implementation references."
+    },
+    {
+      "id": "architecture-6",
+      "criterion": "Organization.Application and Agents.Runtime have no concrete OpenAI direct or transitive package dependencies.",
+      "status": "Passed",
+      "evidence": "Full solution resolved-dependencies.json: neither project's direct nor transitive package list contains OpenAI, Microsoft.Extensions.AI.OpenAI, Microsoft.Agents.AI.OpenAI, Microsoft.Agents.AI.Hosting.OpenAI, or System.ClientModel."
+    },
+    {
+      "id": "architecture-7",
+      "criterion": "No circular project dependencies were introduced.",
+      "status": "Passed",
+      "evidence": "The project-reference graph is acyclic: AI.OpenAI -> Organization.Contracts; Agents.Runtime -> Organization.Application and Organization.Contracts; Organization.Infrastructure -> Organization.Application and Organization.Contracts; Agents.WebAPI -> Agents.Runtime, AI.OpenAI, Organization.Application, Organization.Contracts, and Organization.Infrastructure."
+    },
+    {
+      "id": "architecture-8",
+      "criterion": "No unauthorized package upgrades occurred.",
+      "status": "Passed",
+      "evidence": "Compared with docs/evaluations/fin-catalog-004/resolved-dependencies.json, there are zero resolved package version increases. Two WebAPI transitive dependencies resolved downward (System.ClientModel 1.16.0 to 1.15.0; System.Memory.Data 10.0.10 to 10.0.9) after removal of direct provider package coupling. Microsoft.Agents.AI.OpenAI 1.28.0 is no longer a WebAPI package-graph entry."
+    },
+    {
+      "id": "composition-1",
+      "criterion": "All four keyed employee clients remain registered.",
+      "status": "Passed",
+      "evidence": "src/Agents.WebAPI/Program.cs:27-33 enumerates CTO, SRE, SoftwareEngineer, and QAEngineer; lines 46-65 register keyed IChatClient services. ApplicationCompositionTests and ProcessingTierCompositionIntegrationTests exercise all four."
+    },
+    {
+      "id": "composition-2",
+      "criterion": "UsageTrackingChatClient remains in the execution chain.",
+      "status": "Passed",
+      "evidence": "src/Agents.WebAPI/Program.cs:52-64 wraps the keyed OpenAIProcessingTierChatClient in UsageTrackingChatClient."
+    },
+    {
+      "id": "composition-3",
+      "criterion": "Provider processing-tier enforcement remains active.",
+      "status": "Passed",
+      "evidence": "src/AI.OpenAI/OpenAIProcessingTierChatClient.cs:26-87 applies provider options to streaming and non-streaming calls; lines 125-164 set/interpret provider tiers. MTP execution includes the existing FIN_OAI, FIN_COMP, and FIN_MAF coverage."
+    },
+    {
+      "id": "composition-4",
+      "criterion": "Caller model and native-options override protections remain intact.",
+      "status": "Passed",
+      "evidence": "src/AI.OpenAI/OpenAIProcessingTierChatClient.cs:96-117 rejects mismatched ModelId and caller RawRepresentationFactory. OpenAIProcessingTierTests model/native override cases passed."
+    },
+    {
+      "id": "composition-5",
+      "criterion": "No untracked provider-client registration or execution bypass was introduced.",
+      "status": "Passed",
+      "evidence": "WebAPI registers four keyed IChatClient chains only; it has no unkeyed default IChatClient registration. ApplicationCompositionTests.USGH_002_NoRawDefaultClientExists and keyed role uniqueness tests passed."
+    },
+    {
+      "id": "composition-6",
+      "criterion": "Synthetic transport replacement remains supported.",
+      "status": "Passed",
+      "evidence": "AI.OpenAI uses TryAddSingleton<OpenAIClientOptions>; SyntheticIntegrationTestHost replaces it with a rejecting handler, ProcessingTierCompositionIntegrationTests injects a synthetic response handler, and ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier passed."
+    },
+    {
+      "id": "composition-7",
+      "criterion": "Development-only endpoints remain appropriately restricted.",
+      "status": "Passed",
+      "evidence": "src/Agents.WebAPI/Program.cs:130-133 maps development endpoints only when the environment is Development. Application tests include DevUiIsNotMappedInDevelopment. This is environment gating, not a live-provider authorization gate."
+    }
+  ],
+  "build": {
+    "cleanCommand": "dotnet clean src\\AIOrganizationPlatform.slnx --verbosity minimal",
+    "cleanExitCode": 0,
+    "buildCommand": "dotnet build src\\AIOrganizationPlatform.slnx --no-incremental --verbosity minimal",
+    "buildExitCode": 0,
+    "buildResult": "Succeeded",
+    "errorCount": 0,
+    "warningCount": 33,
+    "warningLocations": {
+      "xUnit1051": 31,
+      "xUnit2031": 2
+    },
+    "cs8321Count": 0,
+    "log": "build.log"
+  },
+  "regression": {
+    "runner": "Microsoft.Testing.Platform, selected by global.json test.runner",
+    "discoveryCount": 243,
+    "executionCount": 251,
+    "passed": 251,
+    "failed": 0,
+    "skipped": 0,
+    "previousBaselineExecutionCount": 249,
+    "previousNamedExecutionsMissing": 0,
+    "newNamedExecutions": [
+      "AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderAndHostProjectDependenciesRespectTheAdapterBoundary",
+      "AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier"
+    ],
+    "reconciliation": "The discovered inventory contains 243 entries. One discovered theory, DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees, expands to nine named execution rows, adding eight executions; the remaining entries reconcile one-to-one. Thus 243 discovery entries correspond to 251 executions.",
+    "executionCommand": "dotnet test --project tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --no-restore --report-xunit-trx --report-xunit-trx-filename execution.trx --results-directory docs\\evaluations\\fin-catalog-005",
+    "executionExitCode": 0,
+    "discoveryInventory": "discovered-tests.txt",
+    "executionEvidence": "execution.trx",
+    "executionLog": "execution.log"
+  },
+  "dependencies": {
+    "providerProjectDirect": {
+      "OpenAI": "2.14.0",
+      "Microsoft.Extensions.AI.OpenAI": "10.11.0",
+      "Microsoft.Extensions.AI.Abstractions": "11.0.1"
+    },
+    "providerProjectTransitive": {
+      "System.ClientModel": "1.15.0"
+    },
+    "webApiDirectOpenAIPackages": [],
+    "webApiOpenAIRelatedTransitive": {
+      "Microsoft.Agents.AI.Hosting.OpenAI": "1.13.0-alpha.260703.1 (via Microsoft.Agents.AI.DevUI)",
+      "Microsoft.Extensions.AI.OpenAI": "10.11.0",
+      "OpenAI": "2.14.0",
+      "System.ClientModel": "1.15.0"
+    },
+    "testProjectDirectOpenAIPackage": {
+      "Microsoft.Agents.AI.OpenAI": "1.28.0 (test-only reference)"
+    },
+    "fullResolvedGraph": "resolved-dependencies.json"
+  },
+  "financialAndSecurity": {
+    "liveProviderRequests": 0,
+    "externalApiExpenditureUsd": 0.0,
+    "authorizationLimitUsd": 0.0,
+    "testTransportEvidence": [
+      "SyntheticIntegrationTestHost.ExternalProviderRequestGuard",
+      "CheckedInPricingWebApplicationFactory.RejectingProviderHandler",
+      "SyntheticOpenAIResponseHandler",
+      "ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier"
+    ],
+    "processWideNetworkIsolation": false,
+    "runtimeModelAuthorization": "Outside FIN-CATALOG-005 scope; not implemented or independently granted. README states live OpenAI calls are unauthorized at $0.00. The configured model remains gpt-6-luna with Standard tier."
+  },
+  "limitations": [
+    "WebAPI still resolves provider-related packages transitively: Microsoft.Agents.AI.Hosting.OpenAI through its direct Microsoft.Agents.AI.DevUI dependency, and OpenAI packages through AI.OpenAI and DevUI. No direct SDK construction or direct OpenAI-specific package reference remains in WebAPI.",
+    "Tests use in-process synthetic/rejecting transports and do not establish process-wide network isolation.",
+    "The clean build retains 33 test analyzer warning locations (31 xUnit1051 and 2 xUnit2031); CS8321 is absent."
+  ]
+}

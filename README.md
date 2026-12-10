@@ -1,9 +1,33 @@
 # AI Organization Platform
 
-This repository is the foundation for a planned modular .NET platform for
-orchestrating autonomous AI software development teams with role-based agents
-and policy-driven governance. The directories describe intended boundaries;
-no platform functionality has been implemented yet.
+This repository is an early development prototype for a planned modular .NET
+platform for orchestrating AI software-development agents with role-based
+responsibilities and policy-driven governance. A limited agent workflow,
+delegation path, OpenAI adapter, usage tracking, and estimated-cost components
+are implemented; the broader organizational platform remains planned.
+
+**The platform is not production-ready. Live provider requests and API
+expenditure are not authorized (authorized external API expenditure: $0.00).
+Do not use provider-backed workflows or deploy this application to production
+unless separate authorization is granted.** The current target configuration is
+OpenAI `gpt-6-luna` with requested processing tier `Standard`; see the
+[pricing approval](docs/research/gpt-6-luna-pricing-approval.md), which approves
+pricing for estimated accounting and does not authorize provider execution.
+
+## Current implementation status
+
+The Web API prototype currently includes an incident-investigation workflow,
+CTO delegation, keyed agent chat clients, and development-only workflow and
+usage-inspection endpoints. Usage records and the model-pricing catalog are
+in-memory. The financial components capture provider usage metadata, select
+pricing by provider/model/processing tier and effective date, calculate
+token-derived USD amounts, and aggregate calculated, estimated, and unknown
+costs. These amounts are estimates only; they are not invoices, complete
+provider charges, conservative request-cost bounds, or settlement evidence.
+The calculator omits unsupported billing dimensions, and the platform does not
+provide a durable financial ledger, budget enforcement, or production
+settlement. Approval timestamp verification and independent implementation
+verification remain pending.
 
 ## Project objectives
 
@@ -78,9 +102,10 @@ The planned platform will follow these principles:
 - External messages and AI-generated instructions are untrusted.
 - AI models cannot grant themselves additional authority.
 
-## Directory structure
+## Planned directory structure
 
-All directories below are placeholders for planned responsibilities:
+The following tree illustrates intended boundaries and is not a map of the
+current repository layout:
 
 ```text
 /

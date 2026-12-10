@@ -1,10 +1,18 @@
 <Solution>
-  <Folder Name="/src/">
+  <Folder Name="/src/" />
+  <Folder Name="/src/Agents/">
+    <Project Path="Agents.Runtime/Agents.Runtime.csproj" />
     <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
-    <Project Path="Organization.Application/Organization.Application/Organization.Application.csproj" Id="69188b4b-3076-48f8-9cdc-e8de662141cb" />
-    <Project Path="Organization.Contracts/Organization.Contracts/Organization.Contracts.csproj" Id="562ec690-d543-43db-86ae-8be194f7ab47" />
+  </Folder>
+  <Folder Name="/src/AI/">
+    <Project Path="AI.OpenAI/AI.OpenAI.csproj" />
+  </Folder>
+  <Folder Name="/src/Organization/">
+    <Project Path="Organization.Application/Organization.Application.csproj" />
+    <Project Path="Organization.Contracts/Organization.Contracts.csproj" />
+    <Project Path="Organization.Infrastructure/Organization.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests/AgentEvaluationTests.csproj" Id="a2bf7d63-9f92-48b5-91fc-86e9a57849df" />
+    <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests.csproj" />
   </Folder>
 </Solution>

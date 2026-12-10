@@ -1,0 +1,189 @@
+{
+  "evaluation": "FIN-CATALOG-002 — Independent Evaluation of Provider Pricing and Processing Tier Alignment",
+  "evaluation_date": "2026-12-05",
+  "final_determination": "PARTIALLY PASSED",
+  "target": {
+    "model": "gpt-6-luna",
+    "authorized_requested_processing_tier": "Standard",
+    "native_service_tier": "default",
+    "chat_completions_reasoning_effort": "none"
+  },
+  "scope_and_safeguards": {
+    "source_inspection": true,
+    "full_solution_build": true,
+    "deterministic_test_execution": true,
+    "evaluation_document_creation_only": true,
+    "source_tests_dependencies_application_configuration_modified": false,
+    "live_provider_backed_application_listener_started": false,
+    "external_provider_requests_transmitted": 0,
+    "external_api_expenditure_usd": 0.0,
+    "public_provider_documentation_checked": true,
+    "fin_ledger_001_or_later_task_implemented": false,
+    "unrelated_worktree_changes_preserved": true
+  },
+  "architecture": {
+    "provider_adapter": "src/AI.OpenAI/AI.OpenAI/OpenAIProcessingTierChatClient.cs",
+    "composition_root": "src/Agents.WebAPI/Program.cs",
+    "generic_financial_and_usage_contracts_reference_provider_sdk": false,
+    "application_layer_references_provider_sdk": false,
+    "provider_sdk_isolated_in_adapter_and_composition_boundary": true,
+    "active_raw_or_untracked_chat_client_bypass_found": false,
+    "client_registration": "Four keyed singleton IChatClient chains; SDK ChatClient -> OpenAIProcessingTierChatClient -> UsageTrackingChatClient",
+    "roles": ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"],
+    "ownership_assessment": "DI owns returned keyed singleton delegating-client chains; wrapper disposal cascades to the wrapped client. No live application lifecycle was exercised.",
+    "dependency_upgrade_assessment": "No existing package-version upgrades found in tracked manifests. New isolated AI.OpenAI project adds OpenAI 2.14.0; project-reference wiring is new."
+  },
+  "resolved_versions": {
+    "target_framework": "net10.0",
+    "dotnet_sdk": "11.0.100",
+    "sdk_roll_forward": "latestPatch",
+    "openai_sdk": "2.14.0",
+    "system_clientmodel_webapi_and_test_graph": "1.16.0",
+    "system_clientmodel_ai_openai_standalone_graph": "1.15.0",
+    "microsoft_extensions_ai_abstractions": "11.0.1",
+    "microsoft_agents_ai": "1.28.0",
+    "microsoft_agents_ai_openai": "1.28.0",
+    "microsoft_agents_ai_workflows": "1.28.0",
+    "microsoft_agents_ai_devui": "1.13.0-preview.260703.1",
+    "microsoft_agents_ai_hosting": "1.13.0-preview.260703.1",
+    "microsoft_agents_ai_hosting_openai": "1.13.0-alpha.260703.1",
+    "microsoft_testing_platform": "2.5.3",
+    "microsoft_net_test_sdk": "18.12.0",
+    "xunit_v3": "4.0.4",
+    "xunit_runner_visualstudio": "4.0.2"
+  },
+  "provider_request_enforcement": {
+    "implementation": "AI.OpenAI decorator clones ChatOptions, enforces configured ModelId, rejects caller RawRepresentationFactory, installs native ServiceTier.Default, and patches reasoning_effort=none.",
+    "synthetic_request_assertions": ["model=gpt-6-luna", "service_tier=default", "reasoning_effort=none"],
+    "model_override_rejected": true,
+    "caller_native_options_factory_rejected": true,
+    "original_options_mutated": false,
+    "all_four_keyed_employee_registrations_tested": true,
+    "maf_real_agent_tested": true,
+    "structured_output_tested": true,
+    "tool_call_iteration_requests_tested": 2,
+    "sequential_workflow_requests_tested": 4,
+    "live_account_acceptance_verified": false
+  },
+  "response_metadata_and_usage": {
+    "nonstreaming_tiers": ["default -> Standard", "priority -> Fast", "fast -> Fast", "unknown -> Unsupported:<value>", "missing -> null"],
+    "streaming_repeated_tiers_tested": true,
+    "streaming_conflicts_preserved_as_unsupported": true,
+    "streaming_missing_or_unsupported_native_sse_tested": false,
+    "provider_stream_failure_cancellation_early_termination_metadata_tested": false,
+    "generic_usage_tracker_failure_cancellation_and_early_termination_tests_exist": true,
+    "requested_tier_fallback_when_actual_tier_missing": "Estimate only; actual tier remains null",
+    "unsupported_or_conflicting_tier_assumed_standard": false,
+    "token_counts_correlation_and_status_regression_suite_passed": true
+  },
+  "pricing_verification": {
+    "sources": [
+      "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "https://developers.openai.com/api/docs/pricing"
+    ],
+    "checked_on": "2026-12-05",
+    "official_standard_short_context_usd_per_million": {
+      "input": 0.10,
+      "cached_input": 0.01,
+      "output": 0.50,
+      "cache_write_30m": 0.125,
+      "cache_write_12h": 0.25
+    },
+    "official_fast_short_context_usd_per_million": {
+      "input": 0.20,
+      "cached_input": 0.02,
+      "output": 1.00,
+      "cache_write_30m": 0.25,
+      "cache_write_12h": 0.50
+    },
+    "configured_standard_matches_official_short_context_rates": true,
+    "configured_fast_matches_official_short_context_rates": true,
+    "short_context_limit_input_tokens": 272000,
+    "long_context_input_over_272k_rejected": true,
+    "standard_test_example_cost_usd": 0.000332,
+    "fast_same_usage_cost_usd": 0.000664,
+    "pricing_ids": {
+      "Standard": "65ed2e8c-2a81-48d3-82b8-1598e3d811e1",
+      "Fast": "4af914ba-e551-489a-87e8-ccfb40bcba32"
+    },
+    "effective_lookup_key": ["provider", "model", "processing_tier", "effective_at"],
+    "latest_effective_definition_selected": true,
+    "approval_timestamp_ordering_validated_in_code_and_tests": true,
+    "provider_effective_date_null_allowed_and_tested": true,
+    "actual_provider_effective_date_known": false,
+    "actual_human_approval_evidence_present": false,
+    "approval_reference_resolves_to_real_evidence": false,
+    "checked_in_entries_have_required_approval_and_effective_metadata": false,
+    "default_checked_in_catalog_ready_without_external_metadata_overrides": false,
+    "reconciliation_required_flag": true,
+    "cache_write_or_other_unsupported_billing_dimensions_disclosed": true,
+    "token_derived_amounts_are_invoices_or_reservation_settlement_evidence": false
+  },
+  "build": {
+    "command": "dotnet build src\\AIOrganizationPlatform.slnx",
+    "result": "passed",
+    "warnings": 0,
+    "errors": 0,
+    "target": "full solution"
+  },
+  "test_execution": {
+    "runner": "Microsoft.Testing.Platform",
+    "project": "tests/AgentEvaluationTests/AgentEvaluationTests.csproj",
+    "execution_command": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build",
+    "discovery_command": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --list-tests",
+    "previous_baseline_expected": 170,
+    "expected_minimum_total": 211,
+    "discovered": 226,
+    "executed": 234,
+    "passed": 234,
+    "failed": 0,
+    "skipped": 0,
+    "executed_minus_expected_minimum": 23,
+    "execution_minus_discovery": 8,
+    "inventory_reconciled": false,
+    "exact_previous_baseline_case_identity_reconciled": false,
+    "inventory_note": "Expected 211 is the stated minimum (170 baseline plus at least 41 new cases), not a full named manifest. Current full execution exceeds that threshold. The 8-case discovery/execution difference remains unaccounted; prior baseline is provided as an aggregate count only."
+  },
+  "transport_and_configuration_isolation": {
+    "synthetic_handler_returns_local_response_without_forwarding": true,
+    "original_rejecting_transport_still_installed_and_tested": true,
+    "test_host_clears_production_configuration_sources": true,
+    "synthetic_pricing_does_not_leak_from_production_configuration": true,
+    "actual_external_provider_transmissions": 0
+  },
+  "cat_def_003_through_cat_def_008": {
+    "CAT-DEF-003": {
+      "status": "Resolved for checked-in short-context pricing",
+      "finding": "Standard and Fast configured rates match published GPT-6 Luna rates. Approval provenance remains separate and open."
+    },
+    "CAT-DEF-004": {
+      "status": "Resolved in code and deterministic tests; live acceptance unverified",
+      "finding": "Only Standard is authorized; requests serialize service_tier=default and reasoning_effort=none."
+    },
+    "CAT-DEF-005": {
+      "status": "Open",
+      "finding": "No genuine human approval evidence; the approval file is pending/blank."
+    },
+    "CAT-DEF-006": {
+      "status": "Open",
+      "finding": "No substantiated provider-effective date; entries omit it."
+    },
+    "CAT-DEF-007": {
+      "status": "Resolved for pricing target; active deployment value unverified",
+      "finding": "Checked-in pricing targets gpt-6-luna; runtime model is external configuration and cannot be proven for deployment."
+    },
+    "CAT-DEF-008": {
+      "status": "Partially open",
+      "finding": "234 executions pass and exceed the 211 minimum, but list-tests discovers 226 and the 8-case difference and baseline identity remain unreconciled."
+    }
+  },
+  "unverified_boundaries": [
+    "Provider account availability",
+    "Live provider acceptance of service_tier=default",
+    "Complete provider billing capture",
+    "Provider invoice reconciliation",
+    "Reservation settlement",
+    "Actual deployed runtime configuration"
+  ],
+  "final_determination_reason": "Core implementation and current deterministic suite pass, but genuine approval and provider-effective-date evidence are absent, checked-in catalog metadata is incomplete without external overrides, and test inventory/baseline reconciliation remains open."
+}

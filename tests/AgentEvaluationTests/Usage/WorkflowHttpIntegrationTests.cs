@@ -1,0 +1,246 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using AgentEvaluationTests.Infrastructure;
+using System.Runtime.CompilerServices;
+using Agents.Runtime.Context;
+using Agents.Runtime.Middleware;
+using Microsoft.Agents.AI;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Organization.Application.Interfaces.Usage;
+using Organization.Contracts.Models;
+using Xunit;
+
+namespace AgentEvaluationTests.Usage;
+
+public sealed class WorkflowHttpIntegrationTests
+{
+    private static readonly string[] Roles =
+        ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"];
+
+    private static WebApplicationFactory<Program> CreateFactory(bool fail = false)
+    {
+        var settings = SyntheticIntegrationTestHost.CreateSettings();
+
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                SyntheticIntegrationTestHost.Configure(
+                    builder,
+                    "Development",
+                    settings);
+
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IUsageExecutionContext>();
+                    services.AddSingleton<ObservedExecutionContext>();
+                    services.AddSingleton<IUsageExecutionContext>(
+                        sp => sp.GetRequiredService<ObservedExecutionContext>());
+
+                    foreach (var role in Roles)
+                    {
+                        services.RemoveAllKeyed<IChatClient>(role);
+                        services.AddKeyedSingleton<IChatClient>(role, (sp, key) =>
+                        {
+                            var name = (string)key!;
+                            var mock = new Mock<IChatClient>();
+                            mock.Setup(x => x.GetStreamingResponseAsync(
+                                    It.IsAny<IEnumerable<ChatMessage>>(),
+                                    It.IsAny<ChatOptions?>(),
+                                    It.IsAny<CancellationToken>()))
+                                .Returns((IEnumerable<ChatMessage> _, ChatOptions? _, CancellationToken token) =>
+                                    CreateStream(name, fail && name == "SRE", token));
+                            mock.Setup(x => x.GetResponseAsync(
+                                    It.IsAny<IEnumerable<ChatMessage>>(),
+                                    It.IsAny<ChatOptions?>(),
+                                    It.IsAny<CancellationToken>()))
+                                .Returns((IEnumerable<ChatMessage> _, ChatOptions? _, CancellationToken token) =>
+                                    CreateResponse(name, fail && name == "SRE", token));
+
+                            return new UsageTrackingChatClient(
+                                mock.Object,
+                                sp.GetRequiredService<IUsageRecorder>(),
+                                sp.GetRequiredService<UsageExecutionContext>(),
+                                name, "Mock", "test-model",
+                                sp.GetRequiredService<ILogger<UsageTrackingChatClient>>());
+                        });
+                    }
+
+                    if (fail)
+                    {
+                        services.RemoveAllKeyed<AIAgent>("incident-investigation-agent");
+                        services.AddKeyedSingleton<AIAgent>("incident-investigation-agent", (sp, _) =>
+                            new ChatClientAgent(sp.GetRequiredKeyedService<IChatClient>("SRE"), name: "SRE"));
+                    }
+                });
+            });
+    }
+
+    private static Task<ChatResponse> CreateResponse(string role, bool fail, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (fail)
+        {
+            throw new InvalidOperationException("Synthetic workflow failure");
+        }
+
+        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, $"{role} completed."))
+        {
+            Usage = new UsageDetails { InputTokenCount = 100, OutputTokenCount = 50, TotalTokenCount = 150 }
+        });
+    }
+
+    private static async IAsyncEnumerable<ChatResponseUpdate> CreateStream(
+        string role, bool fail, [EnumeratorCancellation] CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (fail)
+        {
+            throw new InvalidOperationException("Synthetic workflow failure");
+        }
+
+        yield return new ChatResponseUpdate
+        {
+            Role = ChatRole.Assistant,
+            Contents = [new TextContent($"{role} completed.")]
+        };
+        await Task.Yield();
+        token.ThrowIfCancellationRequested();
+        yield return new ChatResponseUpdate
+        {
+            Contents = [new UsageContent(new UsageDetails
+            {
+                InputTokenCount = 100, OutputTokenCount = 50, TotalTokenCount = 150
+            })]
+        };
+    }
+
+    [Fact]
+    public async Task IncidentEndpointCreatesAndReturnsCorrelatedExecution()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+
+        var executionIds = new List<Guid>();
+        for (var i = 0; i < 2; i++)
+        {
+            using var response = await client.PostAsJsonAsync(
+                "/test/workflows/incident",
+                new IncidentTestRequest("Synthetic incident"),
+                TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<WorkflowResponse>(
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.NotNull(body);
+            Assert.NotEqual(Guid.Empty, body.ExecutionId);
+            Assert.Equal("incident-investigation", body.Workflow);
+            Assert.False(string.IsNullOrWhiteSpace(body.Response));
+            executionIds.Add(body.ExecutionId);
+        }
+
+        Assert.NotEqual(executionIds[0], executionIds[1]);
+        var recorder = factory.Services.GetRequiredService<IUsageRecorder>();
+        Assert.Equal(8, recorder.GetRecords().Count);
+        foreach (var executionId in executionIds)
+        {
+            var records = recorder.GetRecords(executionId);
+            Assert.Equal(new[] { "SRE", "SoftwareEngineer", "QAEngineer", "CTO" },
+                records.Select(record => record.AgentName));
+            Assert.All(records, record =>
+            {
+                Assert.Equal(executionId, record.ExecutionId);
+                Assert.Null(record.AssignmentId);
+                Assert.Equal(150L, record.TotalTokens);
+            });
+        }
+
+        var observations = factory.Services.GetRequiredService<ObservedExecutionContext>().DisposedScopes.ToArray();
+        Assert.Equal(2, observations.Length);
+        Assert.Equal(executionIds, observations.Select(observation => observation.ExecutionId));
+        Assert.All(observations, observation =>
+        {
+            Assert.Equal(observation.ExecutionId, observation.DuringDisposal?.ExecutionId);
+            Assert.Null(observation.Before);
+            Assert.Null(observation.After);
+        });
+    }
+
+    [Fact]
+    public async Task IncidentEndpointRestoresContextWhenWorkflowFails()
+    {
+        await using var factory = CreateFactory(fail: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+
+        using var response = await client.PostAsJsonAsync(
+            "/test/workflows/incident",
+            new IncidentTestRequest("Synthetic incident"),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+
+        var observation = Assert.Single(
+            factory.Services.GetRequiredService<ObservedExecutionContext>().DisposedScopes);
+        Assert.NotEqual(Guid.Empty, observation.ExecutionId);
+        Assert.Equal(observation.ExecutionId, observation.DuringDisposal?.ExecutionId);
+        Assert.Null(observation.Before);
+        Assert.Null(observation.After);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>()
+            .GetRecords(observation.ExecutionId));
+        Assert.Equal("SRE", record.AgentName);
+    }
+
+    [Fact]
+    public async Task DevUiIsNotMappedInDevelopment()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+        using var response = await client.GetAsync("/devui/", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private sealed record WorkflowResponse(Guid ExecutionId, string Workflow, string Response);
+
+    private sealed class ObservedExecutionContext(UsageExecutionContext inner) : IUsageExecutionContext
+    {
+        public ConcurrentQueue<ScopeObservation> DisposedScopes { get; } = new();
+
+        public IDisposable BeginScope(Guid executionId, Guid? assignmentId = null)
+        {
+            var before = inner.Current;
+            var scope = inner.BeginScope(executionId, assignmentId);
+            return new ObservedScope(() =>
+            {
+                var duringDisposal = inner.Current;
+                scope.Dispose();
+                DisposedScopes.Enqueue(new ScopeObservation(executionId, before, duringDisposal, inner.Current));
+            });
+        }
+    }
+
+    private sealed record ScopeObservation(
+        Guid ExecutionId,
+        UsageExecutionContext.ContextState? Before,
+        UsageExecutionContext.ContextState? DuringDisposal,
+        UsageExecutionContext.ContextState? After);
+
+    private sealed class ObservedScope(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+}

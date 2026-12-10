@@ -2,72 +2,31 @@
 
 This is an AI Agent Web API application created from the `aiagent-webapi` template. This template is currently in a preview stage. If you have feedback, please take a [brief survey](https://aka.ms/dotnet/aiagent-webapi/preview1/survey).
 
-## Prerequisites
+## Execution and pricing status
 
-- An OpenAI API key
+**This development application is not production-ready. Live OpenAI provider requests and API expenditure are not authorized; the authorized external API expenditure is $0.00. Do not configure a live provider credential or invoke provider-backed workflow endpoints unless separate authorization is granted.** The Development endpoints below can initiate provider requests when configured.
+
+The only authorized runtime model is the exact, case-sensitive `OpenAI:Model=gpt-6-luna`, and `OpenAI:ProcessingTier=Standard` is the only authorized requested processing tier. Startup rejects overrides to other models or tiers even when pricing exists for them; the authorized model and tier must also have effective pricing. This model authorization does not authorize live provider execution. The provider adapter uses `service_tier=default` and `reasoning_effort=none`. Fast pricing is retained only to account for provider-reported Fast usage; Fast requests are not authorized.
+
+The pricing approval is recorded as [FIN-CATALOG-003-APPROVAL-001](../../docs/research/gpt-6-luna-pricing-approval.md). It approves Standard and Fast short-context prices for estimated accounting, not provider execution. Approval timestamp verification and independent implementation verification remain pending. The provider-effective date is unknown; the organization-effective date is December 7, 2026 UTC.
+
+Usage costs are token-derived estimates, not invoices, complete provider charges, request-cost upper bounds, or settlement evidence. The calculator does not cover cache-write charges, long-context pricing, regional premiums, tool fees, taxes, discounts, or other unsupported billing dimensions. If the provider does not report the actual tier, the requested tier is used and the result is marked as an estimate; missing or unsupported tiers are not priced.
 
 ## Getting Started
 
-### 1. Configure Your AI Service
+### Runtime configuration
 
-#### OpenAI Configuration
+`appsettings.json` sets `OpenAI:Model` to `gpt-6-luna` and `OpenAI:ProcessingTier` to `Standard`; it contains approved pricing entries with verification and approval metadata. `OpenAI:ApiKey` is required for application startup but is deliberately not documented as a setup step while live execution is unauthorized. A configured credential would not itself grant authorization to make provider requests.
 
-This application uses the OpenAI Platform (model: gpt-4o-mini). You'll need to configure your OpenAI API key:
+### Run and test the application
 
-**Using User Secrets (Recommended for Development)**
+The application requires a provider credential to start, and the Development workflow endpoints can make live provider calls. Do not run these endpoints or configure a live credential under the current $0.00 expenditure authorization. Development-only routes include `POST /test/workflows/incident`, `POST /test/cto/delegate`, and usage-record inspection endpoints. Use synthetic/mocked provider tests for local verification.
 
-```bash
-dotnet user-secrets set "OPENAI_KEY" "your-openai-api-key-here"
-```
-
-**Using Environment Variables**
-
-Set the `OPENAI_KEY` environment variable:
-
-- **Windows (PowerShell)**:
-  ```powershell
-  $env:OPENAI_KEY = "your-openai-api-key-here"
-  ```
-
-- **Linux/macOS**:
-  ```bash
-  export OPENAI_KEY="your-openai-api-key-here"
-  ```
-
-#### Get an OpenAI API Key
-
-1. Visit [OpenAI Platform](https://platform.openai.com)
-2. Sign in or create an account
-3. Navigate to API Keys
-4. Create a new API key
-5. Copy your API key
-
-
-### 2. Run the Application
-
-```bash
-dotnet run -lp https
-```
-
-The application will start and listen on:
-- HTTP: `http://localhost:5143`
-- HTTPS: `https://localhost:7002`
-
-### 3. Test the Application
-
-The application exposes OpenAI-compatible API endpoints. You can interact with the AI agents using any OpenAI-compatible client or tools.
-
-In development environments, a `/devui/` route is mapped to the Agent Framework development UI (DevUI), and when the app is launched through an IDE a browser will open to this URL. DevUI provides a web-based UI for interacting with agents and workflows. DevUI operates as an OpenAI-compatible client using the Responses and Conversations endpoints.
+DevUI and OpenAI Responses and Conversations endpoint integrations are disabled.
 
 ## How It Works
 
-This application demonstrates Agent Framework with:
-
-1. **Writer Agent**: Writes short stories (300 words or less) about specified topics
-2. **Editor Agent**: Edits stories to improve grammar and style, ensuring they stay under 300 words
-3. **Publisher Workflow Agent**: A sequential workflow agent that combines the writer and editor agents
-
-The agents are exposed through OpenAI-compatible API endpoints, making them easy to integrate with existing tools and applications.
+The incident investigation workflow runs the SRE, SoftwareEngineer, QAEngineer, and CTO agents in sequence. Each uses a keyed usage-tracked chat client.
 
 ## Template Parameters
 
@@ -95,7 +54,7 @@ dotnet new aiagent-webapi --provider ollama --chat-model llama3.1
   - `ollama` - Ollama (local development)
 
 - **`--chat-model`**: Specify the chat model/deployment name
-  - Default for OpenAI/Azure OpenAI: `gpt-4o-mini`
+  - Template default for OpenAI/Azure OpenAI: `gpt-4o-mini` (the current application configuration instead targets `gpt-6-luna`)
   - Default for Ollama: `llama3.2`
 
 - **`--managed-identity`**: Use managed identity for Azure services (default: `true`)
@@ -118,11 +77,11 @@ dotnet new aiagent-webapi --provider ollama --chat-model llama3.1
 
 ## Troubleshooting
 
-**Problem**: Application fails with "Missing configuration: OPENAI_KEY"
+**Problem**: Application fails with "Missing configuration: OpenAI:ApiKey"
 
-**Solution**: Make sure you've configured your OpenAI API key using one of the methods described above.
+**Solution**: The runtime requires this setting to start. Do not add a live credential under the current execution restriction; use synthetic/mocked tests unless separate provider-execution authorization is granted.
 
 **Problem**: API requests fail with authentication errors
 
-**Solution**: Verify your OpenAI API key is valid. Check your usage limits and billing status on the OpenAI Platform.
+**Solution**: Do not troubleshoot by retrying with a live key while provider execution is unauthorized. Any future credential use requires separate authorization.
 

@@ -1,0 +1,285 @@
+{
+  "evaluation": "FIN-PRICE-001 — Independent Model Pricing and Cost Calculation Evaluation",
+  "date": "2026-12-05",
+  "historical_record_notice": "The original 115-case evaluation data in this document is retained as prior historical evidence. Current final regression evidence is recorded separately in final_regression_evaluation.",
+  "authorization": {
+    "source_inspection": true,
+    "project_dependency_inspection": true,
+    "build": true,
+    "deterministic_tests": true,
+    "source_or_test_modifications": false,
+    "live_web_api_listener_started": false,
+    "live_agents_invoked": false,
+    "external_provider_requests": 0,
+    "external_api_expenditure_usd": 0.0
+  },
+  "worktree_note": "Completion-time Git status showed additional modified, deleted, and untracked workspace files outside the evaluation documents; they were left untouched and their pre-evaluation state was not established.",
+  "build": {
+    "result": "passed",
+    "scope": "full solution",
+    "method": "Visual Studio run_build",
+    "target_framework": "net10.0",
+    "sdk_pinned_by_global_json": "11.0.100",
+    "sdk_roll_forward": "latestPatch"
+  },
+  "test_execution": {
+    "project": "AgentEvaluationTests",
+    "method": "Visual Studio Test Explorer run_tests",
+    "expected_financial_cases": 41,
+    "actual_financial_cases": 41,
+    "expected_baseline_regressions": 74,
+    "actual_baseline_regressions": 74,
+    "expected_total": 115,
+    "actual_executed": 115,
+    "passed": 115,
+    "failed": 0,
+    "skipped": 0,
+    "pre_run_test_explorer_discovery": 107,
+    "discovery_difference_from_execution": -8,
+    "discovery_note": "The discovery query reported 107 before execution. The full run then explicitly reported 115 executed cases. The discovery count is not treated as an executed count.",
+    "new_pricing_catalog": {
+      "expected": 14,
+      "executed": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0
+    },
+    "new_usage_cost_calculator": {
+      "expected": 27,
+      "executed": 27,
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0
+    },
+    "regression_result": "74 passed; all pre-existing deterministic tests in the full test project completed successfully"
+  },
+  "direct_package_versions": {
+    "Microsoft.Agents.AI": "1.28.0",
+    "Microsoft.Agents.AI.OpenAI": "1.28.0",
+    "Microsoft.Agents.AI.Workflows": "1.28.0",
+    "Microsoft.Agents.AI.DevUI": "1.13.0-preview.260703.1",
+    "Microsoft.Agents.AI.Hosting": "1.13.0-preview.260703.1",
+    "Microsoft.Agents.AI.Hosting.OpenAI": "1.13.0-alpha.260703.1",
+    "Microsoft.Extensions.AI.Abstractions": "11.0.1",
+    "Microsoft.AspNetCore.Mvc.Testing": "10.0.0",
+    "Microsoft.NET.Test.Sdk": "18.12.0",
+    "Moq": "4.21.0",
+    "xunit.v3": "4.0.4",
+    "xunit.runner.visualstudio": "4.0.2",
+    "OpenTelemetry.Api": "1.21.0",
+    "coverlet.collector": "10.1.1"
+  },
+  "financial_test_results": [
+    {"id":"FIN_CAT_001","name":"FindsMatchingPricing","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_002","name":"SelectsHistoricalPricing","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_003","name":"RejectsFuturePricing","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_004","name":"UnknownModelReturnsNull","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_005","name":"ProviderIsolation","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_006","name":"DuplicateVersionRejected","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_007","name":"InvalidRatesRejected","cases":4,"result":"passed"},
+    {"id":"FIN_CAT_008","name":"DuplicatePricingIdRejected","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_009","name":"EmptyCatalogReturnsNull","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_010","name":"ProviderMatchingIgnoresCase","cases":1,"result":"passed"},
+    {"id":"FIN_CAT_011","name":"ModelMatchingIsExact","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_001","name":"CalculatesExactCost","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_002","name":"NoCachedTokens","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_003","name":"AllInputCached","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_004","name":"ZeroUsageCostsZero","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_005","name":"MissingUsageIsUnknown","cases":3,"result":"passed"},
+    {"id":"FIN_CALC_006","name":"UnknownModelHasNoCost","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_007","name":"ActualModelTakesPrecedence","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_008","name":"RequestedModelFallback","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_009","name":"UnknownCachedCountEstimated","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_010","name":"InvalidCountsRejected","cases":4,"result":"passed"},
+    {"id":"FIN_CALC_011","name":"InconsistentTotalRejected","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_012","name":"MissingCachedRate","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_013","name":"PreservesCorrelation","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_014","name":"PreservesSubCentPrecision","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_015","name":"UsesHistoricalPrice","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_016","name":"NonCompletedUsagePriced","cases":3,"result":"passed"},
+    {"id":"FIN_CALC_017","name":"UnsupportedCurrency","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_018","name":"MissingTotalDoesNotBlockCost","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_019","name":"EmptyPricingCatalog","cases":1,"result":"passed"},
+    {"id":"FIN_CALC_020","name":"RepeatedCalculationSameCost","cases":1,"result":"passed"}
+  ],
+  "architecture": {
+    "dependency_direction": "Organization.Contracts has no project references; Organization.Application references Contracts; Organization.Infrastructure references Application and Contracts; WebAPI composes Application, Contracts, Infrastructure, and Agents.Runtime.",
+    "pricing_calculator_provider_independence": "Financial application calculator depends on the pricing interface and usage/pricing contracts, not on an external provider SDK. Provider and model identity are string keys.",
+    "historical_pricing": "Catalog filters EffectiveFrom <= supplied effectiveAt and selects latest EffectiveFrom; calculator passes usage.StartedAt.",
+    "di": "Historical prior-run description: production catalog was reported empty. Current source loads Financial:Pricing:Entries from appsettings.json and eagerly resolves the catalog during startup.",
+    "synthetic_test_prices_in_production": false,
+    "development_cost_endpoint": "Historical endpoint source-only findings are superseded for HTTP/serialization by eight passing current FinancialEndpointTests; the current test verifies obsolete CompleteCostTotal property absence and Production isolation with seeded usage.", 
+    "persistence_or_exactly_once": "None established; repeated calculation tests demonstrate same identity and amount only."
+  },
+  "independent_arithmetic": {
+    "rates_usd_per_million": {"standard_input": 2.5, "cached_input": 0.5, "output": 10.0},
+    "usage_tokens": {"input": 1000, "cached_input": 200, "uncached_input": 800, "output": 500},
+    "calculation": "800/1,000,000*2.50 + 200/1,000,000*0.50 + 500/1,000,000*10.00",
+    "input_cost_usd": 0.002,
+    "cached_input_cost_usd": 0.0001,
+    "output_cost_usd": 0.005,
+    "total_cost_usd": 0.0071,
+    "subcent_case_total_usd": 0.0000125,
+    "rounding": "No rounding or cent quantization is performed in the calculator; decimal precision is retained."
+  },
+  "limitations": [
+    "Token-derived amounts are estimates/calculations from reported usage and configured rates, not provider-confirmed invoices.",
+    "No budgets, atomic reservations, durable financial ledger, exactly-once accounting, provider reconciliation, or complete usage capture is established.",
+    "Supported billing dimensions are standard input, optionally cached input, and output tokens in USD only."
+  ],
+  "final_determination": "Historical prior evaluation result retained; see final_regression_evaluation for current evidence and determination.",
+  "final_regression_evaluation": {
+    "evaluation": "FIN-CATALOG-001 final regression evaluation",
+    "date": "2026-12-05",
+    "scope": "Tasks 1-6, including final completion determination. The requested docs/evaluations/pricing-catalog path was absent, so the nearest existing model-pricing documents were updated. This evaluation changed documentation only; FIN-CATALOG-002 and FIN-LEDGER-001 implementation was not started.",
+    "build": {
+      "command": "dotnet build src\\AIOrganizationPlatform.slnx --no-restore",
+      "result": "passed",
+      "warnings": 0,
+      "errors": 0,
+      "duration_seconds": 1.10
+    },
+    "test_runner": "Microsoft.Testing.Platform selected by global.json (SDK 11.0.100)",
+    "test_execution": {
+      "discovery_command": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --list-tests",
+      "discovered": 162,
+      "execution_command": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build",
+      "expected_inventory_total": 169,
+      "executed": 170,
+      "passed": 170,
+      "failed": 0,
+      "skipped": 0,
+      "duration_seconds": 1.598,
+      "inventory_discrepancy_executed_minus_expected": 1,
+      "discovery_execution_discrepancy": 8,
+      "expected_inventory": {
+        "previous_regression_baseline": 115,
+        "pricing_configuration": 26,
+        "financial_aggregation": 14,
+        "financial_composition": 5,
+        "financial_http_integration": 8,
+        "provider_transport_guard": 1,
+        "total": 169
+      },
+      "actual_inventory_reconciliation": {
+        "pricing_configuration": 26,
+        "financial_aggregation": 14,
+        "financial_composition": 5,
+        "financial_http_integration": 8,
+        "provider_transport_guard": 1,
+        "named_additions_total": 54,
+        "remaining_suite_cases": 116,
+        "remaining_suite_method": "Derived as 170 full-run executions minus 54 separately filtered additions; not independently filtered.",
+        "expected_previous_baseline": 115,
+        "unreconciled_extra_case": 1,
+        "executed_total": 170
+      },
+      "notes": [
+        "170 actual executions passed; they are not inferred from discovery.",
+        "The supplied inventory totals 169; one extra execution remains unreconciled.",
+        "The list-tests discovery reported 162, eight fewer than execution.",
+        "Eight non-failing HTTPS redirection messages said the in-process host could not determine an HTTPS port."
+      ]
+    },
+    "production_pricing_verification": {
+      "repository_pricing_record": {
+        "file": "src/Agents.WebAPI/appsettings.json:11-24",
+        "provider": "OpenAI",
+        "model": "gpt-4o-mini",
+        "currency": "USD",
+        "unit": "per 1,000,000 tokens",
+        "configured_rates": {
+          "input": 0.25,
+          "cached_input": 0.125,
+          "output": 1.0
+        },
+        "pricing_id": "8e94d694-4937-4b98-b743-b3a75d41d85e",
+        "effective_from": "2026-12-05T00:00:00Z",
+        "verified_at": "2026-12-05T00:00:00Z",
+        "source_reference": "https://developers.openai.com/api/docs/pricing",
+        "billing_profile": "StandardTextTokens"
+      },
+      "official_rates_usd_per_million": {
+        "standard": {
+          "input": 0.15,
+          "cached_input": 0.075,
+          "output": 0.6
+        },
+        "fast": {
+          "input": 0.25,
+          "cached_input": 0.125,
+          "output": 1.0
+        }
+      },
+      "comparison": "Configured rates match OpenAI Fast, not Standard. No service-tier field or explicit Fast selection was found; StandardTextTokens does not identify service tier.",
+      "effective_date_assessment": "The configured date is organization-selected. The current OpenAI pricing page does not substantiate the date as the provider's historical effective date.",
+      "human_approval_evidence": "None found in inspected repository/configuration/evaluation evidence.",
+      "model_lifecycle": {
+        "status": "Deprecated",
+        "shutdown_date": "2027-01-14",
+        "affected_snapshot": "gpt-4o-mini-2024-07-18",
+        "notice_date": "2026-10-14",
+        "recommended_replacement": "gpt-6-luna",
+        "source": "https://developers.openai.com/api/docs/deprecations"
+      },
+      "active_deployed_model": "Cannot be proven from repository alone because runtime OpenAI:Model may be externally supplied; repository price record and README default are gpt-4o-mini.",
+      "authoritative_research_accessed": true,
+      "research_date": "2026-12-05",
+      "sources": [
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-4o-mini.md",
+        "https://developers.openai.com/api/docs/deprecations"
+      ]
+    },
+    "cat_def_001": {
+      "status": "resolved in inspected hosts",
+      "shared_builder": "tests/AgentEvaluationTests/Infrastructure/SyntheticIntegrationTestHost.cs:16-50 clears configuration sources and adds only one synthetic pricing entry",
+      "hosts": [
+        "FinancialWebApplicationFactory",
+        "ApplicationCompositionTests",
+        "WorkflowHttpIntegrationTests"
+      ],
+      "production_entry_absence_assertion": "ApplicationCompositionTests.FIN_CFG_009 asserts no gpt-4o-mini entry is present in the synthetic catalog.",
+      "regression_tests": "Full current suite passed; existing assertions remain."
+    },
+    "cat_def_002": {
+      "status": "resolved for application OpenAI transport path; not a process-wide network sandbox",
+      "production_injection": "src/Agents.WebAPI/Program.cs:45-60 injects OpenAIClientOptions into the only active ChatClient construction found.",
+      "test_host_guard": "SyntheticIntegrationTestHost.cs:52-64 installs rejecting HttpClientPipelineTransport in all three WebApplicationFactory setups.",
+      "regression": "USGH_007_ExternalProviderRequestsAreBlocked exercises the composed production client and observes rejection.",
+      "in_process_http": "All three workflow HTTP and all eight financial endpoint tests passed.",
+      "bypass_paths_found": [],
+      "scope_limit": "Alternate direct HTTP/socket paths or future provider constructions that do not use the injected options are not blocked by this guard."
+    },
+    "external_access": {
+      "external_provider_requests_transmitted": 0,
+      "external_api_expenditure_usd": 0.0,
+      "provider_guard_test": "A deliberate provider operation was rejected within the test process before external transmission."
+    },
+    "remaining_limitations": [
+      "CAT-DEF-003: Configured rates match Fast rather than Standard pricing.",
+      "CAT-DEF-004: Processing tier is not explicitly selected or verified.",
+      "CAT-DEF-005: Human pricing approval evidence is missing.",
+      "CAT-DEF-006: Provider pricing effective date is unsubstantiated.",
+      "CAT-DEF-007: Configured model is deprecated; OpenAI's policy says deprecated models remain usable until shutdown, scheduled for 2027-01-14. Account-specific availability was not tested.",
+      "CAT-DEF-008: One executed test remains unreconciled against the expected inventory.",
+      "Token-derived costs are not provider-confirmed invoices; no durable ledger, exactly-once posting, budget enforcement, reservations, or invoice reconciliation is established.",
+      "Processing tier, multimodal, batch, regional/private-inference, taxes, fees, discounts, and FX are unsupported in the pricing/cost model."
+    ],
+    "completion_determination": {
+      "status": "PARTIALLY PASSED",
+      "build": "Solution build succeeded with 0 warnings and 0 errors.",
+      "tests": "170 executed, 170 passed, 0 failed, 0 skipped.",
+      "discovery_inventory": 162,
+      "expected_inventory": 169,
+      "unreconciled_additional_executed_tests": 1,
+      "resolved_deficiencies": ["CAT-DEF-001", "CAT-DEF-002"],
+      "remaining_deficiencies": ["CAT-DEF-003", "CAT-DEF-004", "CAT-DEF-005", "CAT-DEF-006", "CAT-DEF-007", "CAT-DEF-008"],
+      "external_provider_requests": 0,
+      "external_api_expenditure_usd": 0.0,
+      "proposed_corrective_task": "FIN-CATALOG-002 — Provider Pricing and Processing Tier Alignment",
+      "implementation_scope_note": "FIN-CATALOG-002 and FIN-LEDGER-001 implementation was not started."
+    },
+    "final_determination": "PARTIALLY PASSED. Build and deterministic test execution succeeded, and CAT-DEF-001/002 are resolved. CAT-DEF-003 through CAT-DEF-008 remain open; see completion_determination and remaining_limitations. Proposed corrective task: FIN-CATALOG-002 — Provider Pricing and Processing Tier Alignment. FIN-CATALOG-002 and FIN-LEDGER-001 implementation was not started."
+  }
+}
