@@ -53,6 +53,7 @@ internal sealed class CheckedInPricingWebApplicationFactory
             services.AddSingleton(
                 new OpenAIClientOptions
                 {
+                    RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0),
                     Transport =
                         new HttpClientPipelineTransport(
                             new HttpClient(

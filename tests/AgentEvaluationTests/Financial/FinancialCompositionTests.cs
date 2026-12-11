@@ -1,4 +1,5 @@
 ﻿using AgentEvaluationTests.Infrastructure;
+using AI.OpenAI.Middleware;
 using Microsoft.Extensions.DependencyInjection;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Services.Financial;
@@ -209,5 +210,24 @@ public sealed class FinancialCompositionTests
             .GetRequiredService<IRequestCostBoundCalculator>();
 
         Assert.Same(calculator, secondResolution);
+    }
+
+    [Fact]
+    public async Task BND2B_015_ResolvesApprovedHostPolicy()
+    {
+        await using var factory =
+            new FinancialWebApplicationFactory();
+
+        var policy = factory.Services
+            .GetRequiredService<OutputTokenLimitPolicy>();
+
+        Assert.Equal(
+            2048,
+            policy.MaximumOutputTokens);
+
+        var secondResolution = factory.Services
+            .GetRequiredService<OutputTokenLimitPolicy>();
+
+        Assert.Same(policy, secondResolution);
     }
 }

@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenAI;
 using AgentEvaluationTests.Infrastructure;
 using AgentEvaluationTests.Usage;
-using Xunit;
+using Organization.Application.Services.Financial;
 
 namespace AgentEvaluationTests.Architecture;
 
@@ -34,8 +34,9 @@ public sealed class ProviderCompositionArchitectureTests
             .ToArray();
         var webApiPackages = PackageNames(webApiProject);
 
-        Assert.Single(providerReferences);
-        Assert.Contains("Organization.Contracts", providerReferences[0]);
+        Assert.Equal(2, providerReferences.Length);
+        Assert.Contains(@"..\Organization.Application\Organization.Application.csproj", providerReferences);
+        Assert.Contains(@"..\Organization.Contracts\Organization.Contracts.csproj", providerReferences);
         Assert.Contains("OpenAI", providerPackages);
         Assert.Contains("Microsoft.Extensions.AI.OpenAI", providerPackages);
         Assert.Contains(
@@ -57,9 +58,11 @@ public sealed class ProviderCompositionArchitectureTests
         services.AddOpenAIProviderClients(
             ["CTO"],
             _ => new OpenAIProviderSettings("gpt-6-luna", "synthetic-test-key"));
+        services.AddSingleton(new OutputTokenLimitPolicy(2048));
         services.RemoveAll<OpenAIClientOptions>();
         services.AddSingleton(new OpenAIClientOptions
         {
+            RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0),
             Transport = new HttpClientPipelineTransport(
                 new HttpClient(handler, disposeHandler: false))
         });
