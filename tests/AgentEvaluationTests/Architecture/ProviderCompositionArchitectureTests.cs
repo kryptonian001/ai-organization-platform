@@ -1,14 +1,14 @@
-using System.ClientModel.Primitives;
 using System.Xml.Linq;
+using Agents.Runtime.Context;
 using AI.OpenAI;
 using AI.OpenAI.Middleware;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenAI;
 using AgentEvaluationTests.Infrastructure;
 using AgentEvaluationTests.Usage;
+using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Financial;
+using Organization.Contracts.Security;
 
 namespace AgentEvaluationTests.Architecture;
 
@@ -48,7 +48,7 @@ public sealed class ProviderCompositionArchitectureTests
     }
 
     [Fact]
-    public async Task ProviderRegistrationUsesInjectedTransportAndEnforcesTier()
+    public async Task ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier()
     {
         var handler = new SyntheticOpenAIResponseHandler(
         [
@@ -59,17 +59,31 @@ public sealed class ProviderCompositionArchitectureTests
             ["CTO"],
             _ => new OpenAIProviderSettings("gpt-6-luna", "synthetic-test-key"));
         services.AddSingleton(new OutputTokenLimitPolicy(2048));
-        services.RemoveAll<OpenAIClientOptions>();
-        services.AddSingleton(new OpenAIClientOptions
-        {
-            RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0),
-            Transport = new HttpClientPipelineTransport(
-                new HttpClient(handler, disposeHandler: false))
-        });
+        var authorizationContext = new ProviderRequestAuthorizationContext(
+            TimeProvider.System);
+        services.AddSingleton<IProviderRequestAuthorizationContext>(
+            authorizationContext);
+        SyntheticIntegrationTestHost.RegisterTerminalHandler(
+            services,
+            handler);
 
         using var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredKeyedService<
             OpenAIProcessingTierChatClient>("CTO");
+        var now = TimeProvider.System.GetUtcNow();
+        using var authorization = authorizationContext.BeginScope(
+            new ProviderRequestAuthorization(
+                Guid.NewGuid(),
+                ExecutionId: null,
+                AssignmentId: null,
+                AgentName: "CTO",
+                Provider: "OpenAI",
+                Model: "gpt-6-luna",
+                ProcessingTier: "Standard",
+                MaximumOutputTokens: 2048,
+                IsStreaming: false,
+                IssuedAt: now,
+                ExpiresAt: now.AddMinutes(2)));
 
         var response = await client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Synthetic provider composition test.")],

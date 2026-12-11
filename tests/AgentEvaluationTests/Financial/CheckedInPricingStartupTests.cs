@@ -132,7 +132,7 @@ public sealed class CheckedInPricingStartupTests
         Assert.NotNull(exception);
 
         Assert.Contains(
-            "External provider requests are forbidden",
+            "Outbound provider HTTP requests are disabled",
             exception.ToString());
 
         Assert.True(
