@@ -70,6 +70,7 @@ internal static class SyntheticIntegrationTestHost
             services.AddSingleton<OpenAIClientOptions>(sp =>
                 new OpenAIClientOptions
                 {
+                    RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0),
                     Transport = new HttpClientPipelineTransport(
                         new HttpClient(
                             sp.GetRequiredService<ExternalProviderRequestGuard>(),

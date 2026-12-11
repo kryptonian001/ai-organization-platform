@@ -1,17 +1,18 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Text.Json;
 using AgentEvaluationTests.Infrastructure;
-using AI.OpenAI.Middleware;
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
+using AI.OpenAI.Middleware;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
 using Organization.Infrastructure.Usage;
-using Xunit;
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Text.Json;
+using Organization.Application.Services.Financial;
+
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace AgentEvaluationTests.Usage;
@@ -22,20 +23,24 @@ public sealed class OpenAIProcessingTierTests
     {
         var provider = new ChatClient("gpt-6-luna", new ApiKeyCredential("synthetic-test-key"),
             new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(new HttpClient(handler)) }).AsIChatClient();
-        return new UsageTrackingChatClient(new OpenAIProcessingTierChatClient(provider, "gpt-6-luna"),
+        return new UsageTrackingChatClient(new OpenAIProcessingTierChatClient(provider, "gpt-6-luna", new OutputTokenLimitPolicy(2048)),
             recorder, new UsageExecutionContext(), "CTO", "OpenAI", "gpt-6-luna",
             requestedProcessingTier: ProcessingTiers.Standard);
     }
 
     private static ChatMessage[] Messages() => [new ChatMessage(ChatRole.User, "Synthetic processing tier test.")];
 
-    internal static void AssertRequest(string request, bool streaming)
+    internal static void AssertRequest(
+        string request,
+        bool streaming,
+        int expectedMaximumOutputTokens = 2048)
     {
         using var document = JsonDocument.Parse(request);
         var root = document.RootElement;
         Assert.Equal("gpt-6-luna", root.GetProperty("model").GetString());
         Assert.Equal("default", root.GetProperty("service_tier").GetString());
         Assert.Equal("none", root.GetProperty("reasoning_effort").GetString());
+        Assert.Equal(expectedMaximumOutputTokens, root.GetProperty("max_completion_tokens").GetInt32());
         if (streaming)
         {
             Assert.True(root.GetProperty("stream").GetBoolean());

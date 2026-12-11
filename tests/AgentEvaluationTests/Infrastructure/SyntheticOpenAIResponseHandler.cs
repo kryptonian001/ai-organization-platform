@@ -5,7 +5,8 @@ using System.Text;
 namespace AgentEvaluationTests.Infrastructure;
 
 internal sealed class SyntheticOpenAIResponseHandler(
-    IEnumerable<(string Body, string ContentType)> responses) : HttpMessageHandler
+    IEnumerable<(string Body, string ContentType)> responses,
+    HttpStatusCode statusCode = HttpStatusCode.OK) : HttpMessageHandler
 {
     private readonly ConcurrentQueue<(string Body, string ContentType)> _responses = new(responses);
     private readonly ConcurrentQueue<string> _requests = new();
@@ -28,7 +29,7 @@ internal sealed class SyntheticOpenAIResponseHandler(
             throw new InvalidOperationException("No synthetic provider response remains.");
         }
 
-        return new HttpResponseMessage(HttpStatusCode.OK)
+        return new HttpResponseMessage(statusCode)
         {
             Content = new StringContent(response.Body, Encoding.UTF8, response.ContentType)
         };

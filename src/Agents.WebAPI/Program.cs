@@ -122,6 +122,8 @@ builder.Services.AddSingleton<
     IRequestCostBoundCalculator,
     RequestCostBoundCalculator>();
 
+builder.Services.AddSingleton(new OutputTokenLimitPolicy(maximumOutputTokens: 2048));
+
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
 _ = app.Services.GetRequiredService<IModelPricingCatalog>();
