@@ -7,6 +7,9 @@ using Organization.Contracts.Usage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organization.Application.Exceptions;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Services.Financial;
+using Organization.Contracts.Security;
 
 namespace Agents.Runtime.Middleware;
 
@@ -20,7 +23,10 @@ public sealed class UsageTrackingChatClient(
     ILogger<UsageTrackingChatClient>? logger = null,
     StreamingUsageAggregationMode streamingMode =
     StreamingUsageAggregationMode.SingleReportOnly,
-    string? requestedProcessingTier = null)
+    string? requestedProcessingTier = null,
+    IProviderRequestAuthorizationContext? authorizationContext = null,
+    OutputTokenLimitPolicy? outputTokenLimitPolicy = null,
+    TimeProvider? timeProvider = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -44,6 +50,17 @@ public sealed class UsageTrackingChatClient(
 
         try
         {
+            var authorization = CreateAuthorization(
+                requestId,
+                context,
+                options,
+                isStreaming: false);
+
+            using var authorizationScope =
+                authorization is null
+                    ? null
+                    : authorizationContext!.BeginScope(authorization);
+
             var response = await base.GetResponseAsync(
                 messages,
                 options,
@@ -113,6 +130,7 @@ public sealed class UsageTrackingChatClient(
         IAsyncEnumerator<ChatResponseUpdate>? enumerator
             = null;
         Exception? primaryException = null;
+        ProviderRequestAuthorization? authorization = null;
 
         try
         {
@@ -124,6 +142,12 @@ public sealed class UsageTrackingChatClient(
                         options,
                         cancellationToken)
                     .GetAsyncEnumerator(cancellationToken);
+
+                authorization = CreateAuthorization(
+                    requestId,
+                    context,
+                    options,
+                    isStreaming: true);
             }
             catch (OperationCanceledException exception)
             {
@@ -150,7 +174,25 @@ public sealed class UsageTrackingChatClient(
 
                 try
                 {
-                    if (!await enumerator.MoveNextAsync())
+                    bool hasNext;
+
+                    if (authorization is not null)
+                    {
+                        using var authorizationScope =
+                            authorizationContext!.BeginScope(authorization);
+
+                        // Issue the authorization only for the initial advancement.
+                        // Subsequent advances must not receive another authorization.
+                        authorization = null;
+
+                        hasNext = await enumerator.MoveNextAsync();
+                    }
+                    else
+                    {
+                        hasNext = await enumerator.MoveNextAsync();
+                    }
+
+                    if (!hasNext)
                     {
                         status =
                             UsageExecutionStatus.Completed;
@@ -342,5 +384,44 @@ public sealed class UsageTrackingChatClient(
         }
 
         return null;
+    }
+
+    private ProviderRequestAuthorization? CreateAuthorization(
+    Guid requestId,
+    UsageExecutionContext.ContextState? context,
+    ChatOptions? options,
+    bool isStreaming)
+    {
+        if (authorizationContext is null)
+        {
+            return null;
+        }
+
+        if (outputTokenLimitPolicy is null ||
+            timeProvider is null ||
+            string.IsNullOrWhiteSpace(requestedProcessingTier))
+        {
+            throw new InvalidOperationException(
+                "Provider authorization is incorrectly configured.");
+        }
+
+        var maximumOutputTokens =
+            outputTokenLimitPolicy.Resolve(
+                options?.MaxOutputTokens);
+
+        var now = timeProvider.GetUtcNow();
+
+        return new ProviderRequestAuthorization(
+            RequestId: requestId,
+            ExecutionId: context?.ExecutionId,
+            AssignmentId: context?.AssignmentId,
+            AgentName: agentName,
+            Provider: provider,
+            Model: defaultModel,
+            ProcessingTier: requestedProcessingTier,
+            MaximumOutputTokens: maximumOutputTokens,
+            IsStreaming: isStreaming,
+            IssuedAt: now,
+            ExpiresAt: now.AddMinutes(2));
     }
 }

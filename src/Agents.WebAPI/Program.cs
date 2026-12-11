@@ -21,6 +21,7 @@ using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Tools;
 using Organization.Infrastructure.Financial;
 using Organization.Infrastructure.Usage;
+using Organization.Application.Interfaces.Security;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -61,8 +62,16 @@ foreach (var agentName in agentNames)
                 (string)key!,
                 "OpenAI",
                 settings.Model,
-                sp.GetRequiredService<ILogger<UsageTrackingChatClient>>(),
-                requestedProcessingTier: settings.ProcessingTier);
+                sp.GetRequiredService<
+                    ILogger<UsageTrackingChatClient>>(),
+                requestedProcessingTier: settings.ProcessingTier,
+                authorizationContext:
+                    sp.GetRequiredService<
+                        IProviderRequestAuthorizationContext>(),
+                outputTokenLimitPolicy:
+                    sp.GetRequiredService<OutputTokenLimitPolicy>(),
+                timeProvider:
+                    sp.GetRequiredService<TimeProvider>());
         });
 }
 
@@ -123,6 +132,13 @@ builder.Services.AddSingleton<
     RequestCostBoundCalculator>();
 
 builder.Services.AddSingleton(new OutputTokenLimitPolicy(maximumOutputTokens: 2048));
+
+builder.Services.AddSingleton<TimeProvider>(
+    TimeProvider.System);
+
+builder.Services.AddSingleton<
+    IProviderRequestAuthorizationContext,
+    ProviderRequestAuthorizationContext>();
 
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();

@@ -28,6 +28,18 @@ public sealed class OpenAIProcessingTierChatClient
         _outputTokenLimitPolicy = outputTokenLimitPolicy;
     }
 
+    public override object? GetService(
+    Type serviceType,
+    object? serviceKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+
+        return serviceKey is null &&
+            serviceType.IsInstanceOfType(this)
+                ? this
+                : null;
+    }
+
     public override async Task<ChatResponse>
         GetResponseAsync(
             IEnumerable<ChatMessage> messages,
