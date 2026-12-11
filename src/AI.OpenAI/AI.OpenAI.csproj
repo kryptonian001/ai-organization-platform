@@ -6,23 +6,22 @@
 		<Nullable>enable</Nullable>
 	</PropertyGroup>
 
+
 	<ItemGroup>
-		<PackageReference
-			Include="OpenAI"
-			Version="2.14.0" />
+		<PackageReference Include="OpenAI" Version="2.14.0" />
 
-		<PackageReference
-			Include="Microsoft.Extensions.AI.OpenAI"
-			Version="10.11.0" />
+		<PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.0" />
 
-		<PackageReference
-			Include="Microsoft.Extensions.AI.Abstractions"
-			Version="11.0.1" />
+		<PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference
-			Include="..\Organization.Contracts\Organization.Contracts.csproj" />
+		<ProjectReference Include="..\Organization.Application\Organization.Application.csproj" />
+		<ProjectReference Include="..\Organization.Contracts\Organization.Contracts.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Folder Include="Middleware\" />
 	</ItemGroup>
 
 </Project>

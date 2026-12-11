@@ -3,6 +3,8 @@ using Microsoft.Extensions.AI;
 using OpenAI.Chat;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
+using Organization.Application.Services.Financial;
+
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace AI.OpenAI.Middleware;
@@ -11,16 +13,19 @@ public sealed class OpenAIProcessingTierChatClient
     : DelegatingChatClient
 {
     private readonly string _configuredModel;
+    private readonly OutputTokenLimitPolicy _outputTokenLimitPolicy;
 
     public OpenAIProcessingTierChatClient(
         IChatClient innerClient,
-        string configuredModel)
+        string configuredModel,
+        OutputTokenLimitPolicy outputTokenLimitPolicy)
         : base(innerClient)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(
             configuredModel);
 
         _configuredModel = configuredModel;
+        _outputTokenLimitPolicy = outputTokenLimitPolicy;
     }
 
     public override async Task<ChatResponse>
@@ -113,8 +118,13 @@ public sealed class OpenAIProcessingTierChatClient
                 "Caller-supplied native OpenAI options are forbidden.");
         }
 
-        options.RawRepresentationFactory =
-            _ => CreateNativeOptions();
+        var effectiveMaximumOutputTokens =
+            _outputTokenLimitPolicy.Resolve(options.MaxOutputTokens);
+
+        options.MaxOutputTokens = effectiveMaximumOutputTokens;
+
+        options.RawRepresentationFactory = _ =>
+            CreateNativeOptions(effectiveMaximumOutputTokens);
 
         return options;
     }
@@ -122,11 +132,12 @@ public sealed class OpenAIProcessingTierChatClient
 #pragma warning disable OPENAI001
 #pragma warning disable SCME0001
 
-    private static ChatCompletionOptions CreateNativeOptions()
+    private static ChatCompletionOptions CreateNativeOptions(int maximumOutputTokens)
     {
         var options = new ChatCompletionOptions
         {
-            ServiceTier = ChatServiceTier.Default
+            ServiceTier = ChatServiceTier.Default,
+            MaxOutputTokenCount = maximumOutputTokens
         };
 
         // GPT-6 Luna requires reasoning_effort=none

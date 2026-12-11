@@ -1,10 +1,13 @@
-using System.ClientModel;
+using Organization.Application.Services.Financial;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenAI;
 using OpenAI.Chat;
+using System.ClientModel.Primitives;
+using System.ClientModel;
 using AI.OpenAI.Middleware;
+
 
 namespace AI.OpenAI;
 
@@ -36,7 +39,10 @@ public static class OpenAIServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(settingsFactory);
 
         services.AddSingleton(settingsFactory);
-        services.TryAddSingleton<OpenAIClientOptions>();
+        services.TryAddSingleton<OpenAIClientOptions>(_ => new OpenAIClientOptions
+        {
+            RetryPolicy = new ClientRetryPolicy(0)
+        });
 
         foreach (var clientKey in clientKeys)
         {
@@ -48,15 +54,37 @@ public static class OpenAIServiceCollectionExtensions
                 {
                     var settings = serviceProvider
                         .GetRequiredService<OpenAIProviderSettings>();
+
+                    var credentials = new ApiKeyCredential(settings.ApiKey);
+                    var configuredOptions = serviceProvider
+                        .GetRequiredService<OpenAIClientOptions>();
+                    var clientOptions = new OpenAIClientOptions
+                    {
+                        Endpoint = configuredOptions.Endpoint,
+                        OrganizationId = configuredOptions.OrganizationId,
+                        ProjectId = configuredOptions.ProjectId,
+                        UserAgentApplicationId = configuredOptions.UserAgentApplicationId,
+                        RetryPolicy = new ClientRetryPolicy(0),
+                        MessageLoggingPolicy = configuredOptions.MessageLoggingPolicy,
+                        Transport = configuredOptions.Transport,
+                        NetworkTimeout = configuredOptions.NetworkTimeout,
+                        ClientLoggingOptions = configuredOptions.ClientLoggingOptions,
+                        EnableDistributedTracing = configuredOptions.EnableDistributedTracing
+                    };
+
                     var providerClient = new ChatClient(
                             settings.Model,
-                            new ApiKeyCredential(settings.ApiKey),
-                            serviceProvider.GetRequiredService<OpenAIClientOptions>())
+                            credentials,
+                            clientOptions)
                         .AsIChatClient();
+
+                    var outputTokenLimitPolicy =
+                        serviceProvider.GetRequiredService<OutputTokenLimitPolicy>();
 
                     return new OpenAIProcessingTierChatClient(
                         providerClient,
-                        settings.Model);
+                        settings.Model,
+                        outputTokenLimitPolicy);
                 });
         }
 
