@@ -49,6 +49,7 @@ bld/
 
 postman/
 docs/**
+scripts/**
 
 # Build results on 'Bin' directories
 **/[Bb]in/*
