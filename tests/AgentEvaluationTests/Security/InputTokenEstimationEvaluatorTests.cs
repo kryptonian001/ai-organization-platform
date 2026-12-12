@@ -78,6 +78,29 @@ public sealed class InputTokenEstimationEvaluatorTests
     }
 
     [Fact]
+    public void ExactCeilingIsAccepted()
+    {
+        var evaluator = Create(SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy(), Verified(16384), maximum: 16384);
+        Assert.Equal(16384, evaluator.Evaluate(Authorization(), Payload).MaximumInputTokens);
+    }
+
+    [Theory]
+    [InlineData(16385)]
+    [InlineData(32768)]
+    public void AboveCeilingIsRejected(long count)
+    {
+        var evaluator = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(count));
+        Assert.Throws<ProviderRequestRejectedException>(() => evaluator.Evaluate(Authorization(), Payload));
+    }
+
+    [Fact]
+    public void NarrowerCeilingIsEnforced()
+    {
+        var evaluator = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(513), maximum: 512);
+        Assert.Throws<ProviderRequestRejectedException>(() => evaluator.Evaluate(Authorization(), Payload));
+    }
+
+    [Fact]
     public void NullAssessmentIsRejected()
     {
         var calculator = new Mock<IInputTokenBoundCalculator>();
