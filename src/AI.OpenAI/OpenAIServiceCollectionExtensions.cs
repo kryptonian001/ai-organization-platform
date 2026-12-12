@@ -121,9 +121,6 @@ public static class OpenAIServiceCollectionExtensions
                 });
         }
 
-        services.TryAddSingleton<OpenAITransportFactory>();
-
-
         return services;
     }
 }

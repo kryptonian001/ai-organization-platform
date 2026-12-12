@@ -142,7 +142,7 @@ public sealed class OpenAIRequestGateHandler
 
         _inputTokenBoundPolicyEvaluator.Validate(
             authorization,
-            serializedRequest);
+            serializedRequest.ToArray());
 
         cancellationToken.ThrowIfCancellationRequested();
 
