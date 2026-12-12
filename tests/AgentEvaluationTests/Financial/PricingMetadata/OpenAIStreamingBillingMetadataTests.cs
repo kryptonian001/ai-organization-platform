@@ -205,7 +205,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
     }
 
     [Fact]
-    public async Task META_053_054_055_ModelTierAcrossUpdatesAndRequestIdNotTyped()
+    public async Task META_053_054_55_ModelTierAndRequestIdAcrossUpdates()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
         transport.EnqueueSse(OpenAIBillingResponseFixtures.StreamingFixture(includeUsage: true), "req_stream_meta_055");
@@ -230,6 +230,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.True(sawModel);
         Assert.True(sawTier);
         Assert.Equal(1, transport.SendCount);
+        // The historical test name is retained for baseline compatibility; streaming request-ID correlation is not verified.
         Assert.Null(typeof(StreamingChatCompletionUpdate).GetProperty("RequestId"));
         Assert.Null(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
     }

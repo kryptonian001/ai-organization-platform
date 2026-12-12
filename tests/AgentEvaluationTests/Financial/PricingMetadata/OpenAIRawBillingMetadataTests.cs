@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Text.Json;
 using AgentEvaluationTests.Infrastructure;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -14,7 +15,7 @@ namespace AgentEvaluationTests.Financial.PricingMetadata;
 public sealed class OpenAIRawBillingMetadataTests
 {
     [Fact]
-    public async Task META_020_064_RawRepresentationRetainsTypedAndUnknownShapeBoundaries()
+    public async Task META_020_064_RawRepresentationRetainsOfficialAndSyntheticJsonFieldsWithoutPromotingUnknownUsage()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
         transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
@@ -34,10 +35,15 @@ public sealed class OpenAIRawBillingMetadataTests
             new ChatCompletionOptions(),
             TestContext.Current.CancellationToken);
         var completion = completionResult.Value;
+        using var rawJson = JsonDocument.Parse(completionResult.GetRawResponse().Content.ToString());
+        var usage = rawJson.RootElement.GetProperty("usage");
+        var inputDetails = usage.GetProperty("prompt_tokens_details");
+        Assert.Equal(10_000, usage.GetProperty("prompt_tokens").GetInt32());
+        Assert.Equal(4_000, inputDetails.GetProperty("cached_tokens").GetInt32());
+        Assert.Equal(2_000, inputDetails.GetProperty("cache_write_tokens").GetInt32());
+        Assert.Equal(4_000, completion.Usage.InputTokenDetails.CachedTokenCount);
 
-        // The installed SDK exposes JsonPatch for unknown/native JSON access,
-        // but the synthetic cache-write/retention fields are not promoted to
-        // typed ChatTokenUsage or ChatInputTokenUsageDetails properties.
+        // The cache-write field is a synthetic extension, not a documented provider field.
         Assert.Null(typeof(ChatInputTokenUsageDetails).GetProperty("CacheWriteTokenCount"));
         Assert.Null(typeof(ChatTokenUsage).GetProperty("CacheWriteTokenCount"));
         Assert.Null(typeof(ChatTokenUsage).GetProperty("CacheWriteTokensDetails"));

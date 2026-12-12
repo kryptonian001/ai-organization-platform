@@ -98,6 +98,10 @@ public sealed class OpenAIChatClientBillingMetadataTests
         {
             body = OpenAIBillingResponseFixtures.UsageVariant(usage, serviceTier: "unsupported-tier");
         }
+        else if (scenario is "null")
+        {
+            body = OpenAIBillingResponseFixtures.UsageVariantExplicitNull();
+        }
         else if (usage is null)
         {
             body = OpenAIBillingResponseFixtures.UsageVariant(null);
