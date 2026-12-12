@@ -26,7 +26,9 @@ public sealed class UsageTrackingChatClient(
     string? requestedProcessingTier = null,
     IProviderRequestAuthorizationContext? authorizationContext = null,
     OutputTokenLimitPolicy? outputTokenLimitPolicy = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ProviderRequestPolicy? requestPolicy = null,
+    IProviderRequestPolicyEvaluator? policyEvaluator = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -387,18 +389,27 @@ public sealed class UsageTrackingChatClient(
     }
 
     private ProviderRequestAuthorization? CreateAuthorization(
-    Guid requestId,
-    UsageExecutionContext.ContextState? context,
-    ChatOptions? options,
-    bool isStreaming)
+        Guid requestId,
+        UsageExecutionContext.ContextState? context,
+        ChatOptions? options,
+        bool isStreaming)
     {
         if (authorizationContext is null)
         {
+            if (requestPolicy is not null ||
+                policyEvaluator is not null)
+            {
+                throw new InvalidOperationException(
+                    "Provider authorization context is missing.");
+            }
+
             return null;
         }
 
         if (outputTokenLimitPolicy is null ||
             timeProvider is null ||
+            requestPolicy is null ||
+            policyEvaluator is null ||
             string.IsNullOrWhiteSpace(requestedProcessingTier))
         {
             throw new InvalidOperationException(
@@ -411,7 +422,7 @@ public sealed class UsageTrackingChatClient(
 
         var now = timeProvider.GetUtcNow();
 
-        return new ProviderRequestAuthorization(
+        var authorization = new ProviderRequestAuthorization(
             RequestId: requestId,
             ExecutionId: context?.ExecutionId,
             AssignmentId: context?.AssignmentId,
@@ -422,6 +433,11 @@ public sealed class UsageTrackingChatClient(
             MaximumOutputTokens: maximumOutputTokens,
             IsStreaming: isStreaming,
             IssuedAt: now,
-            ExpiresAt: now.AddMinutes(2));
+            ExpiresAt: now.Add(
+                requestPolicy.MaximumAuthorizationLifetime));
+
+        policyEvaluator.Validate(authorization);
+
+        return authorization;
     }
 }

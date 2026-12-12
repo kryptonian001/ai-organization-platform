@@ -1,3 +1,4 @@
+using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using Organization.Contracts.Security;
 using Xunit;
@@ -9,7 +10,7 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     [Fact]
     public void GATE_R1_023_NestedScopesRestoreOuterAuthorization()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var outer = Authorization(Guid.NewGuid());
         var inner = Authorization(Guid.NewGuid());
         using var outerScope = context.BeginScope(outer);
@@ -30,7 +31,7 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     [Fact]
     public void GATE_R1_024_OutOfOrderDisposalCannotReactivateRevokedAuthorization()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var outer = Authorization(Guid.NewGuid());
         var inner = Authorization(Guid.NewGuid());
         var outerScope = context.BeginScope(outer);
@@ -48,7 +49,7 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     [Fact]
     public async Task GATE_R1_025_InheritedChildCannotConsumeConsumedAuthorization()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var authorization = Authorization(Guid.NewGuid());
         using var scope = context.BeginScope(authorization);
         Assert.True(context.TryConsume(authorization.RequestId));
@@ -64,7 +65,7 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     [Fact]
     public void GATE_R1_026_SameIdCanBeAuthorizedAgainInANewTrustedScope()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var requestId = Guid.NewGuid();
         var first = Authorization(requestId);
 
@@ -73,12 +74,13 @@ public sealed class ProviderRequestAuthorizationRemediationTests
             Assert.True(context.TryConsume(requestId));
         }
 
+        var issuedAt = DateTimeOffset.UtcNow;
         var recreated = first with
         {
             ExecutionId = Guid.NewGuid(),
             AssignmentId = Guid.NewGuid(),
-            IssuedAt = DateTimeOffset.UtcNow,
-            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2)
+            IssuedAt = issuedAt,
+            ExpiresAt = issuedAt.AddMinutes(2)
         };
 
         using (context.BeginScope(recreated))
@@ -94,7 +96,7 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     public void GATE_R1_Extra_ExpirationAtConsumptionIsRejectedAndRevoked()
     {
         var clock = new AdjustableTimeProvider();
-        var context = new ProviderRequestAuthorizationContext(clock);
+        var context = new ProviderRequestAuthorizationContext(clock, SyntheticRequestPolicy.CreateEvaluator(clock));
         var authorization = new ProviderRequestAuthorization(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
             "gpt-6-luna", "Standard", 2048, false,

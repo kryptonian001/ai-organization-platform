@@ -656,7 +656,7 @@ public sealed class ProcessingTierCompositionIntegrationTests
         Assert.NotNull(exception);
         var rejection = FindException<ProviderRequestRejectedException>(exception);
         Assert.NotNull(rejection);
-        Assert.Equal("Unauthorized model.", rejection.Reason);
+        Assert.Equal("Model exceeds trusted request policy.", rejection.Reason);
         Assert.Empty(terminal.Requests);
         Assert.Empty(authorization.Consumed);
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
@@ -810,7 +810,7 @@ public sealed class ProcessingTierCompositionIntegrationTests
         Assert.NotNull(exception);
         var rejection = FindException<ProviderRequestRejectedException>(exception);
         Assert.NotNull(rejection);
-        Assert.Equal("Unauthorized model.", rejection.Reason);
+        Assert.Equal("Model exceeds trusted request policy.", rejection.Reason);
         Assert.Empty(terminal.Requests);
         var record = Assert.Single(recorder.GetRecords());
         Assert.Equal(UsageExecutionStatus.Failed, record.Status);
@@ -824,7 +824,12 @@ public sealed class ProcessingTierCompositionIntegrationTests
     {
         var services = new ServiceCollection();
         services.AddSingleton<IProviderRequestAuthorizationContext>(
-            new ProviderRequestAuthorizationContext(TimeProvider.System));
+            new ProviderRequestAuthorizationContext(
+                    TimeProvider.System,
+                    SyntheticRequestPolicy.CreateEvaluator(
+                        TimeProvider.System)));
+        services.AddSingleton<IProviderRequestPolicyEvaluator>(
+            SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         services.AddSingleton<OpenAIRequestValidator>();
         services.AddOpenAIProviderClients(
             ["SRE"],
@@ -1034,7 +1039,10 @@ public sealed class ProcessingTierCompositionIntegrationTests
     private sealed class RecordingAuthorizationContext : IProviderRequestAuthorizationContext
     {
         private readonly ProviderRequestAuthorizationContext _inner =
-            new(TimeProvider.System);
+            new(
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         public ConcurrentQueue<ProviderRequestAuthorization> Issued { get; } = new();
         public ConcurrentQueue<ProviderRequestAuthorization> Consumed { get; } = new();
