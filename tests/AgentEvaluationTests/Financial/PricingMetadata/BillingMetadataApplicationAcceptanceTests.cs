@@ -78,7 +78,11 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         Assert.Equal(1_000, record.OutputTokens);
         Assert.Equal(11_000, record.TotalTokens);
         Assert.Equal(4_000, record.CachedInputTokens);
+        Assert.Equal(300, record.ReasoningTokens);
+        Assert.Equal("req_application_role", record.ProviderRequestId);
+        Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
         Assert.Equal(Organization.Contracts.Financial.ProcessingTiers.Standard, record.ActualProcessingTier);
+        Assert.Equal(BillingEvidenceStatus.Unsupported, record.MetadataEvidence?.CacheWrite?.Status);
         Assert.True(record.HasUsageData);
     }
 

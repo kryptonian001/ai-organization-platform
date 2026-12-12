@@ -121,6 +121,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.Null(applicationException);
         var record = Assert.Single(recorder.GetRecords());
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
         if (includeUsage)
         {
             Assert.Equal(10_000, record.InputTokens);
@@ -246,6 +247,8 @@ public sealed class OpenAIStreamingBillingMetadataTests
         var record = Assert.Single(recorder.GetRecords());
         Assert.True(record.IsStreaming);
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal(BillingEvidenceStatus.Ambiguous, record.MetadataEvidence?.MetadataStatus);
+        Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(record.TotalTokens);
@@ -393,9 +396,9 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.True(sawModel);
         Assert.True(sawTier);
         Assert.Equal(1, transport.SendCount);
-        // The historical test name is retained for baseline compatibility; streaming request-ID correlation is not verified.
+        // The streaming SDK update has no typed request-ID property.
         Assert.Null(typeof(StreamingChatCompletionUpdate).GetProperty("RequestId"));
-        Assert.Null(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
+        Assert.NotNull(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
     }
 
     private sealed class ControllableSseStream : Stream
