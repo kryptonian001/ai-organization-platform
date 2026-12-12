@@ -76,13 +76,15 @@ internal static class SyntheticIntegrationTestHost
                     sp.GetRequiredService<ProviderRequestPolicy>(),
                     sp.GetRequiredService<TimeProvider>()));
             RegisterTerminalHandler(services, guard);
-
-            services.RemoveAll<IInputTokenBoundCalculator>();
-
-            services.AddSingleton<
-                IInputTokenBoundCalculator,
-                SyntheticInputTokenBoundCalculator>();
+            RegisterSyntheticInputTokenBoundCalculator(services);
         });
+    }
+
+    internal static void RegisterSyntheticInputTokenBoundCalculator(
+        IServiceCollection services)
+    {
+        services.RemoveAll<IInputTokenBoundCalculator>();
+        services.AddSingleton<IInputTokenBoundCalculator, SyntheticInputTokenBoundCalculator>();
     }
 
     internal static void RegisterTerminalHandler(

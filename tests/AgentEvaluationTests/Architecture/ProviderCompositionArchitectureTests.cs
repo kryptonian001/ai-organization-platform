@@ -72,6 +72,7 @@ public sealed class ProviderCompositionArchitectureTests
         services.AddSingleton<
             IProviderRequestPolicyEvaluator,
             ProviderRequestPolicyEvaluator>();
+        services.AddSingleton(SyntheticRequestPolicy.CreateInputBoundEvaluator());
 
         var authorizationContext =
             new ProviderRequestAuthorizationContext(

@@ -103,30 +103,17 @@ public sealed class CheckedInPricingStartupTests
     {
         // Arrange
         await using var factory =
-            new CheckedInPricingWebApplicationFactory();
-
-        var client =
-            factory.Services
-                .GetRequiredKeyedService<IChatClient>(
-                    "CTO");
+            new CheckedInPricingWebApplicationFactory
+            {
+                UseSyntheticInputTokenBoundCalculator = true
+            };
 
         Assert.Equal(
             0,
             factory.BlockedProviderRequestCount);
 
         // Act
-        var exception =
-            await Record.ExceptionAsync(async () =>
-            {
-                await client.GetResponseAsync(
-                    [
-                        new ChatMessage(
-                            ChatRole.User,
-                            "Synthetic transport rejection test.")
-                    ],
-                    cancellationToken:
-                        TestContext.Current.CancellationToken);
-            });
+        var exception = await SendSyntheticRequest(factory);
 
         // Assert
         Assert.NotNull(exception);
@@ -138,5 +125,29 @@ public sealed class CheckedInPricingStartupTests
         Assert.True(
             factory.BlockedProviderRequestCount > 0,
             "The request must reach the rejecting transport.");
+    }
+
+    [Fact]
+    public async Task UnverifiedInputBoundRejectsBeforeTerminalTransport()
+    {
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+
+        var exception = await SendSyntheticRequest(factory);
+
+        Assert.NotNull(exception);
+        Assert.Contains("A verified input-token bound is unavailable.", exception.ToString());
+        Assert.Equal(0, factory.BlockedProviderRequestCount);
+    }
+
+    private static async Task<Exception?> SendSyntheticRequest(
+        CheckedInPricingWebApplicationFactory factory)
+    {
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        return await Record.ExceptionAsync(async () =>
+        {
+            await client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic transport rejection test.")],
+                cancellationToken: TestContext.Current.CancellationToken);
+        });
     }
 }

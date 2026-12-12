@@ -15,6 +15,8 @@ internal sealed class CheckedInPricingWebApplicationFactory
     public int BlockedProviderRequestCount =>
         _providerHandler.RequestCount;
 
+    internal bool UseSyntheticInputTokenBoundCalculator { get; init; }
+
     protected override void ConfigureWebHost(
         IWebHostBuilder builder)
     {
@@ -46,6 +48,10 @@ internal sealed class CheckedInPricingWebApplicationFactory
             SyntheticIntegrationTestHost.RegisterTerminalHandler(
                 services,
                 _providerHandler);
+            if (UseSyntheticInputTokenBoundCalculator)
+            {
+                SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
+            }
         });
     }
 }
