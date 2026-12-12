@@ -4,13 +4,81 @@ using System.Text;
 
 namespace AgentEvaluationTests.Infrastructure;
 
+internal sealed record SyntheticBillingResponse(
+    string Body,
+    string ContentType,
+    HttpStatusCode StatusCode,
+    string ProviderRequestId);
+
+internal sealed class SyntheticRequestCheckpoint
+{
+    private readonly TaskCompletionSource<bool> _entered =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<bool> _released =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task EnterAndWaitAsync(CancellationToken cancellationToken)
+    {
+        _entered.TrySetResult(true);
+        await _released.Task.WaitAsync(cancellationToken);
+    }
+
+    public Task WaitUntilEnteredAsync(CancellationToken cancellationToken)
+    {
+        return _entered.Task.WaitAsync(cancellationToken);
+    }
+
+    public Task WaitUntilReleasedAsync(CancellationToken cancellationToken)
+    {
+        return _released.Task.WaitAsync(cancellationToken);
+    }
+
+    public void Release()
+    {
+        _released.TrySetResult(true);
+    }
+}
+
 internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
 {
     private readonly ConcurrentQueue<(string Body, string ContentType, HttpStatusCode StatusCode, Dictionary<string, string>? Headers)> _responses = new();
     private readonly ConcurrentQueue<string> _requests = new();
+    private Func<HttpRequestMessage, string, CancellationToken, Task<SyntheticBillingResponse>>? _requestSpecificResponseFactory;
+    private Func<HttpRequestMessage, string, CancellationToken, Task<HttpResponseMessage>>? _rawResponseFactory;
+    private SyntheticRequestCheckpoint? _terminalCheckpoint;
+    private string? _terminalCheckpointMarker;
 
     public int SendCount => _requests.Count;
     public string[] Requests => _requests.ToArray();
+
+    public void SetRequestSpecificResponseFactory(
+        Func<HttpRequestMessage, string, CancellationToken, Task<SyntheticBillingResponse>> factory)
+    {
+        _requestSpecificResponseFactory = factory;
+    }
+
+    public void SetRawResponseFactory(
+        Func<HttpRequestMessage, string, CancellationToken, Task<HttpResponseMessage>> factory)
+    {
+        _rawResponseFactory = factory;
+    }
+
+    public void SetTerminalCheckpoint(SyntheticRequestCheckpoint checkpoint)
+    {
+        _terminalCheckpoint = checkpoint;
+    }
+
+    public void SetTerminalCheckpoint(SyntheticRequestCheckpoint checkpoint, string marker)
+    {
+        _terminalCheckpoint = checkpoint;
+        _terminalCheckpointMarker = marker;
+    }
+
+    public void ClearTerminalCheckpoint()
+    {
+        _terminalCheckpoint = null;
+        _terminalCheckpointMarker = null;
+    }
 
     public void EnqueueJson(string body, HttpStatusCode statusCode = HttpStatusCode.OK, string requestId = "req_synthetic_billing")
     {
@@ -52,23 +120,59 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
 
         _requests.Enqueue(body);
 
+        if (_terminalCheckpoint is not null &&
+            (_terminalCheckpointMarker is null ||
+             body.Contains(_terminalCheckpointMarker, StringComparison.Ordinal)))
+        {
+            await _terminalCheckpoint.EnterAndWaitAsync(cancellationToken);
+        }
+
+        if (_rawResponseFactory is not null)
+        {
+            return await _rawResponseFactory(request, body, cancellationToken);
+        }
+
+        if (_requestSpecificResponseFactory is not null)
+        {
+            var specific = await _requestSpecificResponseFactory(
+                request,
+                body,
+                cancellationToken);
+
+            return CreateResponse(
+                specific.Body,
+                specific.ContentType,
+                specific.StatusCode,
+                specific.ProviderRequestId);
+        }
+
         if (!_responses.TryDequeue(out var response))
         {
             throw new InvalidOperationException("No synthetic provider billing response remains.");
         }
 
-        var result = new HttpResponseMessage(response.StatusCode)
+        return CreateResponse(
+            response.Body,
+            response.ContentType,
+            response.StatusCode,
+            response.Headers is not null &&
+            response.Headers.TryGetValue("x-request-id", out var requestId)
+                ? requestId
+                : "req_synthetic_billing");
+    }
+
+    private static HttpResponseMessage CreateResponse(
+        string body,
+        string contentType,
+        HttpStatusCode statusCode,
+        string providerRequestId)
+    {
+        var result = new HttpResponseMessage(statusCode)
         {
-            Content = new StringContent(response.Body, Encoding.UTF8, response.ContentType)
+            Content = new StringContent(body, Encoding.UTF8, contentType)
         };
 
-        if (response.Headers is not null)
-        {
-            foreach (var header in response.Headers)
-            {
-                result.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
+        result.Headers.TryAddWithoutValidation("x-request-id", providerRequestId);
 
         return result;
     }

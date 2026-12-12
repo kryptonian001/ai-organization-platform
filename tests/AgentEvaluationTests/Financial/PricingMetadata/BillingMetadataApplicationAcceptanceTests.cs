@@ -105,6 +105,151 @@ public sealed class BillingMetadataApplicationAcceptanceTests
     }
 
     [Fact]
+    public async Task R2_CANCEL_001_CancellationAfterTerminalEntrySendsOnceAndRecordsCancelledUnknownUsage()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var terminal = new SyntheticRequestCheckpoint();
+        transport.SetTerminalCheckpoint(terminal);
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
+        await using var factory = CreateFactory(transport);
+
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+
+        var request = client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "R2 cancel after terminal entry")],
+            cancellationToken: cancellation.Token);
+
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        cancellation.Cancel();
+
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await request);
+
+        Assert.NotNull(exception);
+        Assert.Equal(1, transport.SendCount);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Cancelled, record.Status);
+        Assert.False(record.HasUsageData);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+    }
+
+    [Fact]
+    public async Task R2_CANCEL_003_CancellationCleanupDoesNotContaminateSecondRequest()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var terminal = new SyntheticRequestCheckpoint();
+        transport.SetTerminalCheckpoint(terminal);
+        transport.SetRequestSpecificResponseFactory((_, body, _) =>
+        {
+            if (body.Contains("R2 second clean", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new SyntheticBillingResponse(
+                    OpenAIBillingResponseFixtures.ConcurrentUsageFixture(
+                        "second request", "req_cleanup_second", 20_000, 2_000, 22_000, 8_000, 600),
+                    "application/json",
+                    System.Net.HttpStatusCode.OK,
+                    "req_cleanup_second"));
+            }
+
+            return Task.FromResult(new SyntheticBillingResponse(
+                OpenAIBillingResponseFixtures.CompleteUsageFixture(),
+                "application/json",
+                System.Net.HttpStatusCode.OK,
+                "req_cancelled"));
+        });
+        await using var factory = CreateFactory(transport);
+
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        using var firstCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+
+        var first = client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "R2 first cancelled")],
+            cancellationToken: firstCancellation.Token);
+
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        firstCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await first);
+
+        terminal.Release();
+        transport.ClearTerminalCheckpoint();
+        var second = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "R2 second clean")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("gpt-6-luna", second.ModelId);
+        Assert.NotNull(second.Usage);
+        Assert.Equal(20_000, second.Usage.InputTokenCount);
+        Assert.Equal(2_000, second.Usage.OutputTokenCount);
+        Assert.Equal(22_000, second.Usage.TotalTokenCount);
+
+        var records = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords();
+        Assert.Equal(2, records.Count);
+        Assert.Single(records, record => record.Status == UsageExecutionStatus.Cancelled);
+        Assert.Single(records, record => record.Status == UsageExecutionStatus.Completed);
+        Assert.Equal(2, records.Select(record => record.RequestId).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task R2_CANCEL_004_ConcurrentCancellationDoesNotContaminateActiveRequest()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var terminal = new SyntheticRequestCheckpoint();
+        transport.SetTerminalCheckpoint(terminal, "R2 cancel concurrent A");
+        transport.SetRequestSpecificResponseFactory((_, body, _) =>
+        {
+            if (body.Contains("R2 cancel concurrent A", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new SyntheticBillingResponse(
+                    OpenAIBillingResponseFixtures.CompleteUsageFixture(),
+                    "application/json",
+                    System.Net.HttpStatusCode.OK,
+                    "req_cancel_concurrent_a"));
+            }
+
+            return Task.FromResult(new SyntheticBillingResponse(
+                OpenAIBillingResponseFixtures.ConcurrentUsageFixture(
+                    "concurrent B", "req_cancel_concurrent_b", 20_000, 2_000, 22_000, 8_000, 600),
+                "application/json",
+                System.Net.HttpStatusCode.OK,
+                "req_cancel_concurrent_b"));
+        });
+        await using var factory = CreateFactory(transport);
+
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+        var cancelledTask = client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "R2 cancel concurrent A")],
+            cancellationToken: cancellation.Token);
+
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelledTask);
+
+        var activeResponse = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "R2 cancel concurrent B")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(20_000, activeResponse.Usage?.InputTokenCount);
+        Assert.Equal(2_000, activeResponse.Usage?.OutputTokenCount);
+        Assert.Equal(22_000, activeResponse.Usage?.TotalTokenCount);
+
+        var records = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords();
+        Assert.Equal(2, records.Count);
+        Assert.Single(records, record => record.Status == UsageExecutionStatus.Cancelled);
+        var active = Assert.Single(records, record => record.Status == UsageExecutionStatus.Completed);
+        Assert.Equal(20_000, active.InputTokens);
+        Assert.Equal(2_000, active.OutputTokens);
+        Assert.Equal(22_000, active.TotalTokens);
+        Assert.Equal(2, records.Select(record => record.RequestId).Distinct().Count());
+    }
+
+    [Fact]
     public async Task META_066_through_068_UnauthorizedModelAndGatewayNeverReachTerminalTransport()
     {
         using var transport = new SyntheticOpenAIBillingTransport();

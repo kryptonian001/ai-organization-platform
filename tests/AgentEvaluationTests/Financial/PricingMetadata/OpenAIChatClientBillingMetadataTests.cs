@@ -163,6 +163,77 @@ public sealed class OpenAIChatClientBillingMetadataTests
         Assert.NotNull(response.RawRepresentation);
     }
 
+    [Theory]
+    [InlineData("missing-model")]
+    [InlineData("missing-tier")]
+    [InlineData("unsupported-model")]
+    [InlineData("unsupported-tier")]
+    public async Task R2_005_IdentityIsObservedNotInferred(string scenario)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var body = scenario switch
+        {
+            "missing-model" =>
+                OpenAIBillingResponseFixtures.IdentityVariant(false, true, null, "default"),
+            "missing-tier" =>
+                OpenAIBillingResponseFixtures.IdentityVariant(true, false, "gpt-6-luna", null),
+            "unsupported-model" =>
+                OpenAIBillingResponseFixtures.IdentityVariant(true, true, "unsupported-synthetic-model", "default"),
+            "unsupported-tier" =>
+                OpenAIBillingResponseFixtures.IdentityVariant(true, true, "gpt-6-luna", "unsupported-tier"),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+        transport.EnqueueJson(body);
+        using var client = new OpenAIProcessingTierChatClient(
+            CreateClient(transport),
+            "gpt-6-luna",
+            new OutputTokenLimitPolicy(2048));
+
+        var response = await client.GetResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(
+                Microsoft.Extensions.AI.ChatRole.User,
+                "Synthetic identity variant")],
+            new ChatOptions { MaxOutputTokens = 2048 },
+            TestContext.Current.CancellationToken);
+
+        if (scenario == "missing-model")
+        {
+            Assert.Null(response.ModelId);
+        }
+        else if (scenario == "unsupported-model")
+        {
+            Assert.Equal("unsupported-synthetic-model", response.ModelId);
+        }
+        else
+        {
+            Assert.Equal("gpt-6-luna", response.ModelId);
+        }
+
+        if (scenario == "missing-tier")
+        {
+            Assert.True(response.AdditionalProperties is null
+                || !response.AdditionalProperties.TryGetValue(
+                    "Organization.ActualProcessingTier",
+                    out _));
+        }
+        else if (scenario == "unsupported-tier")
+        {
+            Assert.NotNull(response.AdditionalProperties);
+            Assert.True(response.AdditionalProperties.TryGetValue(
+                "Organization.ActualProcessingTier",
+                out var tier));
+            Assert.Equal("Unsupported:unsupported-tier", tier);
+        }
+        else
+        {
+            Assert.NotNull(response.AdditionalProperties);
+            Assert.True(response.AdditionalProperties.TryGetValue(
+                "Organization.ActualProcessingTier",
+                out var tier));
+            Assert.Equal(ProcessingTiers.Standard, tier);
+        }
+    }
+
     [Fact]
     public async Task META_017_CacheWriteDoesNotPropagateThroughUsageDetails()
     {
