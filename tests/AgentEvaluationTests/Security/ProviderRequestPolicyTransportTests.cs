@@ -58,7 +58,8 @@ public sealed class ProviderRequestPolicyTransportTests
                 context.Object,
                 new OpenAIRequestValidator(),
                 terminal,
-                SyntheticRequestPolicy.CreateEvaluator()));
+                SyntheticRequestPolicy.CreateEvaluator(),
+                SyntheticRequestPolicy.CreateInputBoundEvaluator()));
 
         using var request = CreateRequest(
             model,
@@ -112,7 +113,8 @@ public sealed class ProviderRequestPolicyTransportTests
                 context.Object,
                 new OpenAIRequestValidator(),
                 terminal,
-                SyntheticRequestPolicy.CreateEvaluator()));
+                SyntheticRequestPolicy.CreateEvaluator(),
+                SyntheticRequestPolicy.CreateInputBoundEvaluator()));
 
         using var request = CreateRequest(
             authorization.Model,

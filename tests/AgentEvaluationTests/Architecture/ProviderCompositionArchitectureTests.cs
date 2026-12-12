@@ -49,6 +49,18 @@ public sealed class ProviderCompositionArchitectureTests
     }
 
     [Fact]
+    public void TransportFactoryIsRegisteredOnceAsSingleton()
+    {
+        var services = new ServiceCollection();
+        services.AddOpenAIProviderClients(
+            ["CTO"], _ => new OpenAIProviderSettings("gpt-6-luna", "synthetic-test-key"));
+
+        var registration = Assert.Single(services,
+            descriptor => descriptor.ServiceType == typeof(AI.OpenAI.Transport.OpenAITransportFactory));
+        Assert.Equal(ServiceLifetime.Singleton, registration.Lifetime);
+    }
+
+    [Fact]
     public async Task ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier()
     {
         var handler = new SyntheticOpenAIResponseHandler(
@@ -72,6 +84,7 @@ public sealed class ProviderCompositionArchitectureTests
         services.AddSingleton<
             IProviderRequestPolicyEvaluator,
             ProviderRequestPolicyEvaluator>();
+        services.AddSingleton(SyntheticRequestPolicy.CreateInputBoundEvaluator());
 
         var authorizationContext =
             new ProviderRequestAuthorizationContext(

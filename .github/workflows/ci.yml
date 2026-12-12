@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   verify:
@@ -36,19 +37,14 @@ jobs:
       - name: Select previous baseline
         env:
           EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$EVIDENCE/baseline" "$EVIDENCE/current"
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            base="$PR_BASE"
-          elif [[ "$EVENT_NAME" == push && "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ && ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
-            base="$PUSH_BEFORE"
-          else
-            base=$(git rev-parse --verify HEAD^)
-          fi
+          base=$(python3 .github/scripts/select_baseline.py)
           git cat-file -e "$base^{commit}"
           printf '%s\n' "$base" > "$EVIDENCE/baseline/commit.txt"
           git worktree add --detach "$BASELINE_DIR" "$base"

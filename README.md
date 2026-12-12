@@ -80,11 +80,12 @@ are supplied. Restore and build require network access and are not covered by
 this test-execution isolation. The existing synthetic transport guards remain
 an additional protection, not permission to make live requests.
 
-The regression baseline is rerun from the pull request base commit, or the
-previous push commit. A manual run or first push of a branch uses the checked-out
-commit's first parent; a missing baseline fails the run. Previously passing
-individual test cases must still pass, so intentional removals or renames require
-an explicit baseline-policy change. Baseline failures also fail CI. The workflow
+The regression baseline is rerun from the pull request base commit. For push
+and manual runs, it is the most recent successful push run of this workflow whose
+commit is an ancestor of, and different from, the checked-out commit. A missing
+baseline fails the run. Previously passing individual test cases must still pass,
+so intentional removals or renames require an explicit baseline-policy change.
+Baseline failures also fail CI. The workflow
 publishes discovery, test output, CTRF and TRX results, the baseline commit and
 comparison, and checked-in evaluation documents as a 30-day artifact, including
 on failure when available.

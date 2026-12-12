@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Security;
 using Organization.Contracts.Security;
+using Organization.Application.Interfaces.Financial;
+using Organization.Contracts.Financial;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -47,6 +49,10 @@ internal static class SyntheticIntegrationTestHost
             ["Security:ProviderRequestPolicy:MaximumAuthorizationLifetimeSeconds"] =  "120",
             ["Security:ProviderRequestPolicy:AllowStreaming"] = "true",
             ["Security:ProviderRequestPolicy:AllowNonStreaming"] = "true",
+            ["Security:ProviderRequestPolicy:MaximumInputTokens"] = "16384",
+            ["Security:InputTokenEstimationPolicy:Mode"] = "VerifiedOnly",
+            ["Security:InputTokenEstimationPolicy:SafetyPercentage"] = "125",
+            ["Security:InputTokenEstimationPolicy:FramingAllowanceTokens"] = "256",
         };
     }
 
@@ -69,12 +75,21 @@ internal static class SyntheticIntegrationTestHost
             services.AddSingleton(guard);
             services.TryAddSingleton(TimeProvider.System);
             services.TryAddSingleton(SyntheticRequestPolicy.Create());
+            services.TryAddSingleton(SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
             services.TryAddSingleton<IProviderRequestPolicyEvaluator>(sp =>
                 new ProviderRequestPolicyEvaluator(
                     sp.GetRequiredService<ProviderRequestPolicy>(),
                     sp.GetRequiredService<TimeProvider>()));
             RegisterTerminalHandler(services, guard);
+            RegisterSyntheticInputTokenBoundCalculator(services);
         });
+    }
+
+    internal static void RegisterSyntheticInputTokenBoundCalculator(
+        IServiceCollection services)
+    {
+        services.RemoveAll<IInputTokenBoundCalculator>();
+        services.AddSingleton<IInputTokenBoundCalculator, SyntheticInputTokenBoundCalculator>();
     }
 
     internal static void RegisterTerminalHandler(

@@ -24,6 +24,7 @@ using Organization.Infrastructure.Usage;
 using Organization.Application.Interfaces.Security;
 using Organization.Contracts.Security;
 using Organization.Application.Services.Security;
+using AI.OpenAI.Financial;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -46,6 +47,19 @@ builder.Services.AddSingleton<ProviderRequestPolicy>(sp =>
 builder.Services.AddSingleton<
     IProviderRequestPolicyEvaluator,
     ProviderRequestPolicyEvaluator>();
+
+builder.Services.AddSingleton<InputTokenEstimationPolicy>(sp =>
+    InputTokenEstimationPolicyConfiguration.Load(
+        sp.GetRequiredService<IConfiguration>()));
+
+builder.Services.AddSingleton<
+    IInputTokenBoundCalculator,
+    OpenAIInputTokenBoundCalculator>();
+
+builder.Services.AddSingleton<
+    InputTokenBoundPolicyEvaluator>();
+
+
 builder.Services.AddOpenAIProviderClients(
     agentNames,
     sp =>
@@ -168,9 +182,16 @@ _ = app.Services.GetRequiredService<ProviderRequestPolicy>();
 
 _ = app.Services.GetRequiredService<IProviderRequestPolicyEvaluator>();
 
+_ = app.Services.GetRequiredService<InputTokenEstimationPolicy>();
+
+_ = app.Services.GetRequiredService<IInputTokenBoundCalculator>();
+
 _ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
 
 _ = app.Services.GetRequiredService<IModelPricingCatalog>();
+
+_ = app.Services.GetRequiredService<InputTokenBoundPolicyEvaluator>();
+
 app.UseHttpsRedirection();
 
 // Map endpoints for OpenAI responses and conversations (also required for DevUI)

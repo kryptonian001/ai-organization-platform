@@ -1,5 +1,6 @@
 ﻿using Organization.Application.Interfaces.Security;
 using System.ClientModel.Primitives;
+using Organization.Application.Services.Security;
 
 namespace AI.OpenAI.Transport;
 
@@ -11,13 +12,15 @@ public sealed class OpenAITransportFactory : IDisposable
         IProviderRequestAuthorizationContext authorizationContext,
         OpenAIRequestValidator validator,
         HttpMessageHandler terminalHandler,
-        IProviderRequestPolicyEvaluator policyEvaluator)
+        IProviderRequestPolicyEvaluator policyEvaluator,
+        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator)
     {
         var gate = new OpenAIRequestGateHandler(
             authorizationContext,
             validator,
             terminalHandler,
-            policyEvaluator);
+            policyEvaluator,
+            inputTokenBoundPolicyEvaluator);
 
         _httpClient = new HttpClient(gate)
         {

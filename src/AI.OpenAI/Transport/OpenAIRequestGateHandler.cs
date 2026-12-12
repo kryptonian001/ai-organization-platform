@@ -2,6 +2,7 @@
 using System.Net.Http.Headers;
 using Organization.Application.Exceptions;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Services.Security;
 
 namespace AI.OpenAI.Transport;
 
@@ -17,20 +18,34 @@ public sealed class OpenAIRequestGateHandler
     private readonly OpenAIRequestValidator _validator;
     private readonly IProviderRequestPolicyEvaluator _policyEvaluator;
 
+    private readonly InputTokenBoundPolicyEvaluator _inputTokenBoundPolicyEvaluator;
+
     public OpenAIRequestGateHandler(
         IProviderRequestAuthorizationContext authorizationContext,
         OpenAIRequestValidator validator,
         HttpMessageHandler innerHandler,
-        IProviderRequestPolicyEvaluator policyEvaluator)
+        IProviderRequestPolicyEvaluator policyEvaluator,
+        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator)
         : base(innerHandler)
     {
-        ArgumentNullException.ThrowIfNull(authorizationContext);
-        ArgumentNullException.ThrowIfNull(validator);
-        ArgumentNullException.ThrowIfNull(policyEvaluator);
+        ArgumentNullException.ThrowIfNull(
+            authorizationContext);
+
+        ArgumentNullException.ThrowIfNull(
+            validator);
+
+        ArgumentNullException.ThrowIfNull(
+            policyEvaluator);
+
+        ArgumentNullException.ThrowIfNull(
+            inputTokenBoundPolicyEvaluator);
 
         _authorizationContext = authorizationContext;
         _validator = validator;
         _policyEvaluator = policyEvaluator;
+
+        _inputTokenBoundPolicyEvaluator =
+            inputTokenBoundPolicyEvaluator;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -115,9 +130,20 @@ public sealed class OpenAIRequestGateHandler
             validatedRequest.Content.Headers);
 
         _validator.ValidateEnvelope(validatedRequest);
+
+        var serializedRequest =
+            payload.Buffer.AsMemory(0, payload.Length);
+
         _validator.ValidatePayload(
-            payload.Buffer.AsMemory(0, payload.Length),
+            serializedRequest,
             authorization);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var acceptedInputTokenBound =
+            _inputTokenBoundPolicyEvaluator.Evaluate(
+                authorization,
+                serializedRequest.ToArray());
 
         cancellationToken.ThrowIfCancellationRequested();
 
