@@ -1,4 +1,6 @@
-﻿namespace Organization.Contracts.Usage;
+﻿using System.Collections.ObjectModel;
+
+namespace Organization.Contracts.Usage;
 
 public enum BillingEvidenceStatus
 {
@@ -77,10 +79,20 @@ public sealed record TokenUsageRecord(
     public string EmployeeIdentity { get; init; } =
         EmployeeIdentity ?? AgentName;
 
-    public IReadOnlyDictionary<string, BillingTokenEvidence>
-        CacheWriteRetentionTokens { get; init; } =
-        new Dictionary<string, BillingTokenEvidence>(
-            StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, BillingTokenEvidence> _cacheWriteRetentionTokens =
+        new ReadOnlyDictionary<string, BillingTokenEvidence>(
+            new Dictionary<string, BillingTokenEvidence>(StringComparer.Ordinal));
+
+    public IReadOnlyDictionary<string, BillingTokenEvidence> CacheWriteRetentionTokens
+    {
+        get => _cacheWriteRetentionTokens;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _cacheWriteRetentionTokens = new ReadOnlyDictionary<string, BillingTokenEvidence>(
+                new Dictionary<string, BillingTokenEvidence>(value, StringComparer.Ordinal));
+        }
+    }
 
     public bool HasUsageData =>
         InputTokens.HasValue ||

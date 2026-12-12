@@ -65,10 +65,18 @@ public sealed class UsageTrackingChatClient(
                     ? null
                     : authorizationContext!.BeginScope(authorization);
 
-            var response = await base.GetResponseAsync(
-                messages,
-                options,
-                cancellationToken);
+            ChatResponse response;
+            try
+            {
+                response = await base.GetResponseAsync(
+                    messages,
+                    options,
+                    cancellationToken);
+            }
+            finally
+            {
+                ReadProviderResponseMetadata(requestId, out providerRequestId);
+            }
 
             usage = response.Usage;
             actualModel = response.ModelId;
@@ -77,10 +85,6 @@ public sealed class UsageTrackingChatClient(
             providerCompletionId = ReadStringProperty(
                 response.AdditionalProperties,
                 ProviderUsageMetadata.ProviderCompletionId);
-            ReadProviderResponseMetadata(
-                context,
-                requestId,
-                out providerRequestId);
 
             status = UsageExecutionStatus.Completed;
 
@@ -202,7 +206,14 @@ public sealed class UsageTrackingChatClient(
                         // Subsequent advances must not receive another authorization.
                         authorization = null;
 
-                        hasNext = await enumerator.MoveNextAsync();
+                        try
+                        {
+                            hasNext = await enumerator.MoveNextAsync();
+                        }
+                        finally
+                        {
+                            ReadProviderResponseMetadata(requestId, out providerRequestId);
+                        }
                     }
                     else
                     {
@@ -231,14 +242,6 @@ public sealed class UsageTrackingChatClient(
                             update.AdditionalProperties,
                             ProviderUsageMetadata.ProviderCompletionId)
                         ?? providerCompletionId;
-
-                    if (providerRequestId is null)
-                    {
-                        ReadProviderResponseMetadata(
-                            context,
-                            requestId,
-                            out providerRequestId);
-                    }
 
                     tierAccumulator.Add(
                         ReadProcessingTier(
@@ -421,19 +424,28 @@ public sealed class UsageTrackingChatClient(
     }
 
     private void ReadProviderResponseMetadata(
-        UsageExecutionContext.ContextState? context,
         Guid requestId,
         out string? providerRequestId)
     {
         providerRequestId = null;
 
-        if (authorizationContext is IProviderResponseMetadataContext metadataContext &&
-            metadataContext.TryGetProviderResponseMetadata(
-                requestId,
-                out var capturedRequestId,
-                out _))
+        try
         {
-            providerRequestId = capturedRequestId;
+            if (authorizationContext is IProviderResponseMetadataContext metadataContext &&
+                metadataContext.TryGetProviderResponseMetadata(
+                    requestId,
+                    out var capturedRequestId,
+                    out _))
+            {
+                providerRequestId = capturedRequestId;
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                "Provider response metadata extraction failed. RequestId: {RequestId}, ErrorType: {ErrorType}",
+                requestId,
+                exception.GetType().Name);
         }
     }
 
