@@ -259,7 +259,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
     public async Task R2_CANCEL_002_PartialStreamingOutputCancelsWithoutConvertingUsageToZero()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
-        var stream = new ControllableSseStream();
+        using var stream = new ControllableSseStream();
         transport.SetRawResponseFactory((_, _, _) =>
         {
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
@@ -303,11 +303,11 @@ public sealed class OpenAIStreamingBillingMetadataTests
             }
         });
 
-        await stream.WaitUntilInitialDeliveredAsync(TestContext.Current.CancellationToken);
-        await partialObserved.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await stream.WaitUntilInitialDeliveredAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        await partialObserved.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         cancellation.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
         stream.ReleaseBlockedRead();
 
         var record = Assert.Single(recorder.GetRecords());
@@ -477,6 +477,12 @@ public sealed class OpenAIStreamingBillingMetadataTests
         public Task WaitUntilInitialDeliveredAsync(CancellationToken cancellationToken)
         {
             return _initialDelivered.Task.WaitAsync(cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ReleaseBlockedRead();
+            base.Dispose(disposing);
         }
 
         public override void Flush() { }

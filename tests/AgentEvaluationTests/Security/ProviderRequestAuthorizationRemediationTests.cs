@@ -29,6 +29,34 @@ public sealed class ProviderRequestAuthorizationRemediationTests
     }
 
     [Fact]
+    public void R1_MetadataRemainsBoundToEachNestedAuthorizationInstance()
+    {
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
+        var outer = Authorization(Guid.NewGuid());
+        var inner = Authorization(Guid.NewGuid());
+        using (context.BeginScope(outer))
+        {
+            context.SetProviderResponseMetadata(outer.RequestId, "req_outer", "completion_outer");
+            using (context.BeginScope(inner))
+            {
+                context.SetProviderResponseMetadata(outer.RequestId, "wrong", "wrong");
+                Assert.False(context.TryGetProviderResponseMetadata(outer.RequestId, out _, out _));
+                context.SetProviderResponseMetadata(inner.RequestId, "req_inner", "completion_inner");
+                Assert.True(context.TryGetProviderResponseMetadata(inner.RequestId, out var innerRequest, out var innerCompletion));
+                Assert.Equal("req_inner", innerRequest);
+                Assert.Equal("completion_inner", innerCompletion);
+            }
+            Assert.False(context.TryGetProviderResponseMetadata(inner.RequestId, out _, out _));
+            Assert.True(context.TryGetProviderResponseMetadata(outer.RequestId, out var request, out var completion));
+            Assert.Equal("req_outer", request);
+            Assert.Equal("completion_outer", completion);
+        }
+        Assert.False(context.TryGetProviderResponseMetadata(outer.RequestId, out _, out _));
+        using (context.BeginScope(Authorization(outer.RequestId)))
+            Assert.False(context.TryGetProviderResponseMetadata(outer.RequestId, out _, out _));
+    }
+
+    [Fact]
     public void GATE_R1_024_OutOfOrderDisposalCannotReactivateRevokedAuthorization()
     {
         var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));

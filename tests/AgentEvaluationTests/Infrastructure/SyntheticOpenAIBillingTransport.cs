@@ -10,7 +10,7 @@ internal sealed record SyntheticBillingResponse(
     HttpStatusCode StatusCode,
     string ProviderRequestId);
 
-internal sealed class SyntheticRequestCheckpoint
+internal sealed class SyntheticRequestCheckpoint : IDisposable
 {
     private readonly TaskCompletionSource<bool> _entered =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -37,6 +37,8 @@ internal sealed class SyntheticRequestCheckpoint
     {
         _released.TrySetResult(true);
     }
+
+    public void Dispose() => Release();
 }
 
 internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
@@ -50,6 +52,24 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
 
     public int SendCount => _requests.Count;
     public string[] Requests => _requests.ToArray();
+
+    public static string MatchUserMarker(string body, params string[] markers) =>
+        FindUserMarker(body, markers, required: true)!;
+
+    private static string? FindUserMarker(string body, string[] markers, bool required)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(body);
+        var matches = document.RootElement.GetProperty("messages").EnumerateArray()
+            .Where(message => message.GetProperty("role").GetString() == "user")
+            .Select(message => message.GetProperty("content"))
+            .Where(content => content.ValueKind == System.Text.Json.JsonValueKind.String)
+            .Select(content => content.GetString())
+            .Where(content => content is not null && markers.Contains(content, StringComparer.Ordinal))
+            .ToArray();
+        if (matches.Length > 1 || (required && matches.Length != 1))
+            throw new InvalidOperationException("Synthetic request has unmatched or ambiguous fixture markers.");
+        return matches.SingleOrDefault();
+    }
 
     public void SetRequestSpecificResponseFactory(
         Func<HttpRequestMessage, string, CancellationToken, Task<SyntheticBillingResponse>> factory)
@@ -122,7 +142,7 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
 
         if (_terminalCheckpoint is not null &&
             (_terminalCheckpointMarker is null ||
-             body.Contains(_terminalCheckpointMarker, StringComparison.Ordinal)))
+             FindUserMarker(body, [_terminalCheckpointMarker], required: false) is not null))
         {
             await _terminalCheckpoint.EnterAndWaitAsync(cancellationToken);
         }
