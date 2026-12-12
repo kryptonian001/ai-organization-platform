@@ -4,7 +4,8 @@ using Organization.Contracts.Security;
 namespace Agents.Runtime.Context;
 
 public sealed class ProviderRequestAuthorizationContext
-    : IProviderRequestAuthorizationContext
+    : IProviderRequestAuthorizationContext,
+      IProviderResponseMetadataContext
 {
     private readonly AsyncLocal<AuthorizationState?> _current
         = new();
@@ -111,9 +112,49 @@ public sealed class ProviderRequestAuthorizationContext
         return false;
     }
 
+    public void SetProviderResponseMetadata(
+        Guid requestId,
+        string? providerRequestId,
+        string? providerCompletionId)
+    {
+        var state = _current.Value;
+
+        if (state is null ||
+            state.Authorization.RequestId != requestId)
+        {
+            return;
+        }
+
+        state.SetProviderResponseMetadata(
+            providerRequestId,
+            providerCompletionId);
+    }
+
+    public bool TryGetProviderResponseMetadata(
+        Guid requestId,
+        out string? providerRequestId,
+        out string? providerCompletionId)
+    {
+        var state = _current.Value;
+
+        if (state is null ||
+            state.Authorization.RequestId != requestId)
+        {
+            providerRequestId = null;
+            providerCompletionId = null;
+            return false;
+        }
+
+        return state.TryGetProviderResponseMetadata(
+            out providerRequestId,
+            out providerCompletionId);
+    }
+
     private sealed class AuthorizationState(
         ProviderRequestAuthorization authorization)
     {
+        private volatile ProviderResponseMetadataSnapshot? _providerMetadata;
+
         public ProviderRequestAuthorization Authorization { get; }
             = authorization;
 
@@ -121,7 +162,31 @@ public sealed class ProviderRequestAuthorizationContext
         // 1 = Consumed
         // 2 = Revoked
         public int Status;
+
+        public void SetProviderResponseMetadata(
+            string? providerRequestId,
+            string? providerCompletionId)
+        {
+            _providerMetadata = new ProviderResponseMetadataSnapshot(
+                providerRequestId,
+                providerCompletionId);
+        }
+
+        public bool TryGetProviderResponseMetadata(
+            out string? providerRequestId,
+            out string? providerCompletionId)
+        {
+            var snapshot = _providerMetadata;
+
+            providerRequestId = snapshot?.ProviderRequestId;
+            providerCompletionId = snapshot?.ProviderCompletionId;
+            return snapshot is not null;
+        }
     }
+
+    private sealed record ProviderResponseMetadataSnapshot(
+        string? ProviderRequestId,
+        string? ProviderCompletionId);
 
     private sealed class AuthorizationScope(Action dispose)
         : IDisposable

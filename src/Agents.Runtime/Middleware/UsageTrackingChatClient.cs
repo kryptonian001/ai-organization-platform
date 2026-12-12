@@ -46,6 +46,8 @@ public sealed class UsageTrackingChatClient(
         UsageDetails? usage = null;
         string? actualModel = null; 
         string? actualProcessingTier = null;
+        string? providerRequestId = null;
+        string? providerCompletionId = null;
         string? errorType = null;
 
         var status = UsageExecutionStatus.Failed;
@@ -71,7 +73,14 @@ public sealed class UsageTrackingChatClient(
             usage = response.Usage;
             actualModel = response.ModelId;
 
-            actualProcessingTier =  ReadProcessingTier(response.AdditionalProperties);
+            actualProcessingTier = ReadProcessingTier(response.AdditionalProperties);
+            providerCompletionId = ReadStringProperty(
+                response.AdditionalProperties,
+                ProviderUsageMetadata.ProviderCompletionId);
+            ReadProviderResponseMetadata(
+                context,
+                requestId,
+                out providerRequestId);
 
             status = UsageExecutionStatus.Completed;
 
@@ -105,7 +114,10 @@ public sealed class UsageTrackingChatClient(
                 status,
                 errorType,
                 false,
-                actualProcessingTier);
+                actualProcessingTier,
+                providerRequestId,
+                providerCompletionId,
+                false);
         }
     }
 
@@ -125,6 +137,9 @@ public sealed class UsageTrackingChatClient(
 
         UsageDetails? usage = null;
         string? actualModel = null;
+        string? actualProcessingTier = null;
+        string? providerRequestId = null;
+        string? providerCompletionId = null;
         string? errorType = null;
 
         var status = UsageExecutionStatus.Incomplete;
@@ -206,6 +221,24 @@ public sealed class UsageTrackingChatClient(
 
                     actualModel =
                         update.ModelId ?? actualModel;
+
+                    actualProcessingTier =
+                        ReadProcessingTier(update.AdditionalProperties)
+                        ?? actualProcessingTier;
+
+                    providerCompletionId =
+                        ReadStringProperty(
+                            update.AdditionalProperties,
+                            ProviderUsageMetadata.ProviderCompletionId)
+                        ?? providerCompletionId;
+
+                    if (providerRequestId is null)
+                    {
+                        ReadProviderResponseMetadata(
+                            context,
+                            requestId,
+                            out providerRequestId);
+                    }
 
                     tierAccumulator.Add(
                         ReadProcessingTier(
@@ -301,7 +334,10 @@ public sealed class UsageTrackingChatClient(
                     status,
                     errorType,
                     true,
-                    tierAccumulator.ProcessingTier);
+                    tierAccumulator.ProcessingTier,
+                    providerRequestId,
+                    providerCompletionId,
+                    accumulator.IsAmbiguous);
             }
         }
     }
@@ -317,7 +353,10 @@ public sealed class UsageTrackingChatClient(
         UsageExecutionStatus status,
         string? errorType,
         bool isStreaming,
-        string? actualProcessingTier)
+        string? actualProcessingTier,
+        string? providerRequestId,
+        string? providerCompletionId,
+        bool usageAmbiguous)
     {
         var record = new TokenUsageRecord(
             RequestId: requestId,
@@ -332,6 +371,8 @@ public sealed class UsageTrackingChatClient(
             TotalTokens: usage?.TotalTokenCount,
             CachedInputTokens:
                 usage?.CachedInputTokenCount,
+            ReasoningTokens:
+                usage?.ReasoningTokenCount,
             StartedAt: startedAt,
             CompletedAt: DateTimeOffset.UtcNow,
             Duration: duration,
@@ -339,7 +380,14 @@ public sealed class UsageTrackingChatClient(
             ErrorType: errorType,
             IsStreaming: isStreaming,
             RequestedProcessingTier: requestedProcessingTier,
-            ActualProcessingTier: actualProcessingTier);
+            ActualProcessingTier: actualProcessingTier,
+            ProviderRequestId: providerRequestId,
+            ProviderCompletionId: providerCompletionId,
+            EmployeeIdentity: agentName,
+            MetadataEvidence: CreateMetadataEvidence(
+                usage,
+                isStreaming,
+                usageAmbiguous));
 
         try
         {
@@ -370,6 +418,193 @@ public sealed class UsageTrackingChatClient(
             // An existing provider failure or cancellation
             // must remain the primary exception.
         }
+    }
+
+    private void ReadProviderResponseMetadata(
+        UsageExecutionContext.ContextState? context,
+        Guid requestId,
+        out string? providerRequestId)
+    {
+        providerRequestId = null;
+
+        if (authorizationContext is IProviderResponseMetadataContext metadataContext &&
+            metadataContext.TryGetProviderResponseMetadata(
+                requestId,
+                out var capturedRequestId,
+                out _))
+        {
+            providerRequestId = capturedRequestId;
+        }
+    }
+
+    private static string? ReadStringProperty(
+        AdditionalPropertiesDictionary? properties,
+        string key)
+    {
+        if (properties is not null &&
+            properties.TryGetValue(key, out var value) &&
+            value is string text &&
+            !string.IsNullOrWhiteSpace(text))
+        {
+            return text;
+        }
+
+        return null;
+    }
+
+    private static BillingMetadataEvidence CreateMetadataEvidence(
+        UsageDetails? usage,
+        bool isStreaming,
+        bool usageAmbiguous)
+    {
+        if (usageAmbiguous)
+        {
+            return new BillingMetadataEvidence(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                BillingEvidenceStatus.Ambiguous,
+                isStreaming
+                    ? BillingEvidenceStatus.Unavailable
+                    : BillingEvidenceStatus.Available,
+                isStreaming ? null : true,
+                null,
+                true,
+                BillingEvidenceSource.MicrosoftExtensionsAi);
+        }
+
+        if (usage is null)
+        {
+            return new BillingMetadataEvidence(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                BillingEvidenceStatus.Missing,
+                isStreaming
+                    ? BillingEvidenceStatus.Unavailable
+                    : BillingEvidenceStatus.Available,
+                isStreaming ? null : true,
+                null,
+                false,
+                BillingEvidenceSource.MicrosoftExtensionsAi);
+        }
+
+        var input = CreateTokenEvidence(usage.InputTokenCount, null, null);
+        var output = CreateTokenEvidence(usage.OutputTokenCount, null, null);
+        var total = CreateTokenEvidence(usage.TotalTokenCount, null, null);
+        var cached = CreateTokenEvidence(
+            usage.CachedInputTokenCount,
+            usage.InputTokenCount,
+            true);
+        var reasoning = CreateTokenEvidence(
+            usage.ReasoningTokenCount,
+            usage.OutputTokenCount,
+            true);
+
+        var status = BillingEvidenceStatus.Available;
+        if (HasInvalidEvidence(input, output, total, cached, reasoning))
+            status = BillingEvidenceStatus.Invalid;
+        if (IsInconsistent(input, cached, reasoning, usage))
+            status = BillingEvidenceStatus.Inconsistent;
+
+        return new BillingMetadataEvidence(
+            input,
+            output,
+            total,
+            cached,
+            new BillingTokenEvidence(
+                null,
+                BillingEvidenceStatus.Unsupported,
+                BillingEvidenceSource.Unavailable),
+            reasoning,
+            status,
+            isStreaming
+                ? BillingEvidenceStatus.Unavailable
+                : BillingEvidenceStatus.Available,
+            isStreaming ? null : true,
+            null,
+            true,
+            BillingEvidenceSource.MicrosoftExtensionsAi);
+    }
+
+    private static BillingTokenEvidence CreateTokenEvidence(
+        long? value,
+        long? parentValue,
+        bool? isSubset)
+    {
+        if (value is null)
+        {
+            return new BillingTokenEvidence(
+                null,
+                BillingEvidenceStatus.Missing,
+                BillingEvidenceSource.MicrosoftExtensionsAi);
+        }
+
+        if (value.Value < 0)
+        {
+            return new BillingTokenEvidence(
+                value,
+                BillingEvidenceStatus.Invalid,
+                BillingEvidenceSource.MicrosoftExtensionsAi);
+        }
+
+        if (isSubset == true &&
+            parentValue.HasValue &&
+            value.Value > parentValue.Value)
+        {
+            return new BillingTokenEvidence(
+                value,
+                BillingEvidenceStatus.Inconsistent,
+                BillingEvidenceSource.MicrosoftExtensionsAi);
+        }
+
+        return new BillingTokenEvidence(
+            value,
+            BillingEvidenceStatus.Available,
+            BillingEvidenceSource.MicrosoftExtensionsAi);
+    }
+
+    private static bool HasInvalidEvidence(
+        params BillingTokenEvidence[] evidence)
+    {
+        return evidence.Any(item =>
+            item.Status is BillingEvidenceStatus.Invalid or
+                BillingEvidenceStatus.Inconsistent);
+    }
+
+    private static bool IsInconsistent(
+        BillingTokenEvidence input,
+        BillingTokenEvidence cached,
+        BillingTokenEvidence reasoning,
+        UsageDetails usage)
+    {
+        if (usage.InputTokenCount.HasValue &&
+            usage.OutputTokenCount.HasValue &&
+            usage.TotalTokenCount.HasValue)
+        {
+            try
+            {
+                var sum = checked(
+                    usage.InputTokenCount.Value +
+                    usage.OutputTokenCount.Value);
+
+                if (usage.TotalTokenCount.Value != sum)
+                    return true;
+            }
+            catch (OverflowException)
+            {
+                return true;
+            }
+        }
+
+        return cached.Status == BillingEvidenceStatus.Inconsistent ||
+            reasoning.Status == BillingEvidenceStatus.Inconsistent;
     }
 
     private static string? ReadProcessingTier(

@@ -67,6 +67,14 @@ public sealed class OpenAIProcessingTierChatClient
                 = tier;
         }
 
+        var completionId = ReadCompletionId(response.RawRepresentation);
+        if (!string.IsNullOrWhiteSpace(completionId))
+        {
+            response.AdditionalProperties[
+                ProviderUsageMetadata.ProviderCompletionId]
+                = completionId;
+        }
+
         return response;
     }
 
@@ -98,6 +106,14 @@ public sealed class OpenAIProcessingTierChatClient
                 update.AdditionalProperties[
                     ProviderUsageMetadata.ActualProcessingTier]
                     = tier;
+            }
+
+            var completionId = ReadCompletionId(update.RawRepresentation);
+            if (!string.IsNullOrWhiteSpace(completionId))
+            {
+                update.AdditionalProperties[
+                    ProviderUsageMetadata.ProviderCompletionId]
+                    = completionId;
             }
 
             yield return update;
@@ -159,6 +175,16 @@ public sealed class OpenAIProcessingTierChatClient
             "none");
 
         return options;
+    }
+
+    private static string? ReadCompletionId(
+        object? rawRepresentation)
+    {
+        return rawRepresentation switch
+        {
+            ChatCompletion completion => completion.Id,
+            _ => null
+        };
     }
 
     private static string? ReadResponseTier(
