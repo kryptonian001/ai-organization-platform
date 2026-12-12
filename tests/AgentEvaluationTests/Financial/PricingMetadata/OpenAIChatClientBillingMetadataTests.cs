@@ -52,7 +52,10 @@ public sealed class OpenAIChatClientBillingMetadataTests
         Assert.Equal(11_000, response.Usage.TotalTokenCount);
         Assert.Equal(4_000, response.Usage.CachedInputTokenCount);
         Assert.Equal(300, response.Usage.ReasoningTokenCount);
-        Assert.True(response.Usage.AdditionalCounts is null || response.Usage.AdditionalCounts.Count >= 0);
+        Assert.True(response.Usage.AdditionalCounts is null
+            || (!response.Usage.AdditionalCounts.ContainsKey("cache_write_tokens")
+                && !response.Usage.AdditionalCounts.ContainsKey("ttl_30m_tokens")
+                && !response.Usage.AdditionalCounts.ContainsKey("ttl_12h_tokens")));
         Assert.NotNull(response.AdditionalProperties);
         Assert.True(response.AdditionalProperties.TryGetValue("Organization.ActualProcessingTier", out var tier));
         Assert.Equal(ProcessingTiers.Standard, tier);
@@ -111,13 +114,46 @@ public sealed class OpenAIChatClientBillingMetadataTests
             [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic adapter variant")],
             cancellationToken: TestContext.Current.CancellationToken);
 
-        if (scenario is "absent" or "null" or "unsupported-model" or "unsupported-tier")
+        switch (scenario)
         {
-            Assert.True(response.Usage is null || response.Usage.InputTokenCount is null);
-        }
-        else
-        {
-            Assert.True(response.Usage is null || response.Usage.InputTokenCount is not null);
+            case "absent":
+            case "null":
+            case "unsupported-model":
+            case "unsupported-tier":
+                Assert.True(response.Usage is null || response.Usage.InputTokenCount is null);
+                break;
+            case "missing-cached":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(10_000, response.Usage.InputTokenCount);
+                Assert.Null(response.Usage.CachedInputTokenCount);
+                break;
+            case "zero-cached":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(0, response.Usage.CachedInputTokenCount);
+                break;
+            case "missing-reasoning":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(1_000, response.Usage.OutputTokenCount);
+                Assert.Null(response.Usage.ReasoningTokenCount);
+                break;
+            case "zero-reasoning":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(0, response.Usage.ReasoningTokenCount);
+                break;
+            case "negative":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(-1, response.Usage.InputTokenCount);
+                Assert.Equal(-1, response.Usage.OutputTokenCount);
+                Assert.Equal(-2, response.Usage.TotalTokenCount);
+                break;
+            case "inconsistent-total":
+                Assert.NotNull(response.Usage);
+                Assert.Equal(10, response.Usage.InputTokenCount);
+                Assert.Equal(1, response.Usage.OutputTokenCount);
+                Assert.Equal(99, response.Usage.TotalTokenCount);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario));
         }
 
         Assert.NotNull(response.RawRepresentation);

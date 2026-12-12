@@ -14,7 +14,7 @@ namespace AgentEvaluationTests.Financial.PricingMetadata;
 public sealed class OpenAIRawBillingMetadataTests
 {
     [Fact]
-    public async Task META_020_064_RawRepresentationRetainsOfficialAndSyntheticJsonFieldsWithoutPromotingUnknownUsage()
+    public async Task META_020_064_RawRepresentationRetainsTypedAndUnknownShapeBoundaries()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
         transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
@@ -35,7 +35,6 @@ public sealed class OpenAIRawBillingMetadataTests
             TestContext.Current.CancellationToken);
         var completion = completionResult.Value;
 
-        Assert.NotNull(completion.Patch);
         // The installed SDK exposes JsonPatch for unknown/native JSON access,
         // but the synthetic cache-write/retention fields are not promoted to
         // typed ChatTokenUsage or ChatInputTokenUsageDetails properties.

@@ -12,6 +12,7 @@ using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
 using Agents.WebAPI.Configuration;
+using Organization.Application.Exceptions;
 using Xunit;
 
 namespace AgentEvaluationTests.Financial.PricingMetadata;
@@ -81,6 +82,53 @@ public sealed class BillingMetadataApplicationAcceptanceTests
     }
 
     [Fact]
+    public async Task META_063_CancellationBeforeTerminalTransmissionRecordsCancelledUnknownUsage()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
+        await using var factory = CreateFactory(transport);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+        cancellation.Cancel();
+
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        var exception = await Record.ExceptionAsync(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic cancelled provider request")],
+            cancellationToken: cancellation.Token));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(exception);
+        Assert.Equal(0, transport.SendCount);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Cancelled, record.Status);
+        Assert.False(record.HasUsageData);
+    }
+
+    [Fact]
+    public async Task META_066_through_068_UnauthorizedModelAndGatewayNeverReachTerminalTransport()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        await using var factory = CreateFactory(transport);
+
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        var exception = await Record.ExceptionAsync(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic unauthorized model override")],
+            new ChatOptions { ModelId = "gpt-4o" },
+            TestContext.Current.CancellationToken));
+
+        Assert.IsAssignableFrom<InvalidOperationException>(exception);
+        Assert.Equal(0, transport.SendCount);
+
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.False(record.HasUsageData);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+
+        var runtime = factory.Services.GetRequiredService<OpenAIRuntimeSettings>();
+        Assert.Equal("gpt-6-luna", runtime.Model);
+        Assert.Equal(Organization.Contracts.Financial.ProcessingTiers.Standard, runtime.ProcessingTier);
+    }
+
+    [Fact]
     public async Task META_060_through_061_RealMAFToolLoopCorrelatesTwoProviderRequests()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
@@ -116,7 +164,14 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var recorder = factory.Services.GetRequiredService<IUsageRecorder>();
         var records = recorder.GetRecords();
         Assert.Equal(2, records.Count);
-        Assert.NotEqual(records[0].RequestId, records[1].RequestId);
+        Assert.Equal(2, records.Select(record => record.RequestId).Distinct().Count());
+        Assert.All(records, record =>
+        {
+            Assert.True(record.HasUsageData);
+            Assert.Equal(1000, record.InputTokens);
+            Assert.Equal(500, record.OutputTokens);
+            Assert.Equal(1500, record.TotalTokens);
+        });
     }
 
     [Fact]

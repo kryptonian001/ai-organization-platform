@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Net;
 using AgentEvaluationTests.Infrastructure;
 using OpenAI;
 using OpenAI.Chat;
@@ -62,6 +63,10 @@ public sealed class OpenAISdkBillingMetadataTests
         Assert.NotNull(completion);
         Assert.Equal(1, transport.SendCount);
         Assert.Null(typeof(ChatCompletion).GetProperty("RequestId"));
+        var rawResponse = completionResult.GetRawResponse();
+        Assert.Equal(HttpStatusCode.OK, (HttpStatusCode)rawResponse.Status);
+        Assert.True(rawResponse.Headers.TryGetValue("x-request-id", out var requestId));
+        Assert.Equal("req_meta_008", requestId);
     }
 
     [Fact]
@@ -185,19 +190,66 @@ public sealed class OpenAISdkBillingMetadataTests
         catch (Exception exception) when (
             exception is ClientResultException)
         {
-            Assert.NotNull(exception.Message);
+            Assert.Equal("UnsupportedTier", scenario);
+            Assert.IsType<ClientResultException>(exception);
             return;
         }
 
         Assert.NotNull(completion);
 
-        if (scenario is "MissingUsage")
+        switch (scenario)
         {
-            Assert.Null(completion.Usage);
-        }
-        else if (completion.Usage is not null)
-        {
-            Assert.True(completion.Usage.InputTokenCount >= 0 || completion.Usage.InputTokenCount < 0);
+            case "MissingUsage":
+                Assert.Null(completion.Usage);
+                break;
+            case "CachedAbsent":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(10_000, completion.Usage.InputTokenCount);
+                Assert.Null(completion.Usage.InputTokenDetails);
+                break;
+            case "CachedZero":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(0, completion.Usage.InputTokenDetails.CachedTokenCount);
+                break;
+            case "ReasoningAbsent":
+                Assert.NotNull(completion.Usage);
+                Assert.Null(completion.Usage.OutputTokenDetails);
+                break;
+            case "ReasoningZero":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(0, completion.Usage.OutputTokenDetails.ReasoningTokenCount);
+                break;
+            case "Negative":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(-1, completion.Usage.InputTokenCount);
+                Assert.Equal(-1, completion.Usage.OutputTokenCount);
+                Assert.Equal(-2, completion.Usage.TotalTokenCount);
+                break;
+            case "CachedExceedsInput":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(10, completion.Usage.InputTokenCount);
+                Assert.Equal(11, completion.Usage.InputTokenDetails.CachedTokenCount);
+                break;
+            case "ReasoningExceedsOutput":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(1, completion.Usage.OutputTokenCount);
+                Assert.Equal(2, completion.Usage.OutputTokenDetails.ReasoningTokenCount);
+                break;
+            case "InconsistentTotal":
+                Assert.NotNull(completion.Usage);
+                Assert.Equal(10, completion.Usage.InputTokenCount);
+                Assert.Equal(1, completion.Usage.OutputTokenCount);
+                Assert.Equal(99, completion.Usage.TotalTokenCount);
+                break;
+            case "UnsupportedModel":
+                Assert.Equal("unsupported-synthetic-model", completion.Model);
+                break;
+            case "UnsupportedTier":
+                Assert.NotNull(completion.ServiceTier);
+                Assert.Equal("unsupported-tier", completion.ServiceTier.ToString(), ignoreCase: true);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario));
         }
     }
 
@@ -219,7 +271,7 @@ public sealed class OpenAISdkBillingMetadataTests
                 new ChatCompletionOptions(),
                 TestContext.Current.CancellationToken));
 
-        Assert.True(exception is null || exception is Exception);
+        Assert.IsType<FormatException>(exception);
 
         using var malformedTransport = new SyntheticOpenAIBillingTransport();
         malformedTransport.EnqueueJson(
@@ -231,6 +283,6 @@ public sealed class OpenAISdkBillingMetadataTests
                 new ChatCompletionOptions(),
                 TestContext.Current.CancellationToken));
 
-        Assert.True(malformedException is null || malformedException is Exception);
+        Assert.IsType<InvalidOperationException>(malformedException);
     }
 }

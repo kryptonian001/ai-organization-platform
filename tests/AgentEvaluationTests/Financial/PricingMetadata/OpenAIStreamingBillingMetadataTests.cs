@@ -1,6 +1,10 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using AgentEvaluationTests.Infrastructure;
+using Agents.Runtime.Context;
+using Agents.Runtime.Middleware;
+using Organization.Contracts.Usage;
+using Organization.Infrastructure.Usage;
 using AI.OpenAI.Middleware;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -116,7 +120,37 @@ public sealed class OpenAIStreamingBillingMetadataTests
             }
         }
 
-        Assert.True(usageReports >= 1);
+        Assert.Equal(2, usageReports);
+
+        using var ambiguousTransport = new SyntheticOpenAIBillingTransport();
+        ambiguousTransport.EnqueueSse(OpenAIBillingResponseFixtures.MultipleUsageStreamingFixture());
+        var recorder = new InMemoryUsageRecorder();
+        var context = new UsageExecutionContext();
+        using var applicationClient = new UsageTrackingChatClient(
+            new OpenAIProcessingTierChatClient(
+                CreateClient(ambiguousTransport),
+                "gpt-6-luna",
+                new OutputTokenLimitPolicy(2048)),
+            recorder,
+            context,
+            "SRE",
+            "OpenAI",
+            "gpt-6-luna",
+            requestedProcessingTier: ProcessingTiers.Standard);
+
+        await foreach (var _ in applicationClient.GetStreamingResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic ambiguous stream usage")],
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+        }
+
+        var record = Assert.Single(recorder.GetRecords());
+        Assert.True(record.IsStreaming);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+        Assert.Null(record.CachedInputTokens);
     }
 
     [Theory]
@@ -148,7 +182,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
         });
 
         Assert.True(cancellation.IsCancellationRequested);
-        Assert.True(exception is null || exception is OperationCanceledException);
+        Assert.IsAssignableFrom<OperationCanceledException>(exception);
     }
 
     [Fact]
@@ -167,11 +201,11 @@ public sealed class OpenAIStreamingBillingMetadataTests
             }
         });
 
-        Assert.NotNull(exception);
+        Assert.IsAssignableFrom<Exception>(exception);
     }
 
     [Fact]
-    public async Task META_053_054_55_ModelTierAndRequestIdAcrossUpdates()
+    public async Task META_053_054_055_ModelTierAcrossUpdatesAndRequestIdNotTyped()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
         transport.EnqueueSse(OpenAIBillingResponseFixtures.StreamingFixture(includeUsage: true), "req_stream_meta_055");
@@ -196,5 +230,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.True(sawModel);
         Assert.True(sawTier);
         Assert.Equal(1, transport.SendCount);
+        Assert.Null(typeof(StreamingChatCompletionUpdate).GetProperty("RequestId"));
+        Assert.Null(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
     }
 }
