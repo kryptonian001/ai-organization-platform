@@ -1,4 +1,5 @@
-﻿using Agents.Runtime.Context;
+﻿using AgentEvaluationTests.Infrastructure;
+using Agents.Runtime.Context;
 using AI.OpenAI.Transport;
 using Organization.Application.Exceptions;
 using Organization.Contracts.Security;
@@ -68,7 +69,9 @@ public sealed class OpenAIRequestGateTests
             new OpenAIRequestGateHandler(
                 context,
                 new OpenAIRequestValidator(),
-                handler));
+                handler,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System)));
     }
 
     [Fact]
@@ -76,7 +79,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -104,7 +107,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -134,7 +137,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -163,7 +166,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -269,7 +272,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -297,7 +300,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -328,7 +331,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -358,7 +361,7 @@ public sealed class OpenAIRequestGateTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
 
         var handler = new RecordingHandler();
 

@@ -1,6 +1,7 @@
 ﻿using Agents.Runtime.Context;
 using Organization.Contracts.Security;
 using Xunit;
+using AgentEvaluationTests.Infrastructure;
 
 namespace AgentEvaluationTests.Security;
 
@@ -30,7 +31,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         Assert.Null(context.Current);
         Assert.False(context.TryConsume(Guid.NewGuid()));
@@ -41,7 +44,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var authorization =
             CreateAuthorization(TimeProvider.System);
@@ -61,7 +66,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var authorization =
             CreateAuthorization(TimeProvider.System);
@@ -83,7 +90,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var authorization =
             CreateAuthorization(TimeProvider.System);
@@ -107,7 +116,7 @@ public sealed class ProviderRequestAuthorizationTests
         var clock = new AdjustableTimeProvider();
 
         var context =
-            new ProviderRequestAuthorizationContext(clock);
+            new ProviderRequestAuthorizationContext(clock, SyntheticRequestPolicy.CreateEvaluator(clock));
 
         var authorization = CreateAuthorization(clock);
 
@@ -126,7 +135,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var authorization =
             CreateAuthorization(TimeProvider.System);
@@ -145,7 +156,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var results = await Task.WhenAll(
             Enumerable.Range(0, 16).Select(async _ =>
@@ -175,7 +188,9 @@ public sealed class ProviderRequestAuthorizationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var authorization =
             CreateAuthorization(TimeProvider.System);

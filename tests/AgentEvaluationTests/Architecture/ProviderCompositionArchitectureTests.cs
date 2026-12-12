@@ -8,6 +8,7 @@ using AgentEvaluationTests.Infrastructure;
 using AgentEvaluationTests.Usage;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Financial;
+using Organization.Application.Services.Security;
 using Organization.Contracts.Security;
 
 namespace AgentEvaluationTests.Architecture;
@@ -58,9 +59,25 @@ public sealed class ProviderCompositionArchitectureTests
         services.AddOpenAIProviderClients(
             ["CTO"],
             _ => new OpenAIProviderSettings("gpt-6-luna", "synthetic-test-key"));
+
         services.AddSingleton(new OutputTokenLimitPolicy(2048));
-        var authorizationContext = new ProviderRequestAuthorizationContext(
+
+        var requestPolicy = SyntheticRequestPolicy.Create();
+
+        services.AddSingleton(requestPolicy);
+
+        services.AddSingleton<TimeProvider>(
             TimeProvider.System);
+
+        services.AddSingleton<
+            IProviderRequestPolicyEvaluator,
+            ProviderRequestPolicyEvaluator>();
+
+        var authorizationContext =
+            new ProviderRequestAuthorizationContext(
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator());
+
         services.AddSingleton<IProviderRequestAuthorizationContext>(
             authorizationContext);
         SyntheticIntegrationTestHost.RegisterTerminalHandler(

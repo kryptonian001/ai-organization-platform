@@ -1,3 +1,4 @@
+using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using AI.OpenAI.Transport;
 using Organization.Application.Exceptions;
@@ -65,7 +66,11 @@ public sealed class OpenAIRequestGateRemediationTests
         RecordingHandler handler)
     {
         return new HttpClient(new OpenAIRequestGateHandler(
-            context, new OpenAIRequestValidator(), handler));
+            context,
+            new OpenAIRequestValidator(),
+            handler,
+            SyntheticRequestPolicy.CreateEvaluator(
+                TimeProvider.System)));
     }
 
     [Theory]
@@ -88,8 +93,10 @@ public sealed class OpenAIRequestGateRemediationTests
             includeTools ? ValidFunctionTools : null);
 
         var context =
-            new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                new ProviderRequestAuthorizationContext(
+                    TimeProvider.System,
+                    SyntheticRequestPolicy.CreateEvaluator(
+                        TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -193,7 +200,9 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -242,7 +251,9 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -287,7 +298,9 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -315,7 +328,9 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -358,7 +373,9 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var context =
             new ProviderRequestAuthorizationContext(
-                TimeProvider.System);
+                TimeProvider.System,
+                SyntheticRequestPolicy.CreateEvaluator(
+                    TimeProvider.System));
 
         var handler = new RecordingHandler();
 
@@ -424,7 +441,7 @@ public sealed class OpenAIRequestGateRemediationTests
     [Fact]
     public async Task GATE_R1_001_CanonicalHostHeaderIsAccepted()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -443,7 +460,7 @@ public sealed class OpenAIRequestGateRemediationTests
     [InlineData("api.openai.com:443", "Unauthorized Host header.")]
     public async Task GATE_R1_002_003_ForeignOrPortHostIsRejected(string host, string reason)
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -474,7 +491,7 @@ public sealed class OpenAIRequestGateRemediationTests
     {
         var payload = PayloadOfLength(MaximumRequestBytes);
         var expected = Encoding.UTF8.GetBytes(payload);
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -498,7 +515,7 @@ public sealed class OpenAIRequestGateRemediationTests
     [Fact]
     public async Task GATE_R1_008_UnknownLengthOversizeIsRejectedWithoutSending()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -558,7 +575,7 @@ public sealed class OpenAIRequestGateRemediationTests
     public async Task GATE_R1_015_ExactRequestEnvelopeAndPayloadAreForwarded()
     {
         var expectedPayload = Encoding.UTF8.GetBytes(ValidPayload);
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -589,7 +606,7 @@ public sealed class OpenAIRequestGateRemediationTests
     [Fact]
     public async Task GATE_R1_Extra_RequestMutationAfterSnapshotCannotChangeForwardedEnvelope()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -633,7 +650,7 @@ public sealed class OpenAIRequestGateRemediationTests
     [Fact]
     public async Task GATE_R1_027_ConcurrentHttpRequestsConsumeAuthorizationAtMostOnce()
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());
@@ -692,7 +709,7 @@ public sealed class OpenAIRequestGateRemediationTests
 
     private static async Task AssertRejectedWithAuthorization(HttpRequestMessage request, string reason)
     {
-        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var handler = new RecordingHandler();
         using var client = CreateClient(context, handler);
         using var scope = context.BeginScope(Authorization());

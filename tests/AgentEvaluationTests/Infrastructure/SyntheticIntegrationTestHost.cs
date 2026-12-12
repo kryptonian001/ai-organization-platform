@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Services.Security;
+using Organization.Contracts.Security;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -36,8 +39,14 @@ internal static class SyntheticIntegrationTestHost
             [PricingPrefix + "ApprovedAt"] = "2025-12-31T00:00:00Z",
             [PricingPrefix + "ApprovalReference"] = "SYNTHETIC-TEST-APPROVAL",
             [PricingPrefix + "RequiresAdditionalBillingReconciliation"] = "false",
-            [PricingPrefix + "SourceReference"] =
-                "https://example.invalid/test-pricing"
+            [PricingPrefix + "SourceReference"] = "https://example.invalid/test-pricing",
+            ["Security:ProviderRequestPolicy:Provider"] = "OpenAI",
+            ["Security:ProviderRequestPolicy:Model"] = model,
+            ["Security:ProviderRequestPolicy:ProcessingTier"] = "Standard",
+            ["Security:ProviderRequestPolicy:MaximumOutputTokens"] =  "2048",
+            ["Security:ProviderRequestPolicy:MaximumAuthorizationLifetimeSeconds"] =  "120",
+            ["Security:ProviderRequestPolicy:AllowStreaming"] = "true",
+            ["Security:ProviderRequestPolicy:AllowNonStreaming"] = "true",
         };
     }
 
@@ -58,6 +67,12 @@ internal static class SyntheticIntegrationTestHost
         {
             var guard = requestGuard ?? new ExternalProviderRequestGuard();
             services.AddSingleton(guard);
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddSingleton(SyntheticRequestPolicy.Create());
+            services.TryAddSingleton<IProviderRequestPolicyEvaluator>(sp =>
+                new ProviderRequestPolicyEvaluator(
+                    sp.GetRequiredService<ProviderRequestPolicy>(),
+                    sp.GetRequiredService<TimeProvider>()));
             RegisterTerminalHandler(services, guard);
         });
     }
