@@ -1,0 +1,125 @@
+using Agents.Runtime.Context;
+using Organization.Contracts.Security;
+using Xunit;
+
+namespace AgentEvaluationTests.Security;
+
+public sealed class ProviderRequestAuthorizationRemediationTests
+{
+    [Fact]
+    public void GATE_R1_023_NestedScopesRestoreOuterAuthorization()
+    {
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var outer = Authorization(Guid.NewGuid());
+        var inner = Authorization(Guid.NewGuid());
+        using var outerScope = context.BeginScope(outer);
+
+        Assert.Equal(outer, context.Current);
+        using (context.BeginScope(inner))
+        {
+            Assert.Equal(inner, context.Current);
+            Assert.True(context.TryConsume(inner.RequestId));
+            Assert.Null(context.Current);
+        }
+
+        Assert.Equal(outer, context.Current);
+        Assert.True(context.TryConsume(outer.RequestId));
+        Assert.Null(context.Current);
+    }
+
+    [Fact]
+    public void GATE_R1_024_OutOfOrderDisposalCannotReactivateRevokedAuthorization()
+    {
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var outer = Authorization(Guid.NewGuid());
+        var inner = Authorization(Guid.NewGuid());
+        var outerScope = context.BeginScope(outer);
+        var innerScope = context.BeginScope(inner);
+
+        outerScope.Dispose();
+        Assert.Equal(inner, context.Current);
+        innerScope.Dispose();
+
+        Assert.Null(context.Current);
+        Assert.False(context.TryConsume(outer.RequestId));
+        Assert.False(context.TryConsume(inner.RequestId));
+    }
+
+    [Fact]
+    public async Task GATE_R1_025_InheritedChildCannotConsumeConsumedAuthorization()
+    {
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var authorization = Authorization(Guid.NewGuid());
+        using var scope = context.BeginScope(authorization);
+        Assert.True(context.TryConsume(authorization.RequestId));
+
+        var child = Task.Run(
+            () => context.TryConsume(authorization.RequestId),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(await child);
+        Assert.Null(context.Current);
+    }
+
+    [Fact]
+    public void GATE_R1_026_SameIdCanBeAuthorizedAgainInANewTrustedScope()
+    {
+        var context = new ProviderRequestAuthorizationContext(TimeProvider.System);
+        var requestId = Guid.NewGuid();
+        var first = Authorization(requestId);
+
+        using (context.BeginScope(first))
+        {
+            Assert.True(context.TryConsume(requestId));
+        }
+
+        var recreated = first with
+        {
+            ExecutionId = Guid.NewGuid(),
+            AssignmentId = Guid.NewGuid(),
+            IssuedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2)
+        };
+
+        using (context.BeginScope(recreated))
+        {
+            Assert.Equal(requestId, context.Current!.RequestId);
+            Assert.True(context.TryConsume(requestId));
+        }
+
+        Assert.Null(context.Current);
+    }
+
+    [Fact]
+    public void GATE_R1_Extra_ExpirationAtConsumptionIsRejectedAndRevoked()
+    {
+        var clock = new AdjustableTimeProvider();
+        var context = new ProviderRequestAuthorizationContext(clock);
+        var authorization = new ProviderRequestAuthorization(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
+            "gpt-6-luna", "Standard", 2048, false,
+            clock.GetUtcNow(), clock.GetUtcNow().AddMinutes(1));
+        using var scope = context.BeginScope(authorization);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.False(context.TryConsume(authorization.RequestId));
+        Assert.Null(context.Current);
+        Assert.False(context.TryConsume(authorization.RequestId));
+    }
+
+    private static ProviderRequestAuthorization Authorization(Guid requestId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new ProviderRequestAuthorization(
+            requestId, Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
+            "gpt-6-luna", "Standard", 2048, false, now, now.AddMinutes(2));
+    }
+
+    private sealed class AdjustableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan duration) => _now = _now.Add(duration);
+    }
+}

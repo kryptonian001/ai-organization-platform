@@ -1,10 +1,8 @@
-using System.ClientModel.Primitives;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenAI;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -58,25 +56,18 @@ internal static class SyntheticIntegrationTestHost
 
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<OpenAIClientOptions>();
-            if (requestGuard is null)
-            {
-                services.AddSingleton<ExternalProviderRequestGuard>();
-            }
-            else
-            {
-                services.AddSingleton(requestGuard);
-            }
-            services.AddSingleton<OpenAIClientOptions>(sp =>
-                new OpenAIClientOptions
-                {
-                    RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0),
-                    Transport = new HttpClientPipelineTransport(
-                        new HttpClient(
-                            sp.GetRequiredService<ExternalProviderRequestGuard>(),
-                            disposeHandler: false))
-                });
+            var guard = requestGuard ?? new ExternalProviderRequestGuard();
+            services.AddSingleton(guard);
+            RegisterTerminalHandler(services, guard);
         });
+    }
+
+    internal static void RegisterTerminalHandler(
+        IServiceCollection services,
+        HttpMessageHandler handler)
+    {
+        services.RemoveAll<HttpMessageHandler>();
+        services.AddSingleton(handler);
     }
 }
 

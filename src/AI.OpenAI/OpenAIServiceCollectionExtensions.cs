@@ -8,6 +8,9 @@ using System.ClientModel.Primitives;
 using System.ClientModel;
 using AI.OpenAI.Middleware;
 
+using AI.OpenAI.Transport;
+using Organization.Application.Exceptions;
+
 
 namespace AI.OpenAI;
 
@@ -44,6 +47,18 @@ public static class OpenAIServiceCollectionExtensions
             RetryPolicy = new ClientRetryPolicy(0)
         });
 
+        services.TryAddSingleton<OpenAIRequestValidator>();
+
+        services.TryAddSingleton<HttpMessageHandler>(_ =>
+            new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false
+            });
+
+        services.TryAddSingleton<OpenAITransportFactory>();
+
         foreach (var clientKey in clientKeys)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(clientKey);
@@ -58,15 +73,33 @@ public static class OpenAIServiceCollectionExtensions
                     var credentials = new ApiKeyCredential(settings.ApiKey);
                     var configuredOptions = serviceProvider
                         .GetRequiredService<OpenAIClientOptions>();
+
+                    if (configuredOptions.Transport is not null)
+                    {
+                        throw new ProviderRequestRejectedException(
+                            "Replacing the mandatory provider transport is forbidden.");
+                    }
+
+                    if (configuredOptions.Endpoint is not null &&
+                        configuredOptions.Endpoint !=
+                            new Uri("https://api.openai.com/v1"))
+                    {
+                        throw new ProviderRequestRejectedException(
+                            "Replacing the approved provider endpoint is forbidden.");
+                    }
+
+                    var transportFactory = serviceProvider
+                        .GetRequiredService<OpenAITransportFactory>();
+
                     var clientOptions = new OpenAIClientOptions
                     {
-                        Endpoint = configuredOptions.Endpoint,
+                        Endpoint = new Uri("https://api.openai.com/v1"),
                         OrganizationId = configuredOptions.OrganizationId,
                         ProjectId = configuredOptions.ProjectId,
                         UserAgentApplicationId = configuredOptions.UserAgentApplicationId,
                         RetryPolicy = new ClientRetryPolicy(0),
                         MessageLoggingPolicy = configuredOptions.MessageLoggingPolicy,
-                        Transport = configuredOptions.Transport,
+                        Transport = transportFactory.CreateTransport(),
                         NetworkTimeout = configuredOptions.NetworkTimeout,
                         ClientLoggingOptions = configuredOptions.ClientLoggingOptions,
                         EnableDistributedTracing = configuredOptions.EnableDistributedTracing
@@ -87,6 +120,9 @@ public static class OpenAIServiceCollectionExtensions
                         outputTokenLimitPolicy);
                 });
         }
+
+        services.TryAddSingleton<OpenAITransportFactory>();
+
 
         return services;
     }
