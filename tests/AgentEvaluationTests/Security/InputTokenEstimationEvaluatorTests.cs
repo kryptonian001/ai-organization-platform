@@ -49,25 +49,31 @@ public sealed class InputTokenEstimationEvaluatorTests
     }
 
     [Fact]
-    public void ExactCeilingIsAccepted()
+    public void EstimateExactlyAtDefaultCeilingIsAccepted()
     {
-        var evaluator = Create(SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy(), Verified(16384), maximum: 16384);
-        Assert.Equal(16384, evaluator.Evaluate(Authorization(), Payload).MaximumInputTokens);
+        var result = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(16384), maximum: 16384)
+            .Evaluate(Authorization(), Payload);
+        Assert.True(result.IsEstimated);
+        Assert.Equal(16384, result.EstimatedInputTokens);
     }
 
     [Theory]
-    [InlineData(16385)]
-    [InlineData(32768)]
-    public void AboveCeilingIsRejected(long count)
+    [InlineData(16383, 16384)]
+    [InlineData(512, 512)]
+    public void EstimateBelowCeilingIsAccepted(long estimate, int ceiling)
     {
-        var evaluator = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(count));
-        Assert.Throws<ProviderRequestRejectedException>(() => evaluator.Evaluate(Authorization(), Payload));
+        var result = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(estimate), maximum: ceiling)
+            .Evaluate(Authorization(), Payload);
+        Assert.True(result.IsEstimated);
+        Assert.Equal(estimate, result.EstimatedInputTokens);
     }
 
-    [Fact]
-    public void NarrowerCeilingIsEnforced()
+    [Theory]
+    [InlineData(16385, 16384)]
+    [InlineData(513, 512)]
+    public void EstimateAboveCeilingIsRejected(long estimate, int ceiling)
     {
-        var evaluator = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(513), maximum: 512);
+        var evaluator = Create(SyntheticRequestPolicy.CreateAllowEstimatesPolicy(), Estimated(estimate), maximum: ceiling);
         Assert.Throws<ProviderRequestRejectedException>(() => evaluator.Evaluate(Authorization(), Payload));
     }
 

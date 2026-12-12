@@ -142,6 +142,108 @@ public sealed class InputTokenBoundTransportAcceptanceTests
         fixture.AssertNotTransmittedOrConsumed();
     }
 
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(16384)]
+    public async Task EstimatedAssessmentBelowOrAtCeilingIsTransmitted(long estimate)
+    {
+        using var fixture = new Fixture(
+            _ => Estimated(estimate),
+            estimationPolicy: AllowEstimates());
+        using var response = await fixture.SendAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        fixture.AssertTransmittedOnce();
+    }
+
+    [Fact]
+    public async Task EstimatedAssessmentAboveCeilingIsRejectedWithoutConsumption()
+    {
+        using var fixture = new Fixture(
+            _ => Estimated(16385),
+            estimationPolicy: AllowEstimates());
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => fixture.SendAsync(TestContext.Current.CancellationToken));
+        fixture.AssertNotTransmittedOrConsumed();
+    }
+
+    [Fact]
+    public async Task MalformedEstimatedAssessmentIsRejectedWithoutConsumption()
+    {
+        using var fixture = new Fixture(
+            _ => new InputTokenBound(
+                InputTokenBoundStatus.Estimated,
+                null,
+                " ",
+                "SyntheticEvidence",
+                null,
+                1024),
+            estimationPolicy: AllowEstimates());
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => fixture.SendAsync(TestContext.Current.CancellationToken));
+        fixture.AssertNotTransmittedOrConsumed();
+    }
+
+    [Fact]
+    public async Task EstimatedCalculatorCannotMutateOutgoingValidatedBytes()
+    {
+        using var fixture = new Fixture(memory =>
+        {
+            Assert.True(MemoryMarshal.TryGetArray(memory, out var segment));
+            Assert.NotNull(segment.Array);
+            Array.Fill(segment.Array, (byte)'X', segment.Offset, segment.Count);
+            return Estimated(1024);
+        }, estimationPolicy: AllowEstimates());
+
+        using var response = await fixture.SendAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(PayloadBytes, fixture.Terminal.Payload);
+        fixture.AssertTransmittedOnce();
+    }
+
+    [Fact]
+    public async Task AuthorizationExpirationDuringEstimatePreventsTransmissionAndConsumption()
+    {
+        var clock = new AdjustableTimeProvider();
+        using var fixture = new Fixture(_ =>
+        {
+            clock.Now = clock.Now.AddMinutes(2);
+            return Estimated(1024);
+        }, clock: clock, estimationPolicy: AllowEstimates());
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => fixture.SendAsync(TestContext.Current.CancellationToken));
+        fixture.AssertNotTransmittedOrConsumed();
+    }
+
+    [Fact]
+    public async Task CancellationDuringEstimatePreventsTransmissionAndConsumption()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var fixture = new Fixture(_ =>
+        {
+            cancellation.Cancel();
+            return Estimated(1024);
+        }, estimationPolicy: AllowEstimates());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => fixture.SendAsync(cancellation.Token));
+        fixture.AssertNotTransmittedOrConsumed();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EstimatedRequestsPreserveStreamingMode(bool streaming)
+    {
+        using var fixture = new Fixture(
+            _ => Estimated(1024),
+            estimationPolicy: AllowEstimates(),
+            streaming: streaming);
+        using var response = await fixture.SendAsync(
+            TestContext.Current.CancellationToken,
+            streaming);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(streaming, fixture.Terminal.Streaming);
+        fixture.AssertTransmittedOnce();
+    }
+
     [Fact]
     public void INPUT_GATE_012_MissingEvaluatorFailsConstruction()
     {
@@ -154,6 +256,12 @@ public sealed class InputTokenBoundTransportAcceptanceTests
 
     private static InputTokenBound Verified(long bound) =>
         new(InputTokenBoundStatus.Verified, bound, "Synthetic", "SyntheticEvidence", null);
+
+    private static InputTokenBound Estimated(long estimate) =>
+        new(InputTokenBoundStatus.Estimated, null, "Synthetic.Estimate", "SyntheticEvidence", null, estimate);
+
+    private static InputTokenEstimationPolicy AllowEstimates() =>
+        new(InputTokenAssessmentMode.AllowEstimates, 125, 256);
 
     private sealed class Calculator(Func<ReadOnlyMemory<byte>, InputTokenBound> calculate)
         : IInputTokenBoundCalculator
@@ -172,12 +280,15 @@ public sealed class InputTokenBoundTransportAcceptanceTests
     {
         public int Count { get; private set; }
         public byte[]? Payload { get; private set; }
+        public bool Streaming { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Count++;
             Payload = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            using var json = JsonDocument.Parse(Payload);
+            Streaming = json.RootElement.GetProperty("stream").GetBoolean();
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
@@ -189,13 +300,17 @@ public sealed class InputTokenBoundTransportAcceptanceTests
         private readonly ProviderRequestAuthorization _authorization;
         public RecordingTerminalHandler Terminal { get; } = new();
 
-        public Fixture(Func<ReadOnlyMemory<byte>, InputTokenBound> calculate,
-            int maximumInputTokens = 16384, AdjustableTimeProvider? clock = null)
+        public Fixture(
+            Func<ReadOnlyMemory<byte>, InputTokenBound> calculate,
+            int maximumInputTokens = 16384,
+            AdjustableTimeProvider? clock = null,
+            InputTokenEstimationPolicy? estimationPolicy = null,
+            bool streaming = false)
         {
             clock ??= new AdjustableTimeProvider();
             var now = clock.GetUtcNow();
             _authorization = new ProviderRequestAuthorization(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-                "SRE", "OpenAI", "gpt-6-luna", "Standard", 2048, false, now, now.AddMinutes(1));
+                "SRE", "OpenAI", "gpt-6-luna", "Standard", 2048, streaming, now, now.AddMinutes(1));
             _context.SetupGet(x => x.Current).Returns(_authorization);
             _context.Setup(x => x.TryConsume(_authorization.RequestId)).Returns(true);
             var policy = SyntheticRequestPolicy.Create(maximumInputTokens: maximumInputTokens);
@@ -204,14 +319,20 @@ public sealed class InputTokenBoundTransportAcceptanceTests
                 new InputTokenBoundPolicyEvaluator(
                     policy,
                     new Calculator(calculate),
-                    SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy())));
+                    estimationPolicy ?? SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy())));
         }
 
-        public async Task<HttpResponseMessage> SendAsync(CancellationToken cancellationToken)
+        public async Task<HttpResponseMessage> SendAsync(
+            CancellationToken cancellationToken,
+            bool streaming = false)
         {
+            var payload = Payload.Replace(
+                "\"stream\":false",
+                $"\"stream\":{streaming.ToString().ToLowerInvariant()}",
+                StringComparison.Ordinal);
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/chat/completions")
             {
-                Content = new StringContent(Payload, Encoding.UTF8, "application/json")
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
             };
             return await _client.SendAsync(request, cancellationToken);
         }

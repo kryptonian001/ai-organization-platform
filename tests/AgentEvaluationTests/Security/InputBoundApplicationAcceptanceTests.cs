@@ -14,8 +14,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Exceptions;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Security;
+using Organization.Contracts.Usage;
 
 namespace AgentEvaluationTests.Security;
 
@@ -67,13 +69,44 @@ public sealed class InputBoundApplicationAcceptanceTests
     private static Task<ChatResponse> Send(IChatClient client, string text = "Synthetic request") =>
         client.GetResponseAsync([new ChatMessage(ChatRole.User, text)], cancellationToken: Cancellation);
 
-    private static async Task Stream(IChatClient client)
+    private static async Task Stream(IChatClient client, string text = "Synthetic streaming request")
     {
         await foreach (var _ in client.GetStreamingResponseAsync(
-            [new ChatMessage(ChatRole.User, "Synthetic streaming request")], cancellationToken: Cancellation))
+            [new ChatMessage(ChatRole.User, text)], cancellationToken: Cancellation))
         {
         }
     }
+
+    private static WebApplicationFactory<Program> CreateEstimatedFactory(
+        HttpMessageHandler terminal,
+        int maximumInputTokens = 16384)
+    {
+        return CreateFactory(
+            terminal,
+            overrides: new Dictionary<string, string?>
+            {
+                [LimitKey] = maximumInputTokens.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            },
+            configureServices: services =>
+            {
+                services.RemoveAll<InputTokenEstimationPolicy>();
+                services.AddSingleton(SyntheticRequestPolicy.CreateAllowEstimatesPolicy());
+
+                services.RemoveAll<IInputTokenBoundCalculator>();
+                services.AddSingleton<OpenAIInputTokenBoundCalculator>();
+                services.AddSingleton<RecordingProductionEstimator>();
+                services.AddSingleton<IInputTokenBoundCalculator>(sp =>
+                    sp.GetRequiredService<RecordingProductionEstimator>());
+
+                services.RemoveAll<IProviderRequestAuthorizationContext>();
+                services.AddSingleton<ObservedApplicationAuthorizationContext>();
+                services.AddSingleton<IProviderRequestAuthorizationContext>(sp =>
+                    sp.GetRequiredService<ObservedApplicationAuthorizationContext>());
+            });
+    }
+
+    private static long EstimateSerializedLength(int byteLength) =>
+        checked((((long)byteLength * 125 + 99L) / 100L) + 256L);
 
     [Fact]
     public async Task INPUT_INT_001_ProductionCompositionUsesRealCalculator()
@@ -230,6 +263,219 @@ public sealed class InputBoundApplicationAcceptanceTests
         Assert.Contains("Synthetic tool result", calculator.Requests[1]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActualSerializedRequestIsEstimatedAndTransmitted(bool streaming)
+    {
+        using var terminal = streaming
+            ? new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")])
+            : Responses(SyntheticOpenAIResponses.Completion());
+        await using var factory = CreateEstimatedFactory(terminal);
+        var estimator = factory.Services.GetRequiredService<RecordingProductionEstimator>();
+        Assert.IsType<OpenAIInputTokenBoundCalculator>(estimator.Inner);
+        Assert.Same(estimator, factory.Services.GetRequiredService<IInputTokenBoundCalculator>());
+
+        if (streaming)
+        {
+            await Stream(Client(factory));
+        }
+        else
+        {
+            await Send(Client(factory));
+        }
+
+        var serialized = Assert.Single(terminal.Requests);
+        var expectedEstimate = EstimateSerializedLength(Encoding.UTF8.GetByteCount(serialized));
+        Assert.Equal(expectedEstimate, estimator.LastAssessment?.EstimatedInputTokens);
+        Assert.True(estimator.LastAssessment?.IsEstimated);
+        Assert.True(expectedEstimate <= factory.Services.GetRequiredService<ProviderRequestPolicy>().MaximumInputTokens);
+        Assert.Equal(streaming, factory.Services.GetRequiredService<ObservedApplicationAuthorizationContext>().Authorizations.Single().IsStreaming);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActualEstimatorRejectsAboveCeilingBeforeTerminalAndConsumption(bool streaming)
+    {
+        using var guard = new ExternalProviderRequestGuard();
+        await using var factory = CreateEstimatedFactory(guard, maximumInputTokens: 512);
+        var estimator = factory.Services.GetRequiredService<RecordingProductionEstimator>();
+        var context = factory.Services.GetRequiredService<ObservedApplicationAuthorizationContext>();
+        var longPrompt = new string('x', 4096);
+
+        var error = await Assert.ThrowsAsync<ProviderRequestRejectedException>(async () =>
+        {
+            if (streaming)
+            {
+                await Stream(Client(factory), longPrompt);
+            }
+            else
+            {
+                await Send(Client(factory), longPrompt);
+            }
+        });
+
+        Assert.Contains("exceeds trusted request policy", error.Reason);
+        Assert.IsType<OpenAIInputTokenBoundCalculator>(estimator.Inner);
+        Assert.True(estimator.LastAssessment?.IsEstimated);
+        Assert.True(estimator.LastAssessment!.EstimatedInputTokens > 512);
+        Assert.Equal(0, context.ConsumeCount);
+        Assert.Equal(0, guard.RequestCount);
+    }
+
+    [Fact]
+    public async Task EstimatedRequestRecordsProviderUsageAndPreservesCorrelation()
+    {
+        using var terminal = Responses(SyntheticOpenAIResponses.Completion());
+        await using var factory = CreateEstimatedFactory(terminal);
+        var services = factory.Services;
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+        var usageContext = services.GetRequiredService<UsageExecutionContext>();
+
+        using (usageContext.BeginScope(executionId, assignmentId))
+        {
+            await Send(Client(factory, "CTO"), "Correlated estimated request");
+        }
+
+        var record = Assert.Single(services.GetRequiredService<IUsageRecorder>().GetRecords());
+        var estimate = services.GetRequiredService<RecordingProductionEstimator>().LastAssessment!.EstimatedInputTokens;
+        var authorization = Assert.Single(services.GetRequiredService<ObservedApplicationAuthorizationContext>().Authorizations);
+        Assert.NotEqual(Guid.Empty, record.RequestId);
+        Assert.Equal(authorization.RequestId, record.RequestId);
+        Assert.Equal(executionId, record.ExecutionId);
+        Assert.Equal(assignmentId, record.AssignmentId);
+        Assert.Equal("CTO", record.AgentName);
+        Assert.Equal("OpenAI", record.Provider);
+        Assert.Equal("gpt-6-luna", record.RequestedModel);
+        Assert.Equal("gpt-6-luna", record.ActualModel);
+        Assert.Equal(1000L, record.InputTokens);
+        Assert.Equal(500L, record.OutputTokens);
+        Assert.Equal(1500L, record.TotalTokens);
+        Assert.Equal(200L, record.CachedInputTokens);
+        Assert.NotEqual(estimate, record.InputTokens);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.False(record.IsStreaming);
+    }
+
+    [Fact]
+    public async Task EstimatedRequestWithoutReportedUsageKeepsUsageUnknown()
+    {
+        using var terminal = Responses("""{"id":"chatcmpl-no-usage","object":"chat.completion","created":1767225600,"model":"gpt-6-luna","choices":[{"index":0,"message":{"role":"assistant","content":"Synthetic response"},"finish_reason":"stop"}]}""");
+        await using var factory = CreateEstimatedFactory(terminal);
+        await Send(Client(factory));
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+        Assert.Null(record.CachedInputTokens);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+    }
+
+    [Fact]
+    public async Task EstimatedStreamingUsageAggregationRecordsProviderCountsOnce()
+    {
+        using var terminal = new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")]);
+        await using var factory = CreateEstimatedFactory(terminal);
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+        using (factory.Services.GetRequiredService<UsageExecutionContext>().BeginScope(executionId, assignmentId))
+        {
+            await Stream(Client(factory, "SRE"));
+        }
+
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1000L, record.InputTokens);
+        Assert.Equal(500L, record.OutputTokens);
+        Assert.Equal(1500L, record.TotalTokens);
+        Assert.Equal(200L, record.CachedInputTokens);
+        Assert.Equal(executionId, record.ExecutionId);
+        Assert.Equal(assignmentId, record.AssignmentId);
+        Assert.Equal("SRE", record.AgentName);
+        Assert.Equal("OpenAI", record.Provider);
+        Assert.Equal("gpt-6-luna", record.RequestedModel);
+        Assert.True(record.IsStreaming);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Single(terminal.Requests);
+    }
+
+    [Fact]
+    public async Task ActualEstimatorReevaluatesEachToolLoopRequestWithoutDuplicateAccounting()
+    {
+        using var terminal = Responses(SyntheticOpenAIResponses.ToolCall(), SyntheticOpenAIResponses.Completion());
+        await using var factory = CreateEstimatedFactory(terminal);
+        var services = factory.Services;
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+        var calls = 0;
+        var tool = AIFunctionFactory.Create(() => { calls++; return "Synthetic tool result"; }, "synthetic_tool");
+        var agent = new ChatClientAgent(Client(factory, "SRE"), new ChatClientAgentOptions
+        {
+            Name = "SRE",
+            ChatOptions = new ChatOptions { Tools = [tool] }
+        });
+
+        using (services.GetRequiredService<UsageExecutionContext>().BeginScope(executionId, assignmentId))
+        {
+            await agent.RunAsync("Use the synthetic tool", cancellationToken: Cancellation);
+        }
+
+        var requests = terminal.Requests;
+        var estimator = services.GetRequiredService<RecordingProductionEstimator>();
+        var records = services.GetRequiredService<IUsageRecorder>().GetRecords();
+        Assert.Equal(1, calls);
+        Assert.Equal(2, requests.Length);
+        Assert.Equal(2, estimator.CalculationCount);
+        Assert.Contains("Synthetic tool result", requests[1]);
+        Assert.Equal(2, records.Count);
+        Assert.Equal(2, records.Select(record => record.RequestId).Distinct().Count());
+        Assert.All(records, record =>
+        {
+            Assert.Equal(executionId, record.ExecutionId);
+            Assert.Equal(assignmentId, record.AssignmentId);
+            Assert.Equal("SRE", record.AgentName);
+            Assert.Equal("OpenAI", record.Provider);
+            Assert.Equal("gpt-6-luna", record.RequestedModel);
+            Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        });
+    }
+
+    [Fact]
+    public async Task EstimatedRejectionRecordsNoProviderUsage()
+    {
+        using var guard = new ExternalProviderRequestGuard();
+        await using var factory = CreateEstimatedFactory(guard, maximumInputTokens: 512);
+        var error = await Assert.ThrowsAsync<ProviderRequestRejectedException>(() => Send(Client(factory), new string('x', 4096)));
+        Assert.Contains("exceeds trusted request policy", error.Reason);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+        Assert.Null(record.CachedInputTokens);
+        Assert.False(record.HasUsageData);
+        Assert.Equal(0, guard.RequestCount);
+    }
+
+    [Fact]
+    public async Task EstimatedExecutionCancellationRetainsCancelledSemanticsWithoutDuplicateRecords()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        using var terminal = new CancellationTerminalHandler(cancellation);
+        await using var factory = CreateEstimatedFactory(terminal);
+        var client = Client(factory);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "Cancel estimated request")], cancellationToken: cancellation.Token));
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Cancelled, record.Status);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+        Assert.False(record.HasUsageData);
+        Assert.Equal(1, factory.Services.GetRequiredService<RecordingProductionEstimator>().CalculationCount);
+    }
+
     [Fact]
     public async Task ProductionAllowEstimatesStartupIsRejected()
     {
@@ -337,6 +583,56 @@ public sealed class InputBoundApplicationAcceptanceTests
         Assert.Equal(0, context.ConsumeCount);
         Assert.Null(context.Current);
         Assert.Equal(0, guard.RequestCount);
+    }
+
+    private sealed class RecordingProductionEstimator(
+        OpenAIInputTokenBoundCalculator inner) : IInputTokenBoundCalculator
+    {
+        public OpenAIInputTokenBoundCalculator Inner { get; } = inner;
+        public int CalculationCount { get; private set; }
+        public InputTokenBound? LastAssessment { get; private set; }
+
+        public InputTokenBound Calculate(string provider, string model, ReadOnlyMemory<byte> serializedRequest)
+        {
+            CalculationCount++;
+            LastAssessment = Inner.Calculate(provider, model, serializedRequest);
+            return LastAssessment;
+        }
+    }
+
+    private sealed class ObservedApplicationAuthorizationContext(
+        TimeProvider timeProvider,
+        IProviderRequestPolicyEvaluator policyEvaluator) : IProviderRequestAuthorizationContext
+    {
+        private readonly ProviderRequestAuthorizationContext _inner = new(timeProvider, policyEvaluator);
+        private int _consumeCount;
+        public List<ProviderRequestAuthorization> Authorizations { get; } = [];
+        public int ConsumeCount => Volatile.Read(ref _consumeCount);
+        public ProviderRequestAuthorization? Current => _inner.Current;
+
+        public IDisposable BeginScope(ProviderRequestAuthorization authorization)
+        {
+            Authorizations.Add(authorization);
+            return _inner.BeginScope(authorization);
+        }
+
+        public bool TryConsume(Guid requestId)
+        {
+            Interlocked.Increment(ref _consumeCount);
+            return _inner.TryConsume(requestId);
+        }
+    }
+
+    private sealed class CancellationTerminalHandler(
+        CancellationTokenSource cancellation) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellation.Cancel();
+            return Task.FromCanceled<HttpResponseMessage>(cancellationToken);
+        }
     }
 
     private sealed class EstimatedRecordingCalculator(long count) : IInputTokenBoundCalculator
