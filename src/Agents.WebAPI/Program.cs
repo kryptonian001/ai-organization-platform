@@ -48,6 +48,10 @@ builder.Services.AddSingleton<
     IProviderRequestPolicyEvaluator,
     ProviderRequestPolicyEvaluator>();
 
+builder.Services.AddSingleton<InputTokenEstimationPolicy>(sp =>
+    InputTokenEstimationPolicyConfiguration.Load(
+        sp.GetRequiredService<IConfiguration>()));
+
 builder.Services.AddSingleton<
     IInputTokenBoundCalculator,
     OpenAIInputTokenBoundCalculator>();
@@ -177,6 +181,10 @@ _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
 _ = app.Services.GetRequiredService<ProviderRequestPolicy>();
 
 _ = app.Services.GetRequiredService<IProviderRequestPolicyEvaluator>();
+
+_ = app.Services.GetRequiredService<InputTokenEstimationPolicy>();
+
+_ = app.Services.GetRequiredService<IInputTokenBoundCalculator>();
 
 _ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
 

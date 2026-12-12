@@ -6,6 +6,15 @@ namespace AI.OpenAI.Financial;
 public sealed class OpenAIInputTokenBoundCalculator
     : IInputTokenBoundCalculator
 {
+    private readonly InputTokenEstimationPolicy _policy;
+
+    public OpenAIInputTokenBoundCalculator(
+        InputTokenEstimationPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        _policy = policy;
+    }
+
     public InputTokenBound Calculate(
         string provider,
         string model,
@@ -38,9 +47,32 @@ public sealed class OpenAIInputTokenBoundCalculator
                 "Request payload is empty.");
         }
 
-        return Reject(
-            InputTokenBoundStatus.Unverified,
-            "A verified input-token bound is unavailable.");
+        try
+        {
+            var scaledBytes = checked(
+                (long)serializedRequest.Length *
+                _policy.SafetyPercentage);
+
+            var estimate = checked(
+                ((scaledBytes + 99L) / 100L) +
+                _policy.FramingAllowanceTokens);
+
+            return new InputTokenBound(
+                Status: InputTokenBoundStatus.Estimated,
+                MaximumInputTokens: null,
+                Strategy:
+                    "OpenAI.ChatCompletions.Utf8Bytes.v1",
+                EvidenceReference:
+                    "FIN-BOUND-002E-B:ADR-EST-001",
+                RejectionReason: null,
+                EstimatedInputTokens: estimate);
+        }
+        catch (OverflowException)
+        {
+            return Reject(
+                InputTokenBoundStatus.Invalid,
+                "Input-token estimate exceeds the supported range.");
+        }
     }
 
     private static InputTokenBound Reject(
