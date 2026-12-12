@@ -49,6 +49,7 @@ public sealed class InputBoundApplicationAcceptanceTests
             });
             builder.ConfigureTestServices(services =>
             {
+                SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
                 SyntheticIntegrationTestHost.RegisterTerminalHandler(services, terminal);
                 if (calculator is not null)
                 {

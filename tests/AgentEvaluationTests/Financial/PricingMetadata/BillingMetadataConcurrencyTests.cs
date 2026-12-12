@@ -55,6 +55,7 @@ public sealed class BillingMetadataConcurrencyTests
                 });
                 builder.ConfigureTestServices(services =>
                 {
+                    SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
                     services.RemoveAll<HttpMessageHandler>();
                     services.AddSingleton<HttpMessageHandler>(transport);
                     SyntheticIntegrationTestHost.RegisterTerminalHandler(services, transport);

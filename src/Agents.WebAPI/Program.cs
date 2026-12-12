@@ -124,13 +124,17 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<IUsageExecutionContext>(
     sp => sp.GetRequiredService<UsageExecutionContext>());
 
+builder.Services.AddSingleton<IApprovedPricingScheduleValidator, ApprovedPricingScheduleValidator>();
+
 builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
 {
     var configuration =
         sp.GetRequiredService<IConfiguration>();
     var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+    var snapshots = ModelPricingConfiguration.LoadSnapshots(configuration);
     var catalog = new InMemoryModelPricingCatalog(
-        ModelPricingConfiguration.Load(configuration));
+        ModelPricingConfiguration.Load(configuration),
+        snapshots);
 
     if (catalog.Find(
             "OpenAI",
@@ -143,6 +147,28 @@ builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
             $"for the configured OpenAI model '{settings.Model}' " +
             $"and processing tier '{settings.ProcessingTier}'.");
     }
+
+    var now = DateTimeOffset.UtcNow;
+    var active = snapshots.Where(snapshot =>
+        snapshot.Provider == "OpenAI" &&
+        snapshot.Model == settings.Model &&
+        snapshot.ProcessingTier == settings.ProcessingTier &&
+        snapshot.Region == "Global" &&
+        snapshot.Currency == "USD" &&
+        snapshot.EffectiveFrom <= now &&
+        (snapshot.EffectiveUntil is null || now < snapshot.EffectiveUntil))
+        .ToArray();
+    if (active.Length == 0 || active.Any(snapshot =>
+        snapshot.Authorization != PricingAuthorization.ExecutionApproved ||
+        snapshot.RegionEligibility != PricingRegionEligibility.Supported ||
+        snapshot.CachedInputPricePerMillionTokens is null ||
+        snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes).Status != CacheWritePriceStatus.Found))
+    {
+        throw new InvalidOperationException(
+            "No complete execution-eligible pricing schedule exists for the configured model and tier.");
+    }
+
+    sp.GetRequiredService<IApprovedPricingScheduleValidator>().Validate(active);
 
     return catalog;
 });

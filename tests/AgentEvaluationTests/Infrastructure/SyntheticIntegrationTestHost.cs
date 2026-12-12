@@ -1,3 +1,4 @@
+using Agents.WebAPI.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -42,6 +43,28 @@ internal static class SyntheticIntegrationTestHost
             [PricingPrefix + "ApprovalReference"] = "SYNTHETIC-TEST-APPROVAL",
             [PricingPrefix + "RequiresAdditionalBillingReconciliation"] = "false",
             [PricingPrefix + "SourceReference"] = "https://example.invalid/test-pricing",
+            ["Financial:Pricing:Snapshots:0:PricingId"] = "7b18f511-b0b9-467c-a177-be609a234a3f",
+            ["Financial:Pricing:Snapshots:0:Provider"] = "OpenAI",
+            ["Financial:Pricing:Snapshots:0:Model"] = model,
+            ["Financial:Pricing:Snapshots:0:ProcessingTier"] = "Standard",
+            ["Financial:Pricing:Snapshots:0:Region"] = "Global",
+            ["Financial:Pricing:Snapshots:0:Currency"] = "USD",
+            ["Financial:Pricing:Snapshots:0:MinimumInputTokens"] = "0",
+            ["Financial:Pricing:Snapshots:0:MaximumInputTokens"] = "272000",
+            ["Financial:Pricing:Snapshots:0:MaximumSupportedInputTokens"] = "272000",
+            ["Financial:Pricing:Snapshots:0:InputPricePerMillionTokens"] = "2.50",
+            ["Financial:Pricing:Snapshots:0:CachedInputPricePerMillionTokens"] = "0.50",
+            ["Financial:Pricing:Snapshots:0:OutputPricePerMillionTokens"] = "10.00",
+            ["Financial:Pricing:Snapshots:0:CacheWritePrices:ThirtyMinutes"] = "1.25",
+            ["Financial:Pricing:Snapshots:0:BillingProfile"] = "StandardTextTokens",
+            ["Financial:Pricing:Snapshots:0:RegionEligibility"] = "Supported",
+            ["Financial:Pricing:Snapshots:0:Authorization"] = "ExecutionApproved",
+            ["Financial:Pricing:Snapshots:0:SourceReference"] = "https://example.invalid/test-pricing-snapshot",
+            ["Financial:Pricing:Snapshots:0:VerifiedAt"] = "2025-12-30T00:00:00Z",
+            ["Financial:Pricing:Snapshots:0:ApprovedBy"] = "SyntheticTestApprover",
+            ["Financial:Pricing:Snapshots:0:ApprovedAt"] = "2025-12-31T00:00:00Z",
+            ["Financial:Pricing:Snapshots:0:ApprovalReference"] = "SYNTHETIC-TEST-APPROVAL",
+            ["Financial:Pricing:Snapshots:0:EffectiveFrom"] = "2026-01-01T00:00:00Z",
             ["Security:ProviderRequestPolicy:Provider"] = "OpenAI",
             ["Security:ProviderRequestPolicy:Model"] = model,
             ["Security:ProviderRequestPolicy:ProcessingTier"] = "Standard",
@@ -71,6 +94,7 @@ internal static class SyntheticIntegrationTestHost
 
         builder.ConfigureTestServices(services =>
         {
+            RegisterSyntheticPricingScheduleValidator(services);
             var guard = requestGuard ?? new ExternalProviderRequestGuard();
             services.AddSingleton(guard);
             services.TryAddSingleton(TimeProvider.System);
@@ -83,6 +107,13 @@ internal static class SyntheticIntegrationTestHost
             RegisterTerminalHandler(services, guard);
             RegisterSyntheticInputTokenBoundCalculator(services);
         });
+    }
+
+    internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)
+    {
+        services.RemoveAll<IApprovedPricingScheduleValidator>();
+        services.AddSingleton<IApprovedPricingScheduleValidator>(
+            _ => new SyntheticPricingScheduleValidator("gpt-6-luna"));
     }
 
     internal static void RegisterSyntheticInputTokenBoundCalculator(

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Organization.Contracts.Financial;
 
 namespace Agents.WebAPI.Configuration;
@@ -7,6 +7,9 @@ public static class ModelPricingConfiguration
 {
     public const string SectionPath =
         "Financial:Pricing:Entries";
+
+    public const string SnapshotSectionPath =
+        "Financial:Pricing:Snapshots";
 
     public static IReadOnlyList<ModelPricing> Load(
         IConfiguration configuration)
@@ -26,6 +29,159 @@ public static class ModelPricingConfiguration
         }
 
         return Array.AsReadOnly(entries);
+    }
+
+    public static IReadOnlyList<ModelPricingSnapshot> LoadSnapshots(
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var section = configuration.GetSection(SnapshotSectionPath);
+        if (section.Value is not null)
+        {
+            throw Invalid(section, "Snapshots");
+        }
+
+        var entries = section.GetChildren()
+            .Select(ParseSnapshot)
+            .ToArray();
+
+        var requiredValue = configuration["Financial:Pricing:RequireSnapshots"];
+        if (requiredValue is not null)
+        {
+            if (!bool.TryParse(requiredValue, out var required))
+            {
+                throw Invalid(section, "RequireSnapshots");
+            }
+
+            if (!required)
+            {
+                throw Invalid(section, "RequireSnapshots");
+            }
+        }
+
+        if (entries.Length == 0)
+        {
+            throw Invalid(section, "Snapshots");
+        }
+
+        return Array.AsReadOnly(entries);
+    }
+
+    private static ModelPricingSnapshot ParseSnapshot(
+        IConfigurationSection section)
+    {
+        if (!Guid.TryParse(Required(section, "PricingId"), out var pricingId) ||
+            pricingId == Guid.Empty)
+        {
+            throw Invalid(section, "PricingId");
+        }
+
+        var source = Required(section, "SourceReference");
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var sourceUri) ||
+            sourceUri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw Invalid(section, "SourceReference");
+        }
+
+        var cacheSection = section.GetSection("CacheWritePrices");
+        if (cacheSection.Value is not null)
+        {
+            throw Invalid(section, "CacheWritePrices");
+        }
+
+        var cacheWrites = cacheSection
+            .GetChildren()
+            .Select(child => new KeyValuePair<CacheWriteRetention, decimal?>(
+                ParseEnum<CacheWriteRetention>(child, child.Key),
+                ExactDecimal(child, null)))
+            .ToArray();
+
+        return new ModelPricingSnapshot(
+            pricingId,
+            Required(section, "Provider"),
+            Required(section, "Model"),
+            Required(section, "ProcessingTier"),
+            Required(section, "Region"),
+            Required(section, "Currency"),
+            RequiredDate(section, "EffectiveFrom"),
+            OptionalDate(section, "EffectiveUntil"),
+            OptionalDate(section, "ProviderEffectiveFrom"),
+            RequiredNonNegativeLong(section, "MinimumInputTokens"),
+            OptionalNonNegativeLong(section, "MaximumInputTokens"),
+            OptionalNonNegativeLong(section, "MaximumSupportedInputTokens"),
+            ExactDecimal(section, "InputPricePerMillionTokens"),
+            section["CachedInputPricePerMillionTokens"] is null
+                ? null : ExactDecimal(section, "CachedInputPricePerMillionTokens"),
+            ExactDecimal(section, "OutputPricePerMillionTokens"),
+            cacheWrites,
+            ParseEnum<PricingBillingProfile>(section, Required(section, "BillingProfile")),
+            ParseEnum<PricingRegionEligibility>(section, Required(section, "RegionEligibility")),
+            ParseEnum<PricingAuthorization>(section, Required(section, "Authorization")),
+            source,
+            OptionalDate(section, "VerifiedAt"),
+            section["ApprovedBy"],
+            OptionalDate(section, "ApprovedAt"),
+            section["ApprovalReference"]);
+    }
+
+    private static T ParseEnum<T>(IConfigurationSection section, string value)
+        where T : struct, Enum
+    {
+        if (!Enum.TryParse<T>(value, out var result) ||
+            !Enum.IsDefined(result) ||
+            result.ToString() != value)
+        {
+            throw Invalid(section, value);
+        }
+
+        return result;
+    }
+
+    private static long RequiredNonNegativeLong(
+        IConfigurationSection section, string key)
+    {
+        var value = Required(section, key);
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var result))
+        {
+            throw Invalid(section, key);
+        }
+
+        return result;
+    }
+
+    private static long? OptionalNonNegativeLong(
+        IConfigurationSection section, string key) =>
+        section[key] is null ? null : RequiredNonNegativeLong(section, key);
+
+    private static decimal ExactDecimal(IConfigurationSection section, string? key)
+    {
+        var value = key is null ? section.Value : section[key];
+        if (string.IsNullOrEmpty(value) ||
+            !decimal.TryParse(value, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out var result) ||
+            CanonicalDecimal(value) != CanonicalDecimal(result.ToString(CultureInfo.InvariantCulture)))
+        {
+            throw Invalid(section, key ?? section.Key);
+        }
+
+        return result;
+    }
+
+    private static string CanonicalDecimal(string value)
+    {
+        var negative = value.StartsWith("-", StringComparison.Ordinal);
+        var unsigned = value.TrimStart('+', '-');
+        var parts = unsigned.Split('.');
+        var whole = parts[0].TrimStart('0');
+        var fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
+        if (whole.Length == 0)
+        {
+            whole = "0";
+        }
+
+        var normalized = fraction.Length == 0 ? whole : whole + "." + fraction;
+        return negative && normalized != "0" ? "-" + normalized : normalized;
     }
 
     private static ModelPricing ParseEntry(

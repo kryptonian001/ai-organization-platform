@@ -52,7 +52,19 @@ public sealed class FinancialWebApplicationFactory
 
         foreach (var entry in _configurationOverrides)
         {
-            settings[entry.Key] = entry.Value;
+            if (entry.Key == "Financial:Pricing:Snapshots" && entry.Value is null)
+            {
+                foreach (var key in settings.Keys
+                    .Where(key => key.StartsWith("Financial:Pricing:Snapshots", StringComparison.Ordinal))
+                    .ToArray())
+                {
+                    settings.Remove(key);
+                }
+            }
+            else
+            {
+                settings[entry.Key] = entry.Value;
+            }
         }
 
         // Supply the existing eagerly accessed OpenAI
