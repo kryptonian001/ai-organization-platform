@@ -25,7 +25,10 @@ public sealed class ModelPricingSnapshotCatalogTests
         DateTimeOffset? approved = null, string? approvalReference = "approval") =>
         new(id ?? Guid.NewGuid(), provider, model, tier, region, currency,
             from ?? Start, until, providerFrom, min, max, modelMax, input, cached, output,
-            cacheWrites ?? [], profile, regionEligibility, authorization, source,
+            cacheWrites ?? (authorization == PricingAuthorization.ExecutionApproved
+                ? [new KeyValuePair<CacheWriteRetention, decimal?>(CacheWriteRetention.ThirtyMinutes, 0.75m)]
+                : []),
+            profile, regionEligibility, authorization, source,
             verified ?? Verification, approvedBy, approved ?? Approval, approvalReference);
 
     private static ModelPricingSnapshot WithoutEvidence(PricingAuthorization authorization) =>
@@ -149,7 +152,7 @@ public sealed class ModelPricingSnapshotCatalogTests
         Assert.Null(stored.FindCacheWritePrice(CacheWriteRetention.TwelveHours).PricePerMillionTokens);
         Assert.Throws<NotSupportedException>(() =>
             ((IDictionary<CacheWriteRetention, decimal?>)stored.CacheWritePrices)[CacheWriteRetention.ThirtyMinutes] = 5m);
-        var absent = Snapshot().FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes);
+        var absent = Snapshot(cacheWrites: []).FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes);
         Assert.Equal(CacheWritePriceStatus.Missing, absent.Status);
         Assert.Null(absent.PricePerMillionTokens);
         Assert.All(typeof(ModelPricingSnapshot).GetProperties(), property => Assert.False(property.CanWrite));
@@ -188,9 +191,11 @@ public sealed class ModelPricingSnapshotCatalogTests
         Assert.Equal(PricingResolutionStatus.Found, fast.Resolve(Query(tier: ProcessingTiers.Fast, purpose: PricingPurpose.Estimation)).Status);
         Assert.Throws<ArgumentException>(() => Catalog(Snapshot(tier: ProcessingTiers.Fast)));
         Assert.Throws<ArgumentException>(() => Catalog(Snapshot(region: "west")));
-        var unsupportedRegion = Catalog(Snapshot(regionEligibility: PricingRegionEligibility.Unsupported));
+        var unsupportedRegion = Catalog(Snapshot(regionEligibility: PricingRegionEligibility.Unsupported,
+            authorization: PricingAuthorization.EstimationOnly));
         Assert.Equal(PricingResolutionStatus.Unauthorized, unsupportedRegion.Resolve(Query()).Status);
         Assert.Equal(PricingResolutionStatus.Found, unsupportedRegion.Resolve(Query(purpose: PricingPurpose.Estimation)).Status);
+        Assert.Throws<ArgumentException>(() => Catalog(Snapshot(regionEligibility: PricingRegionEligibility.Unsupported)));
     }
 
     [Fact]
@@ -203,7 +208,9 @@ public sealed class ModelPricingSnapshotCatalogTests
             Snapshot(max: -1), Snapshot(modelMax: -1), Snapshot(max: 2, modelMax: 1),
             Snapshot(input: null), Snapshot(input: 0), Snapshot(input: -1),
             Snapshot(output: null), Snapshot(output: 0), Snapshot(output: -1),
+            Snapshot(cached: null, cacheWrites: []),
             Snapshot(cached: -1), Snapshot(input: 1, cached: 2),
+            Snapshot(cacheWrites: []),
             Snapshot(profile: (PricingBillingProfile)99), Snapshot(regionEligibility: (PricingRegionEligibility)0),
             Snapshot(authorization: (PricingAuthorization)0), Snapshot(source: ""),
             Snapshot(cacheWrites: [new(CacheWriteRetention.ThirtyMinutes, null)]),

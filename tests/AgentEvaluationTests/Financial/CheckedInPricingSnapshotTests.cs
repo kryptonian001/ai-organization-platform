@@ -127,11 +127,12 @@ public sealed class CheckedInPricingSnapshotTests
         await using var factory = new FinancialWebApplicationFactory(
             configurationOverrides: new Dictionary<string, string?>
             {
-                ["Financial:Pricing:RequireSnapshots"] = "true"
+                ["Financial:Pricing:RequireSnapshots"] = "true",
+                ["Financial:Pricing:Snapshots"] = null
             });
 
         var exception = Assert.Throws<InvalidOperationException>(() => factory.Services);
-        Assert.Contains("RequireSnapshots", exception.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Snapshots", exception.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,6 +163,81 @@ public sealed class CheckedInPricingSnapshotTests
 
         var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
         Assert.Contains("ThirtyMinutes", exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MissingSnapshotFlagRemainsMandatory()
+    {
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Financial:Pricing:RequireSnapshots"] = null
+                })));
+
+        _ = Assert.IsType<InMemoryModelPricingCatalog>(
+            configured.Services.GetRequiredService<IModelPricingCatalog>());
+    }
+
+    [Fact]
+    public async Task FalseSnapshotFlagCannotDisableValidation()
+    {
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Financial:Pricing:RequireSnapshots"] = "false"
+                })));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("RequireSnapshots", exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task EnvironmentCannotBypassMandatorySnapshots(string environment)
+    {
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Financial:Pricing:RequireSnapshots"] = "false"
+                }));
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("RequireSnapshots", exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("not-a-boolean")]
+    [InlineData("")]
+    public async Task MalformedSnapshotFlagIsRejected(string value)
+    {
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Financial:Pricing:RequireSnapshots"] = value
+                })));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("RequireSnapshots", exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DirectLegacyCatalogConstructionRemainsCompatible()
+    {
+        var legacy = FinancialTestData.CreatePricing();
+        var catalog = new InMemoryModelPricingCatalog([legacy]);
+        Assert.NotNull(catalog.Find(legacy.Provider, legacy.Model, legacy.ProcessingTier!, legacy.EffectiveFrom));
     }
 
     [Fact]
