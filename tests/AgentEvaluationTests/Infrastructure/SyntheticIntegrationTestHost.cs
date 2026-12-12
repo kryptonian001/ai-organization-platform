@@ -1,3 +1,4 @@
+using Agents.WebAPI.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -93,6 +94,7 @@ internal static class SyntheticIntegrationTestHost
 
         builder.ConfigureTestServices(services =>
         {
+            RegisterSyntheticPricingScheduleValidator(services);
             var guard = requestGuard ?? new ExternalProviderRequestGuard();
             services.AddSingleton(guard);
             services.TryAddSingleton(TimeProvider.System);
@@ -105,6 +107,12 @@ internal static class SyntheticIntegrationTestHost
             RegisterTerminalHandler(services, guard);
             RegisterSyntheticInputTokenBoundCalculator(services);
         });
+    }
+
+    internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)
+    {
+        services.RemoveAll<IApprovedPricingScheduleValidator>();
+        services.AddSingleton<IApprovedPricingScheduleValidator, SyntheticPricingScheduleValidator>();
     }
 
     internal static void RegisterSyntheticInputTokenBoundCalculator(
@@ -120,6 +128,14 @@ internal static class SyntheticIntegrationTestHost
     {
         services.RemoveAll<HttpMessageHandler>();
         services.AddSingleton(handler);
+    }
+}
+
+internal sealed class SyntheticPricingScheduleValidator : IApprovedPricingScheduleValidator
+{
+    public void Validate(IReadOnlyList<ModelPricingSnapshot> activeSnapshots)
+    {
+        ArgumentNullException.ThrowIfNull(activeSnapshots);
     }
 }
 

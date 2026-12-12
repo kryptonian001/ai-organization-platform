@@ -34,6 +34,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                 });
                 builder.ConfigureTestServices(services =>
                 {
+                    SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
                     services.RemoveAll<HttpMessageHandler>();
                     services.AddSingleton<HttpMessageHandler>(transport);
                     SyntheticIntegrationTestHost.RegisterTerminalHandler(services, transport);

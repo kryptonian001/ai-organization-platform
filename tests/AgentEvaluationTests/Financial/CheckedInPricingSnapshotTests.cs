@@ -240,6 +240,115 @@ public sealed class CheckedInPricingSnapshotTests
         Assert.NotNull(catalog.Find(legacy.Provider, legacy.Model, legacy.ProcessingTier!, legacy.EffectiveFrom));
     }
 
+    [Theory]
+    [InlineData(0, "InputPricePerMillionTokens", "0.11")]
+    [InlineData(0, "CachedInputPricePerMillionTokens", "0.02")]
+    [InlineData(0, "CachedInputPricePerMillionTokens", "0")]
+    [InlineData(0, "CacheWritePrices:ThirtyMinutes", "0.126")]
+    [InlineData(0, "CacheWritePrices:ThirtyMinutes", "0")]
+    [InlineData(0, "OutputPricePerMillionTokens", "0.51")]
+    [InlineData(1, "InputPricePerMillionTokens", "0.21")]
+    [InlineData(1, "CachedInputPricePerMillionTokens", "0.03")]
+    [InlineData(1, "CachedInputPricePerMillionTokens", "0")]
+    [InlineData(1, "CacheWritePrices:ThirtyMinutes", "0.26")]
+    [InlineData(1, "CacheWritePrices:ThirtyMinutes", "0")]
+    [InlineData(1, "OutputPricePerMillionTokens", "0.76")]
+    public async Task ValidButUnapprovedRateRejectsActualApplicationStartup(int band, string field, string value)
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            [$"Financial:Pricing:Snapshots:{band}:{field}"] = value,
+            ["Financial:Pricing:RequireSnapshots"] = null
+        };
+        if (band == 0 && !field.StartsWith("CacheWritePrices", StringComparison.Ordinal))
+        {
+            overrides[$"Financial:Pricing:Entries:0:{field}"] = value;
+        }
+
+        using var configuration = Configuration(overrides);
+        var catalog = Catalog(configuration);
+        Assert.Equal(PricingResolutionStatus.Found, catalog.Resolve(Query(band == 0 ? 0 : 272001)).Status);
+
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(overrides)));
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("does not match the approved", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, factory.BlockedProviderRequestCount);
+    }
+
+    [Theory]
+    [InlineData(false, "Development")]
+    [InlineData(true, "Development")]
+    [InlineData(false, "Production")]
+    [InlineData(true, "Production")]
+    public async Task ContiguousButUnapprovedBoundariesRejectActualApplicationStartup(bool changeMaximum, string environment)
+    {
+        var overrides = changeMaximum
+            ? new Dictionary<string, string?>
+            {
+                ["Financial:Pricing:Snapshots:0:MaximumSupportedInputTokens"] = "921999",
+                ["Financial:Pricing:Snapshots:1:MaximumSupportedInputTokens"] = "921999",
+                ["Financial:Pricing:Snapshots:1:MaximumInputTokens"] = "921999"
+            }
+            : new Dictionary<string, string?>
+            {
+                ["Financial:Pricing:Snapshots:0:MaximumInputTokens"] = "272001",
+                ["Financial:Pricing:Snapshots:1:MinimumInputTokens"] = "272002"
+            };
+
+        using var configuration = Configuration(overrides);
+        var catalog = Catalog(configuration);
+        Assert.Equal(PricingResolutionStatus.Found, catalog.Resolve(Query(272000)).Status);
+        Assert.Equal(PricingResolutionStatus.Found, catalog.Resolve(Query(272002)).Status);
+
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(overrides));
+        });
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("does not match the approved", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, factory.BlockedProviderRequestCount);
+    }
+
+    [Fact]
+    public async Task ValidShortOnlyScheduleRejectsActualApplicationStartup()
+    {
+        using var source = Configuration();
+        var settings = source.AsEnumerable()
+            .Where(item => item.Value is not null &&
+                !item.Key.StartsWith("Financial:Pricing:Snapshots:1:", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+        settings["Financial:Pricing:Snapshots:0:MaximumSupportedInputTokens"] = "272000";
+        settings["OpenAI:ApiKey"] = "synthetic-test-key";
+
+        using var configuration = (ConfigurationRoot)new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var catalog = Catalog(configuration);
+        Assert.Equal(PricingResolutionStatus.Found, catalog.Resolve(Query(272000)).Status);
+        Assert.Equal(PricingResolutionStatus.Missing, catalog.Resolve(Query(272001)).Status);
+
+        await using var factory = new CheckedInPricingWebApplicationFactory();
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+            {
+                configuration.Sources.Clear();
+                configuration.AddInMemoryCollection(settings);
+            }));
+        var exception = Assert.Throws<InvalidOperationException>(() => configured.Services);
+        Assert.Contains("does not match the approved", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, factory.BlockedProviderRequestCount);
+    }
+
+    [Fact]
+    public void ApprovedPolicyDoesNotDependOnConfigurationOrder()
+    {
+        using var configuration = Configuration();
+        var snapshots = ModelPricingConfiguration.LoadSnapshots(configuration);
+        new ApprovedPricingScheduleValidator().Validate([snapshots[1], snapshots[0]]);
+    }
+
     [Fact]
     public void ConcurrentReadsReturnTheSameSnapshot()
     {
