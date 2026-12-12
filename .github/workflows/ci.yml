@@ -1,0 +1,127 @@
+name: Continuous integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET SDK and runtime
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: '10.0.x'
+
+      - name: Set evidence paths
+        run: |
+          echo "EVIDENCE=$RUNNER_TEMP/ci-evidence" >> "$GITHUB_ENV"
+          echo "BASELINE_DIR=$RUNNER_TEMP/ci-baseline" >> "$GITHUB_ENV"
+
+      - name: Select previous baseline
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE/baseline" "$EVIDENCE/current"
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            base="$PR_BASE"
+          elif [[ "$EVENT_NAME" == push && "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ && ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
+            base="$PUSH_BEFORE"
+          else
+            base=$(git rev-parse --verify HEAD^)
+          fi
+          git cat-file -e "$base^{commit}"
+          printf '%s\n' "$base" > "$EVIDENCE/baseline/commit.txt"
+          git worktree add --detach "$BASELINE_DIR" "$base"
+
+      - name: Restore NuGet dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore src/AIOrganizationPlatform.slnx
+          dotnet restore "$BASELINE_DIR/src/AIOrganizationPlatform.slnx"
+
+      - name: Build complete solution
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build src/AIOrganizationPlatform.slnx --no-restore
+          (cd "$BASELINE_DIR" && dotnet build src/AIOrganizationPlatform.slnx --no-restore)
+
+      - name: Verify regression comparator
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
+      - name: Discover current and baseline tests without external networking
+        shell: bash
+        run: |
+          set -euo pipefail
+          isolation="$GITHUB_WORKSPACE/.github/scripts/isolated-dotnet.sh"
+          bash "$isolation" test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --list-tests json --no-ansi --no-progress > "$EVIDENCE/current/discovery.json"
+          (cd "$BASELINE_DIR" && bash "$isolation" test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --list-tests json --no-ansi --no-progress > "$EVIDENCE/baseline/discovery.json")
+          python3 - "$EVIDENCE/current/discovery.json" "$EVIDENCE/baseline/discovery.json" <<'PY'
+          import json
+          import sys
+          for path in sys.argv[1:]:
+              with open(path, encoding="utf-8") as file:
+                  containers = json.load(file)["testContainers"]
+              if not any(container["tests"] for container in containers):
+                  raise ValueError(f"No tests discovered in {path}")
+          PY
+
+      - name: Run baseline tests without external networking
+        id: baseline
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cd "$BASELINE_DIR"
+          bash "$GITHUB_WORKSPACE/.github/scripts/isolated-dotnet.sh" test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-ansi --no-progress --seed 12345 --report-xunit-ctrf --report-xunit-ctrf-filename results.json --report-xunit-trx --report-xunit-trx-filename results.trx --results-directory "$EVIDENCE/baseline" 2>&1 | tee "$EVIDENCE/baseline/test-output.txt"
+
+      - name: Run current tests without external networking
+        id: current
+        if: ${{ !cancelled() && steps.baseline.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          bash "$GITHUB_WORKSPACE/.github/scripts/isolated-dotnet.sh" test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-ansi --no-progress --seed 12345 --report-xunit-ctrf --report-xunit-ctrf-filename results.json --report-xunit-trx --report-xunit-trx-filename results.trx --results-directory "$EVIDENCE/current" 2>&1 | tee "$EVIDENCE/current/test-output.txt"
+
+      - name: Compare previous passing tests
+        if: ${{ !cancelled() && steps.current.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/compare_test_results.py "$EVIDENCE/baseline/results.json" "$EVIDENCE/current/results.json" 2>&1 | tee "$EVIDENCE/regression.txt"
+          if [[ '${{ steps.baseline.outcome }}' != success ]]; then
+            echo 'Baseline test execution failed; inspect baseline evidence.' >&2
+            exit 1
+          fi
+
+      - name: Publish test and evaluation evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ci-evidence/
+            docs/evaluations/
+          if-no-files-found: warn
+          retention-days: 30

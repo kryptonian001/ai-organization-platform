@@ -71,6 +71,24 @@ The following abstractions have distinct planned responsibilities:
 - Uptime Kuma and Caddy.
 - GitHub Projects, Issues, and Actions.
 
+## Continuous integration
+
+GitHub Actions restores and builds the complete solution, discovers tests, and
+runs the synthetic test suite with a fixed seed. Discovery and test execution use
+a Linux network namespace with only loopback enabled; no provider credentials
+are supplied. Restore and build require network access and are not covered by
+this test-execution isolation. The existing synthetic transport guards remain
+an additional protection, not permission to make live requests.
+
+The regression baseline is rerun from the pull request base commit, or the
+previous push commit. A manual run or first push of a branch uses the checked-out
+commit's first parent; a missing baseline fails the run. Previously passing
+individual test cases must still pass, so intentional removals or renames require
+an explicit baseline-policy change. Baseline failures also fail CI. The workflow
+publishes discovery, test output, CTRF and TRX results, the baseline commit and
+comparison, and checked-in evaluation documents as a 30-day artifact, including
+on failure when available.
+
 ## Infrastructure strategy
 
 The planned local-first hybrid infrastructure uses a desktop computer as the
