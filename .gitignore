@@ -49,6 +49,10 @@ bld/
 
 postman/
 docs/**
+!docs/evaluations/
+docs/evaluations/*
+!docs/evaluations/fin-bound-002e-a-r1/
+!docs/evaluations/fin-bound-002e-a-r1/EVALUATION.md
 scripts/**
 
 # Build results on 'Bin' directories
@@ -432,3 +436,4 @@ FodyWeavers.xsd
 /docs/evaluations/multi-agent-delegation
 /docs/evaluations/FIN-ASSESS-001
 /docs/evaluations/fin-bound-001
+/docs/evaluations/fin-bound-002e-a-r1
