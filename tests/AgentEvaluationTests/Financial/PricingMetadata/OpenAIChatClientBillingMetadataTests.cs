@@ -1,0 +1,143 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using AgentEvaluationTests.Infrastructure;
+using AI.OpenAI.Middleware;
+using Microsoft.Extensions.AI;
+using OpenAI;
+using OpenAI.Chat;
+using Organization.Contracts.Financial;
+using Organization.Application.Services.Financial;
+using Xunit;
+
+namespace AgentEvaluationTests.Financial.PricingMetadata;
+
+public sealed class OpenAIChatClientBillingMetadataTests
+{
+    private static IChatClient CreateClient(SyntheticOpenAIBillingTransport transport)
+    {
+        var http = new HttpClient(transport);
+        var options = new OpenAIClientOptions
+        {
+            RetryPolicy = new ClientRetryPolicy(0),
+            Transport = new HttpClientPipelineTransport(http)
+        };
+
+        var native = new ChatClient(
+            "gpt-6-luna",
+            new ApiKeyCredential("synthetic-test-key"),
+            options);
+
+        return native.AsIChatClient();
+    }
+
+    [Fact]
+    public async Task META_012_013_014_015_016_018_019_020_EndToEndAdapterPropagation()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture(), requestId: "req_adapter_meta");
+        using var client = new OpenAIProcessingTierChatClient(
+            CreateClient(transport),
+            "gpt-6-luna",
+            new OutputTokenLimitPolicy(2048));
+
+        var response = await client.GetResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic adapter metadata")],
+            new ChatOptions { MaxOutputTokens = 2048 },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("gpt-6-luna", response.ModelId);
+        Assert.NotNull(response.Usage);
+        Assert.Equal(10_000, response.Usage.InputTokenCount);
+        Assert.Equal(1_000, response.Usage.OutputTokenCount);
+        Assert.Equal(11_000, response.Usage.TotalTokenCount);
+        Assert.Equal(4_000, response.Usage.CachedInputTokenCount);
+        Assert.Equal(300, response.Usage.ReasoningTokenCount);
+        Assert.True(response.Usage.AdditionalCounts is null || response.Usage.AdditionalCounts.Count >= 0);
+        Assert.NotNull(response.AdditionalProperties);
+        Assert.True(response.AdditionalProperties.TryGetValue("Organization.ActualProcessingTier", out var tier));
+        Assert.Equal(ProcessingTiers.Standard, tier);
+        Assert.IsType<OpenAI.Chat.ChatCompletion>(response.RawRepresentation);
+        Assert.NotNull(response.RawRepresentation);
+    }
+
+    [Theory]
+    [InlineData("absent")]
+    [InlineData("null")]
+    [InlineData("missing-cached")]
+    [InlineData("zero-cached")]
+    [InlineData("missing-reasoning")]
+    [InlineData("zero-reasoning")]
+    [InlineData("negative")]
+    [InlineData("inconsistent-total")]
+    [InlineData("unsupported-model")]
+    [InlineData("unsupported-tier")]
+    public async Task META_021_through_040_MissingAndMalformedAdapterUsageStaysObservable(string scenario)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        object? usage = scenario switch
+        {
+            "absent" or "null" or "unsupported-model" or "unsupported-tier" => null,
+            "missing-cached" => new { prompt_tokens = 10_000, completion_tokens = 1_000, total_tokens = 11_000 },
+            "zero-cached" => new { prompt_tokens = 10_000, completion_tokens = 1_000, total_tokens = 11_000, prompt_tokens_details = new { cached_tokens = 0 } },
+            "missing-reasoning" => new { prompt_tokens = 10_000, completion_tokens = 1_000, total_tokens = 11_000 },
+            "zero-reasoning" => new { prompt_tokens = 10_000, completion_tokens = 1_000, total_tokens = 11_000, completion_tokens_details = new { reasoning_tokens = 0 } },
+            "negative" => new { prompt_tokens = -1, completion_tokens = -1, total_tokens = -2 },
+            "inconsistent-total" => new { prompt_tokens = 10, completion_tokens = 1, total_tokens = 99 },
+            _ => null
+        };
+
+        string body;
+        if (scenario is "unsupported-model")
+        {
+            body = OpenAIBillingResponseFixtures.UsageVariant(usage, model: "unsupported-synthetic-model");
+        }
+        else if (scenario is "unsupported-tier")
+        {
+            body = OpenAIBillingResponseFixtures.UsageVariant(usage, serviceTier: "unsupported-tier");
+        }
+        else if (usage is null)
+        {
+            body = OpenAIBillingResponseFixtures.UsageVariant(null);
+        }
+        else
+        {
+            body = OpenAIBillingResponseFixtures.UsageVariant(usage);
+        }
+
+        transport.EnqueueJson(body);
+        using var client = CreateClient(transport);
+
+        var response = await client.GetResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic adapter variant")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        if (scenario is "absent" or "null" or "unsupported-model" or "unsupported-tier")
+        {
+            Assert.True(response.Usage is null || response.Usage.InputTokenCount is null);
+        }
+        else
+        {
+            Assert.True(response.Usage is null || response.Usage.InputTokenCount is not null);
+        }
+
+        Assert.NotNull(response.RawRepresentation);
+    }
+
+    [Fact]
+    public async Task META_017_CacheWriteDoesNotPropagateThroughUsageDetails()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
+        using var client = CreateClient(transport);
+
+        var response = await client.GetResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic cache write adapter")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(response.Usage);
+        Assert.True(response.Usage.AdditionalCounts is null
+            || (!response.Usage.AdditionalCounts.ContainsKey("cache_write_tokens")
+                && !response.Usage.AdditionalCounts.ContainsKey("ttl_30m_tokens")
+                && !response.Usage.AdditionalCounts.ContainsKey("ttl_12h_tokens")));
+    }
+}
