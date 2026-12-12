@@ -146,26 +146,24 @@ builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
             $"and processing tier '{settings.ProcessingTier}'.");
     }
 
-    if (configuration.GetValue<bool>("Financial:Pricing:RequireSnapshots"))
+    var now = DateTimeOffset.UtcNow;
+    var active = snapshots.Where(snapshot =>
+        snapshot.Provider == "OpenAI" &&
+        snapshot.Model == settings.Model &&
+        snapshot.ProcessingTier == settings.ProcessingTier &&
+        snapshot.Region == "Global" &&
+        snapshot.Currency == "USD" &&
+        snapshot.EffectiveFrom <= now &&
+        (snapshot.EffectiveUntil is null || now < snapshot.EffectiveUntil))
+        .ToArray();
+    if (active.Length == 0 || active.Any(snapshot =>
+        snapshot.Authorization != PricingAuthorization.ExecutionApproved ||
+        snapshot.RegionEligibility != PricingRegionEligibility.Supported ||
+        snapshot.CachedInputPricePerMillionTokens is null ||
+        snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes).Status != CacheWritePriceStatus.Found))
     {
-        var now = DateTimeOffset.UtcNow;
-        var active = snapshots.Where(snapshot =>
-            snapshot.Provider == "OpenAI" &&
-            snapshot.Model == settings.Model &&
-            snapshot.ProcessingTier == settings.ProcessingTier &&
-            snapshot.Region == "Global" &&
-            snapshot.Currency == "USD" &&
-            snapshot.EffectiveFrom <= now &&
-            (snapshot.EffectiveUntil is null || now < snapshot.EffectiveUntil))
-            .ToArray();
-        if (active.Length == 0 || active.Any(snapshot =>
-            snapshot.Authorization != PricingAuthorization.ExecutionApproved ||
-            snapshot.RegionEligibility != PricingRegionEligibility.Supported ||
-            snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes).Status != CacheWritePriceStatus.Found))
-        {
-            throw new InvalidOperationException(
-                "No complete execution-eligible pricing schedule exists for the configured model and tier.");
-        }
+        throw new InvalidOperationException(
+            "No complete execution-eligible pricing schedule exists for the configured model and tier.");
     }
 
     return catalog;

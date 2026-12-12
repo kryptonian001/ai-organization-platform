@@ -45,12 +45,24 @@ public static class ModelPricingConfiguration
         var entries = section.GetChildren()
             .Select(ParseSnapshot)
             .ToArray();
+
         var requiredValue = configuration["Financial:Pricing:RequireSnapshots"];
-        if (requiredValue is not null &&
-            (!bool.TryParse(requiredValue, out var required) ||
-             (required && entries.Length == 0)))
+        if (requiredValue is not null)
         {
-            throw Invalid(section, "RequireSnapshots");
+            if (!bool.TryParse(requiredValue, out var required))
+            {
+                throw Invalid(section, "RequireSnapshots");
+            }
+
+            if (!required)
+            {
+                throw Invalid(section, "RequireSnapshots");
+            }
+        }
+
+        if (entries.Length == 0)
+        {
+            throw Invalid(section, "Snapshots");
         }
 
         return Array.AsReadOnly(entries);

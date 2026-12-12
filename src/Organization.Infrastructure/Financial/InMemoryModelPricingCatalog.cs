@@ -208,6 +208,20 @@ public sealed class InMemoryModelPricingCatalog
             snapshot.OutputPricePerMillionTokens <= 0)
             throw new ArgumentException("Input and output pricing rates must be positive.");
 
+        if (snapshot.Authorization == PricingAuthorization.ExecutionApproved)
+        {
+            if (snapshot.BillingProfile != PricingBillingProfile.StandardTextTokens)
+                throw new ArgumentException("Execution-approved snapshots require the StandardTextTokens billing profile.");
+            if (snapshot.CachedInputPricePerMillionTokens is null)
+                throw new ArgumentException("Execution-approved snapshots require cached-read pricing.");
+            if (snapshot.RegionEligibility != PricingRegionEligibility.Supported)
+                throw new ArgumentException("Execution-approved snapshots require a supported region eligibility.");
+
+            var cacheWrite = snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes);
+            if (cacheWrite.Status != CacheWritePriceStatus.Found || cacheWrite.PricePerMillionTokens is null)
+                throw new ArgumentException("Execution-approved snapshots require 30-minute cache-write pricing.");
+        }
+
         if (snapshot.PricingId == Guid.Empty ||
             string.IsNullOrWhiteSpace(snapshot.Provider) ||
             string.IsNullOrWhiteSpace(snapshot.Model) ||
