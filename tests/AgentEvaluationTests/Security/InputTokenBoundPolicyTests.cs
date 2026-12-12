@@ -93,6 +93,7 @@ public sealed class InputTokenBoundPolicyTests
     [InlineData(InputTokenBoundStatus.Unverified)]
     [InlineData(InputTokenBoundStatus.Unsupported)]
     [InlineData(InputTokenBoundStatus.Invalid)]
+    [InlineData((InputTokenBoundStatus)999)]
     public void INPUT_004_RejectsUnverifiedStatuses(
         InputTokenBoundStatus status)
     {
@@ -179,6 +180,38 @@ public sealed class InputTokenBoundPolicyTests
             () => evaluator.Validate(
                 CreateAuthorization(),
                 Payload));
+    }
+
+    [Fact]
+    public void INPUT_011_RejectsNullCalculatorResult()
+    {
+        var calculator = new Mock<IInputTokenBoundCalculator>();
+        calculator.Setup(x => x.Calculate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ReadOnlyMemory<byte>>()))
+            .Returns((InputTokenBound)null!);
+        var evaluator = new InputTokenBoundPolicyEvaluator(
+            SyntheticRequestPolicy.Create(), calculator.Object);
+
+        Assert.Throws<ProviderRequestRejectedException>(
+            () => evaluator.Validate(CreateAuthorization(), Payload));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void INPUT_012_RejectsMissingStrategy(string? strategy)
+    {
+        var calculator = new Mock<IInputTokenBoundCalculator>();
+        calculator.Setup(x => x.Calculate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ReadOnlyMemory<byte>>()))
+            .Returns(new InputTokenBound(
+                InputTokenBoundStatus.Verified, 1024, strategy!, "SyntheticEvidence", null));
+        var evaluator = new InputTokenBoundPolicyEvaluator(
+            SyntheticRequestPolicy.Create(), calculator.Object);
+
+        Assert.Throws<ProviderRequestRejectedException>(
+            () => evaluator.Validate(CreateAuthorization(), Payload));
     }
 
     [Fact]
