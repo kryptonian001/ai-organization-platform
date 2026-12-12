@@ -201,7 +201,10 @@ public sealed class InputTokenBoundTransportAcceptanceTests
             var policy = SyntheticRequestPolicy.Create(maximumInputTokens: maximumInputTokens);
             _client = new HttpClient(new OpenAIRequestGateHandler(_context.Object,
                 new OpenAIRequestValidator(), Terminal, new ProviderRequestPolicyEvaluator(policy, clock),
-                new InputTokenBoundPolicyEvaluator(policy, new Calculator(calculate))));
+                new InputTokenBoundPolicyEvaluator(
+                    policy,
+                    new Calculator(calculate),
+                    SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy())));
         }
 
         public async Task<HttpResponseMessage> SendAsync(CancellationToken cancellationToken)

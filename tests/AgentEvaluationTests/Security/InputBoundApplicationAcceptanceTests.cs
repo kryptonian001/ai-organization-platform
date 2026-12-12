@@ -83,6 +83,11 @@ public sealed class InputBoundApplicationAcceptanceTests
         var calculators = factory.Services.GetServices<IInputTokenBoundCalculator>();
         Assert.IsType<OpenAIInputTokenBoundCalculator>(Assert.Single(calculators));
         Assert.Equal(16384, factory.Services.GetRequiredService<ProviderRequestPolicy>().MaximumInputTokens);
+        var estimationPolicy = factory.Services.GetRequiredService<InputTokenEstimationPolicy>();
+        Assert.Equal(InputTokenAssessmentMode.VerifiedOnly, estimationPolicy.Mode);
+        Assert.Equal(125, estimationPolicy.SafetyPercentage);
+        Assert.Equal(256, estimationPolicy.FramingAllowanceTokens);
+        Assert.Same(estimationPolicy, factory.Services.GetRequiredService<InputTokenEstimationPolicy>());
         Assert.Equal(0, guard.RequestCount);
     }
 
@@ -226,6 +231,35 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
+    public async Task ProductionAllowEstimatesStartupIsRejected()
+    {
+        using var guard = new ExternalProviderRequestGuard();
+        await using var factory = CreateFactory(guard, overrides: new Dictionary<string, string?>
+        {
+            ["Security:InputTokenEstimationPolicy:Mode"] = "AllowEstimates"
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => factory.Services);
+        Assert.Equal("Estimated input-token authorization requires implemented monetary reservation enforcement.", error.Message);
+        Assert.Equal(0, guard.RequestCount);
+    }
+
+    [Fact]
+    public async Task IsolatedAllowEstimatesSyntheticAssessmentPassesAndPreservesEstimate()
+    {
+        using var terminal = Responses(SyntheticOpenAIResponses.Completion());
+        var calculator = new EstimatedRecordingCalculator(1024);
+        await using var factory = CreateFactory(terminal, calculator, configureServices: services =>
+        {
+            services.RemoveAll<InputTokenEstimationPolicy>();
+            services.AddSingleton(SyntheticRequestPolicy.CreateAllowEstimatesPolicy());
+        });
+        await Send(Client(factory));
+        Assert.Single(terminal.Requests);
+        Assert.Single(calculator.Requests);
+        Assert.True(calculator.LastAssessment?.IsEstimated);
+    }
+
+    [Fact]
     public async Task INPUT_INT_012_SyntheticReplacementIsIsolatedFromProductionHost()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.Completion());
@@ -303,6 +337,26 @@ public sealed class InputBoundApplicationAcceptanceTests
         Assert.Equal(0, context.ConsumeCount);
         Assert.Null(context.Current);
         Assert.Equal(0, guard.RequestCount);
+    }
+
+    private sealed class EstimatedRecordingCalculator(long count) : IInputTokenBoundCalculator
+    {
+        private readonly ConcurrentQueue<string> _requests = new();
+        public string[] Requests => _requests.ToArray();
+        public InputTokenBound? LastAssessment { get; private set; }
+
+        public InputTokenBound Calculate(string provider, string model, ReadOnlyMemory<byte> serializedRequest)
+        {
+            _requests.Enqueue(Encoding.UTF8.GetString(serializedRequest.Span));
+            LastAssessment = new InputTokenBound(
+                InputTokenBoundStatus.Estimated,
+                null,
+                "OpenAI.ChatCompletions.Utf8Bytes.v1",
+                "FIN-BOUND-002E-B:ADR-EST-001",
+                null,
+                count);
+            return LastAssessment;
+        }
     }
 
     private sealed class ObservedAuthorizationContext(

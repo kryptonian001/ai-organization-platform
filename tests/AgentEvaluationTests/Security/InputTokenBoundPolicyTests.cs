@@ -114,7 +114,8 @@ public sealed class InputTokenBoundPolicyTests
         var evaluator =
             new InputTokenBoundPolicyEvaluator(
                 SyntheticRequestPolicy.Create(),
-                calculator.Object);
+                calculator.Object,
+                SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
 
         Assert.Throws<ProviderRequestRejectedException>(
             () => evaluator.Validate(
@@ -142,7 +143,8 @@ public sealed class InputTokenBoundPolicyTests
         var evaluator =
             new InputTokenBoundPolicyEvaluator(
                 SyntheticRequestPolicy.Create(),
-                calculator.Object);
+                calculator.Object,
+                SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
 
         Assert.Throws<ProviderRequestRejectedException>(
             () => evaluator.Validate(
@@ -174,7 +176,8 @@ public sealed class InputTokenBoundPolicyTests
         var evaluator =
             new InputTokenBoundPolicyEvaluator(
                 SyntheticRequestPolicy.Create(),
-                calculator.Object);
+                calculator.Object,
+                SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
 
         Assert.Throws<ProviderRequestRejectedException>(
             () => evaluator.Validate(
@@ -190,7 +193,9 @@ public sealed class InputTokenBoundPolicyTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ReadOnlyMemory<byte>>()))
             .Returns((InputTokenBound)null!);
         var evaluator = new InputTokenBoundPolicyEvaluator(
-            SyntheticRequestPolicy.Create(), calculator.Object);
+            SyntheticRequestPolicy.Create(),
+            calculator.Object,
+            SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
 
         Assert.Throws<ProviderRequestRejectedException>(
             () => evaluator.Validate(CreateAuthorization(), Payload));
@@ -208,7 +213,9 @@ public sealed class InputTokenBoundPolicyTests
             .Returns(new InputTokenBound(
                 InputTokenBoundStatus.Verified, 1024, strategy!, "SyntheticEvidence", null));
         var evaluator = new InputTokenBoundPolicyEvaluator(
-            SyntheticRequestPolicy.Create(), calculator.Object);
+            SyntheticRequestPolicy.Create(),
+            calculator.Object,
+            SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
 
         Assert.Throws<ProviderRequestRejectedException>(
             () => evaluator.Validate(CreateAuthorization(), Payload));
