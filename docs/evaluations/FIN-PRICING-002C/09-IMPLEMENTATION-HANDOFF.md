@@ -20,7 +20,7 @@ Never infer the actual tier/model from the requested value. Unknown, missing, un
 
 ## Token semantics
 
-Reasoning is not additive to output. Cached input is a subset of input. Cache-write categories must not be inferred or double counted. No cache-write retention category is authorized.
+Reasoning is not additive to output. Cached input is a subset of input. Cache-write categories must not be inferred or double counted. The 30-minute cache-write pricing category is approved, but actual cache-write usage and retention cannot currently be established through verified provider billing metadata. Missing evidence remains unknown and must not be inferred from the pricing schedule. Twelve-hour cache-write pricing remains unauthorized.
 
 ## Streaming
 

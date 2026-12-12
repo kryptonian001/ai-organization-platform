@@ -14,7 +14,7 @@ The streaming decorator creates one request identity, advances the existing enum
 
 ## Failure and cancellation
 
-Missing usage remains null/unknown. Cancellation remains `Cancelled`. Provider failure remains `Failed`. Pre-transmission rejection is distinguishable from sent/cancelled evidence by send count and provider request ID absence. Early disposal leaves the status incomplete; resources are disposed in `finally`.
+Missing usage remains null/unknown. Cancellation remains `Cancelled`. Provider failure remains `Failed`. The runtime record does not capture authoritative transmission state: a synthetic send count only describes a test, and missing response headers or a provider request ID do not prove non-transmission. Terminal invocation alone does not prove provider receipt. Failure or cancellation without usage has unknown exposure. Early disposal leaves the status incomplete; resources are disposed in `finally`.
 
 ## Exactly-once scope
 

@@ -22,8 +22,10 @@ Non-streaming and streaming `x-request-id` propagation exists through the existi
 
 ## Unknown exposure
 
-Provider failure or cancellation with no usage produces unknown financial exposure. Repeated conflicting streaming usage reports produce ambiguous evidence. Missing usage remains nullable and is never converted to zero.
+Provider failure or cancellation with no usage produces unknown financial exposure. A missing request ID or header does not establish non-transmission. Terminal invocation does not prove provider receipt. Repeated conflicting streaming usage reports produce ambiguous evidence. Missing usage remains nullable and is never converted to zero.
 
-## Remaining transferred findings
+The 30-minute cache-write pricing category is approved, but actual cache-write usage and retention have not been established by verified provider billing metadata and must remain unknown. Twelve-hour cache-write pricing remains unauthorized.
 
-The following remain partially or fully deferred: single-test concurrent real-MAF/independent employee overlap, official cache-write/retention support, streaming provider request ID in direct adapter paths, live provider evidence, and durable exactly-once guarantees.
+## Remaining limitations
+
+Controlled concurrent streaming and its interruption variants now have actual-recorder tests; the complete R1 infrastructure cleanup and META mapping still need work. Structured marker routing and its unmatched/ambiguous cases have deterministic tests. Official cache-write/retention support, streaming provider request ID in direct adapter paths, live provider evidence, and durable exactly-once guarantees remain unavailable or outside scope. The registered real-MAF/independent employee overlap also has a deterministic test.

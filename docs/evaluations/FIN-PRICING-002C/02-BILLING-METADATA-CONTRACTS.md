@@ -11,7 +11,7 @@ Provider-independent evidence is owned by `Organization.Contracts.Usage`. The us
 - `EmployeeIdentity`, defaulted to `AgentName`
 - `ReasoningTokens`
 - `CacheWriteTokens`
-- `CacheWriteRetentionTokens`, defensively exposed as a copy
+- `CacheWriteRetentionTokens`, copied at initialization and exposed read-only
 - `ProviderRequestId`
 - `ProviderCompletionId`
 - `MetadataEvidence`
@@ -30,4 +30,8 @@ Nullable token fields remain unknown rather than zero. Explicit zero is represen
 
 ## Immutability
 
-The usage record is an immutable record with init-only added properties. Cache-write retention collections are returned through a defensive copy. No SDK object, HTTP response, or raw stream is retained.
+Retention evidence is copied at initialization into a read-only dictionary; its values are immutable records. `BillingMetadataImmutabilityTests.R1_IMM_RetentionEvidenceIsAnImmutableSnapshotAcrossRecordCopies` tests source replacement and clearing, attempted mutation through `IDictionary`, record copies, and the existing positional constructor. No SDK object, HTTP response, or raw stream is retained by this contract.
+
+## Transmission evidence
+
+The record does not establish whether the terminal transport was invoked or the provider received a request. Missing headers or request IDs do not establish non-transmission; missing usage does not establish zero financial exposure.

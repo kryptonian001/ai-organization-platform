@@ -6,7 +6,11 @@ Internal request identities are generated per invocation. `UsageExecutionContext
 
 ## Existing deterministic coverage
 
-`BillingMetadataConcurrencyTests` covers same-client overlap, keyed employee overlap, out-of-order response construction, interleaved streaming updates, and concurrent success/failure. `BillingMetadataApplicationAcceptanceTests` covers role clients and real MAF tool-loop requests. Existing cancellation tests use `SyntheticRequestCheckpoint` and bounded cancellation tokens rather than arbitrary delays.
+`BillingMetadataConcurrencyTests.R1_ConcurrentOutOfOrderRequestsRecordIndependentMetadata` blocks both requests, releases B first, checks the actual recorder while A is active, then releases A. `R1_CancellationWhileAnotherRequestIsActiveDoesNotLeakToSubsequentRequest` waits for both requests to enter, cancels A, releases B, and checks a subsequent C. Both use a 15-second cancellation bound and release checkpoints in `finally`. They check independent employee, execution, assignment, internal request and provider metadata through the application recorder.
+
+`BillingMetadataApplicationAcceptanceTests.R1_RegisteredMafToolLoopOverlapsIndependentEmployeeRequest` uses the registered CTO agent and its real organization tool. The synthetic transport confirms one matching tool-result message, blocks the CTO's second request, waits for the SRE request, releases SRE first, then CTO, and checks all three recorder entries and a subsequent context-free request. Both checkpoints are released in `finally` with a 15-second cancellation bound.
+
+`BillingMetadataConcurrencyTests.R1_InterleavedStreamsRecordIndependentBillingEvidence` delivers initial A and B updates, confirms both active, delivers middle A and B updates, completes B and verifies its record while A is active, then completes A. `R1_ConcurrentStreamingVariantsDoNotContaminateValidStream` independently verifies cancellation, provider failure, early disposal, and ambiguous usage for A while B remains active and later completes. Both tests inspect actual recorder entries and verify stream disposal; controlled streams are closed in `finally` and waits use a 15-second cancellation bound.
 
 ## Evidence assertions
 
@@ -14,8 +18,8 @@ The actual `InMemoryUsageRecorder` assertions verify distinct request IDs, emplo
 
 ## Cleanup
 
-Authorization scopes and usage execution scopes remain disposables. Streaming enumerators are disposed in `finally`. Test checkpoints support cancellation and release; cleanup can release blocked reads.
+Authorization scopes and usage execution scopes remain disposables. Streaming enumerators are disposed in `finally`. R1 tests release checkpoints or close controlled streams in `finally`. `SyntheticRequestCheckpointTests` verifies entry, release, cancellation, bounded waits and rejection of unmatched or ambiguous structured user markers. The transport retains FIFO behavior when no request-specific factory is configured.
 
 ## Remaining verification
 
-A fully overlapping real-MAF tool-loop plus independent employee request with controlled transport checkpoints remains deferred. The repository has a real MAF tool-loop test and independent overlapping application tests, but no single new deterministic test combines them through controlled transport checkpoints.
+The new failure variant verifies a failed stream while another stream succeeds. Legacy blocked tests now release their checkpoints or controlled stream on disposal and use bounded waits. `R1_DisposalReleasesWaiterAfterFailedOperation` verifies checkpoint release on a simulated failure, and `R1_TerminalFailureAfterCheckpointReleaseCompletesWithoutBlockedWaiters` exercises failure through the synthetic transport. The individual META matrix is in document 06; partially verified and blocked rows remain explicitly identified.
