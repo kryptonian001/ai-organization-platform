@@ -10,11 +10,17 @@ public sealed class ProviderRequestAuthorizationContext
         = new();
 
     private readonly TimeProvider _timeProvider;
+    private readonly IProviderRequestPolicyEvaluator _policyEvaluator;
 
     public ProviderRequestAuthorizationContext(
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IProviderRequestPolicyEvaluator policyEvaluator)
     {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(policyEvaluator);
+
         _timeProvider = timeProvider;
+        _policyEvaluator = policyEvaluator;
     }
 
     public ProviderRequestAuthorization? Current
@@ -56,6 +62,8 @@ public sealed class ProviderRequestAuthorizationContext
         }
 
         var previous = _current.Value;
+
+        _policyEvaluator.Validate(authorization);
 
         var state = new AuthorizationState(authorization);
 

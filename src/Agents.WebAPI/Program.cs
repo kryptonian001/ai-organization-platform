@@ -22,6 +22,8 @@ using Organization.Contracts.Tools;
 using Organization.Infrastructure.Financial;
 using Organization.Infrastructure.Usage;
 using Organization.Application.Interfaces.Security;
+using Organization.Contracts.Security;
+using Organization.Application.Services.Security;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +39,13 @@ string[] agentNames =
 builder.Services.AddSingleton<OpenAIRuntimeSettings>(
     sp => OpenAIRuntimeSettings.Load(
         sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddSingleton<ProviderRequestPolicy>(sp =>
+    ProviderRequestPolicyConfiguration.Load(
+        sp.GetRequiredService<IConfiguration>(),
+        sp.GetRequiredService<OpenAIRuntimeSettings>()));
+builder.Services.AddSingleton<
+    IProviderRequestPolicyEvaluator,
+    ProviderRequestPolicyEvaluator>();
 builder.Services.AddOpenAIProviderClients(
     agentNames,
     sp =>
@@ -52,6 +61,7 @@ foreach (var agentName in agentNames)
         (sp, key) =>
         {
             var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+
             var providerClient = sp.GetRequiredKeyedService<
                 OpenAIProcessingTierChatClient>(key);
 
@@ -71,7 +81,11 @@ foreach (var agentName in agentNames)
                 outputTokenLimitPolicy:
                     sp.GetRequiredService<OutputTokenLimitPolicy>(),
                 timeProvider:
-                    sp.GetRequiredService<TimeProvider>());
+                    sp.GetRequiredService<TimeProvider>(),
+                requestPolicy:
+                    sp.GetRequiredService<ProviderRequestPolicy>(),
+                policyEvaluator:
+                    sp.GetRequiredService<IProviderRequestPolicyEvaluator>());
         });
 }
 
@@ -131,7 +145,14 @@ builder.Services.AddSingleton<
     IRequestCostBoundCalculator,
     RequestCostBoundCalculator>();
 
-builder.Services.AddSingleton(new OutputTokenLimitPolicy(maximumOutputTokens: 2048));
+builder.Services.AddSingleton<OutputTokenLimitPolicy>(sp =>
+{
+    var policy =
+        sp.GetRequiredService<ProviderRequestPolicy>();
+
+    return new OutputTokenLimitPolicy(
+        policy.MaximumOutputTokens);
+});
 
 builder.Services.AddSingleton<TimeProvider>(
     TimeProvider.System);
@@ -142,6 +163,13 @@ builder.Services.AddSingleton<
 
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
+
+_ = app.Services.GetRequiredService<ProviderRequestPolicy>();
+
+_ = app.Services.GetRequiredService<IProviderRequestPolicyEvaluator>();
+
+_ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
+
 _ = app.Services.GetRequiredService<IModelPricingCatalog>();
 app.UseHttpsRedirection();
 

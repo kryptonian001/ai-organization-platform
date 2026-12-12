@@ -15,15 +15,22 @@ public sealed class OpenAIRequestGateHandler
         IProviderRequestAuthorizationContext _authorizationContext;
 
     private readonly OpenAIRequestValidator _validator;
+    private readonly IProviderRequestPolicyEvaluator _policyEvaluator;
 
     public OpenAIRequestGateHandler(
         IProviderRequestAuthorizationContext authorizationContext,
         OpenAIRequestValidator validator,
-        HttpMessageHandler innerHandler)
+        HttpMessageHandler innerHandler,
+        IProviderRequestPolicyEvaluator policyEvaluator)
         : base(innerHandler)
     {
+        ArgumentNullException.ThrowIfNull(authorizationContext);
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(policyEvaluator);
+
         _authorizationContext = authorizationContext;
         _validator = validator;
+        _policyEvaluator = policyEvaluator;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -35,6 +42,9 @@ public sealed class OpenAIRequestGateHandler
         var authorization = _authorizationContext.Current
             ?? throw new ProviderRequestRejectedException(
                 "Missing or unavailable request authorization.");
+
+        _policyEvaluator.Validate(authorization);
+
         var originalContent = request.Content
             ?? throw new ProviderRequestRejectedException(
                 "Missing request content.");
@@ -110,6 +120,8 @@ public sealed class OpenAIRequestGateHandler
             authorization);
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        _policyEvaluator.Validate(authorization);
 
         if (!_authorizationContext.TryConsume(
             authorization.RequestId))

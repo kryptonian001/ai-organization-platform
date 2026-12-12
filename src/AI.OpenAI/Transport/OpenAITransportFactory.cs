@@ -10,12 +10,14 @@ public sealed class OpenAITransportFactory : IDisposable
     public OpenAITransportFactory(
         IProviderRequestAuthorizationContext authorizationContext,
         OpenAIRequestValidator validator,
-        HttpMessageHandler terminalHandler)
+        HttpMessageHandler terminalHandler,
+        IProviderRequestPolicyEvaluator policyEvaluator)
     {
         var gate = new OpenAIRequestGateHandler(
             authorizationContext,
             validator,
-            terminalHandler);
+            terminalHandler,
+            policyEvaluator);
 
         _httpClient = new HttpClient(gate)
         {
