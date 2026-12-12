@@ -71,7 +71,7 @@ public sealed class OpenAIRequestGateTests
                 new OpenAIRequestValidator(),
                 handler,
                 SyntheticRequestPolicy.CreateEvaluator(
-                    TimeProvider.System)));
+                    TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator()));
     }
 
     [Fact]

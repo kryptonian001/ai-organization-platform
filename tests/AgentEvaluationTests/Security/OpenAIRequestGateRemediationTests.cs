@@ -70,7 +70,7 @@ public sealed class OpenAIRequestGateRemediationTests
             new OpenAIRequestValidator(),
             handler,
             SyntheticRequestPolicy.CreateEvaluator(
-                TimeProvider.System)));
+                TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator()));
     }
 
     [Theory]

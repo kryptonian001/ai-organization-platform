@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Security;
 using Organization.Contracts.Security;
+using Organization.Application.Interfaces.Financial;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -47,6 +48,7 @@ internal static class SyntheticIntegrationTestHost
             ["Security:ProviderRequestPolicy:MaximumAuthorizationLifetimeSeconds"] =  "120",
             ["Security:ProviderRequestPolicy:AllowStreaming"] = "true",
             ["Security:ProviderRequestPolicy:AllowNonStreaming"] = "true",
+            ["Security:ProviderRequestPolicy:MaximumInputTokens"] = "16384",
         };
     }
 
@@ -74,6 +76,12 @@ internal static class SyntheticIntegrationTestHost
                     sp.GetRequiredService<ProviderRequestPolicy>(),
                     sp.GetRequiredService<TimeProvider>()));
             RegisterTerminalHandler(services, guard);
+
+            services.RemoveAll<IInputTokenBoundCalculator>();
+
+            services.AddSingleton<
+                IInputTokenBoundCalculator,
+                SyntheticInputTokenBoundCalculator>();
         });
     }
 

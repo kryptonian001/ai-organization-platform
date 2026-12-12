@@ -6,6 +6,7 @@ public sealed class ProviderRequestPolicy
     public string Model { get; }
     public string ProcessingTier { get; }
 
+    public int MaximumInputTokens { get; }
     public int MaximumOutputTokens { get; }
 
     public TimeSpan MaximumAuthorizationLifetime { get; }
@@ -20,11 +21,15 @@ public sealed class ProviderRequestPolicy
         int maximumOutputTokens,
         TimeSpan maximumAuthorizationLifetime,
         bool allowStreaming,
-        bool allowNonStreaming)
+        bool allowNonStreaming, 
+        int maximumInputTokens)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(processingTier);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            maximumInputTokens);
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
             maximumOutputTokens);
@@ -44,9 +49,9 @@ public sealed class ProviderRequestPolicy
         Provider = provider;
         Model = model;
         ProcessingTier = processingTier;
+        MaximumInputTokens = maximumInputTokens;
         MaximumOutputTokens = maximumOutputTokens;
-        MaximumAuthorizationLifetime =
-            maximumAuthorizationLifetime;
+        MaximumAuthorizationLifetime = maximumAuthorizationLifetime;
 
         AllowStreaming = allowStreaming;
         AllowNonStreaming = allowNonStreaming;

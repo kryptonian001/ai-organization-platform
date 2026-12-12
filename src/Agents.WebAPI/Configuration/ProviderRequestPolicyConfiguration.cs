@@ -8,6 +8,7 @@ public static class ProviderRequestPolicyConfiguration
     private const string SectionName =
         "Security:ProviderRequestPolicy";
 
+    private const int ApprovedMaximumInputTokens = 16_384;
     private const int ApprovedMaximumOutputTokens = 2048;
 
     private const int ApprovedMaximumLifetimeSeconds = 120;
@@ -31,9 +32,18 @@ public static class ProviderRequestPolicyConfiguration
         var model = Required(section, "Model");
         var tier = Required(section, "ProcessingTier");
 
+        var maximumInputTokens = RequiredInteger(
+            section,
+            "MaximumInputTokens");
+
         var maximumOutputTokens = RequiredInteger(
             section,
             "MaximumOutputTokens");
+
+        Require(
+            maximumInputTokens > 0 &&
+            maximumInputTokens <= ApprovedMaximumInputTokens,
+            "The configured input-token limit is not approved.");
 
         var lifetimeSeconds = RequiredInteger(
             section,
@@ -82,7 +92,8 @@ public static class ProviderRequestPolicyConfiguration
             maximumOutputTokens,
             TimeSpan.FromSeconds(lifetimeSeconds),
             allowStreaming,
-            allowNonStreaming);
+            allowNonStreaming,
+            maximumInputTokens);
     }
 
     private static string Required(

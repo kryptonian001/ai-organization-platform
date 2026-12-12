@@ -10,7 +10,8 @@ internal static class SyntheticRequestPolicy
         int maximumOutputTokens = 2048,
         int lifetimeSeconds = 120,
         bool allowStreaming = true,
-        bool allowNonStreaming = true)
+        bool allowNonStreaming = true,
+        int maximumInputTokens = 16_384)
     {
         return new ProviderRequestPolicy(
             "OpenAI",
@@ -19,7 +20,8 @@ internal static class SyntheticRequestPolicy
             maximumOutputTokens,
             TimeSpan.FromSeconds(lifetimeSeconds),
             allowStreaming,
-            allowNonStreaming);
+            allowNonStreaming,
+            maximumInputTokens);
     }
 
     internal static IProviderRequestPolicyEvaluator
@@ -29,5 +31,17 @@ internal static class SyntheticRequestPolicy
         return new ProviderRequestPolicyEvaluator(
             Create(),
             clock ?? TimeProvider.System);
+    }
+
+    internal static InputTokenBoundPolicyEvaluator
+    CreateInputBoundEvaluator(
+        int maximumInputTokens = 16_384,
+        long syntheticInputTokens = 1024)
+    {
+        return new InputTokenBoundPolicyEvaluator(
+            Create(
+                maximumInputTokens: maximumInputTokens),
+            new SyntheticInputTokenBoundCalculator(
+                syntheticInputTokens));
     }
 }
