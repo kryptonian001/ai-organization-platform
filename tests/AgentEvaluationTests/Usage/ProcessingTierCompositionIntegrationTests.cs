@@ -769,13 +769,13 @@ public sealed class ProcessingTierCompositionIntegrationTests
             }
         });
 
-        Assert.IsAssignableFrom<OperationCanceledException>(exception);
+        var cancellationException = Assert.IsAssignableFrom<OperationCanceledException>(exception);
         Assert.Empty(terminal.Requests);
         Assert.Single(authorization.Issued);
         Assert.Empty(authorization.Consumed);
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
         Assert.Equal(UsageExecutionStatus.Cancelled, record.Status);
-        Assert.Equal(exception.GetType().Name, record.ErrorType);
+        Assert.Equal(cancellationException.GetType().Name, record.ErrorType);
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(authorization.Current);
