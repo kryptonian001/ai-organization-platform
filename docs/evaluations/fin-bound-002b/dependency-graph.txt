@@ -1,0 +1,10 @@
+﻿Project reference graph (source project files under src/):
+Agents.Runtime -> Organization.Application, Organization.Contracts
+Agents.WebAPI -> Agents.Runtime, AI.OpenAI, Organization.Application, Organization.Contracts, Organization.Infrastructure
+AI.OpenAI -> Organization.Contracts
+Organization.Application -> Organization.Contracts
+Organization.Contracts -> (none)
+Organization.Infrastructure -> Organization.Application, Organization.Contracts
+
+Resolved package inventories: see packages-ai-openai.txt, packages-application.txt, packages-webapi.txt, and packages-tests.txt.
+Installed SDK: see environment.log.

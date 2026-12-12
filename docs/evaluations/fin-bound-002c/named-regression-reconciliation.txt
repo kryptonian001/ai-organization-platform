@@ -1,0 +1,52 @@
+FIN-BOUND-002B to FIN-BOUND-002C named execution reconciliation
+Baseline: 354 verified deterministic executions, names derived from the preserved 354-case pre-security run plus the committed HEAD test identity (git show HEAD:tests/AgentEvaluationTests/Architecture/ProviderCompositionArchitectureTests.cs). The only pre-existing name change in the tracked test diff is ProviderRegistrationUsesInjectedTransportAndEnforcesTier -> ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier.
+Current: 391 named executions from docs/evaluations/fin-bound-002c/test-run.log; all Passed.
+
+Baseline names: 354; current names: 391.
+Exact retained names: 353; newly added execution names: 38; removed/renamed baseline names: 1.
+Net execution change: +37; new test-case executions excluding the renamed identity: 37.
+Skipped current executions: 0.
+The retained 353 baseline identities all passed in the current run. The renamed current identity passed. The 37 new execution cases are the GATE_* lifecycle, payload, and application-bypass tests.
+
+ADDED / RENAMED CURRENT NAMES:
+AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_009_ValidPayloadIsTransmittedUnchanged
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_010_MissingAuthorizationProducesZeroSends
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_011_UnauthorizedDestinationIsRejected(endpoint: "http://api.openai.com/v1/chat/completions")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_011_UnauthorizedDestinationIsRejected(endpoint: "https://api.openai.com/v1/chat/completions?x=1")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_011_UnauthorizedDestinationIsRejected(endpoint: "https://api.openai.com/v1/responses")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_011_UnauthorizedDestinationIsRejected(endpoint: "https://api.openai.com:444/v1/chat/completions")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_011_UnauthorizedDestinationIsRejected(endpoint: "https://example.com/v1/chat/completions")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_012_UnauthorizedMethodIsRejected(method: "DELETE")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_012_UnauthorizedMethodIsRejected(method: "GET")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_012_UnauthorizedMethodIsRejected(method: "PUT")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "\"default\"", replacement: "\"priority\"")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "\"gpt-6-luna\"", replacement: "\"unauthorized-model\"")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "\"none\"", replacement: "\"high\"")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "2048", replacement: "0")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "2048", replacement: "1024")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "2048", replacement: "2049")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_013_UnauthorizedPayloadIsRejected(original: "2048", replacement: "null")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_014_MalformedOrIncompleteJsonIsRejected(payload: "[]")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_014_MalformedOrIncompleteJsonIsRejected(payload: "{")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_014_MalformedOrIncompleteJsonIsRejected(payload: "{}")
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_015_DuplicateModelIsRejected
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_016_MultipleCompletionsAreRejected
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_017_MissingOutputLimitIsRejected
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_018_ValidStreamingRequestIsAllowed
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_019_ReplayedRequestIsRejected
+AgentEvaluationTests.Security.OpenAIRequestGateTests.GATE_020_CancelledRequestProducesZeroSends
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_001_NoAuthorizationByDefault
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_002_DisposedAuthorizationCannotBeConsumed
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_003_AuthorizationCanOnlyBeConsumedOnce
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_004_ConcurrentConsumptionIsAtomic
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_005_ExpiredAuthorizationCannotBeConsumed
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_006_IncorrectRequestIdCannotConsumeAuthorization
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_007_ConcurrentExecutionsAreIsolated
+AgentEvaluationTests.Security.ProviderRequestAuthorizationTests.GATE_008_DisposalRevokesInheritedAuthorization
+AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.GATE_COMP_001_DirectProviderAccessIsRejected
+AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.GATE_COMP_002_NativeSdkIsNotExposed
+AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.GATE_COMP_003_DirectStreamingAccessIsRejected
+
+REMOVED / RENAMED BASELINE NAMES:
+AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier

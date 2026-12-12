@@ -1,0 +1,22 @@
+# FIN-BOUND-002B-R2 — Evaluation brief
+
+**Date:** 2026-12-10. **Branch:** `feature/fin-bound-002`. **Commit:** `f0250491a3afee7ef4457aa3073949bd88319872`. The worktree was already dirty (`worktree-status.txt`). This evaluation made no source, test, dependency or configuration changes and did not commit, push or make a live provider request.
+
+## Final determination
+
+**FIN-BOUND-002B is not ready for unconditional closure.** R1-01 and the original F002B-01 are closed. F002B-02 is still open solely for the explicitly prohibited obsolete compile-exclusion entry; the policy source and namespace issues have been corrected. F002B-05 remains an unverified production/test SDK behavior gap. FIN-BOUND-002C may begin independent planning or implementation, but must not assume these gaps or previous financial/transport limitations are resolved.
+
+## Remediation findings
+
+- **R1-01 — closed.** `tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs:380-436` explicitly asserts `StartedAt` and `CompletedAt` are each non-default, retains ordering and nonnegative duration, and retains all prior failed-record assertions. BND2B-020/021 at lines 236-287 passed. These checks do not prove exact wall-clock accuracy.
+- **F002B-01 — remains closed.** Each scenario uses a fresh `WebApplicationFactory<Program>`, the actual keyed SRE client and its composed `IUsageRecorder`; it asserts `ClientResultException`, one synthetic send, and exactly one failed record with nonempty request GUID, SRE, OpenAI, requested `gpt-6-luna`, Standard tier, correct streaming/error fields, null token counts, and false usage/completeness flags. Correlation is by isolation and single call/send/record, not matching an ID to an HTTP header. Host wiring is `src/Agents.WebAPI/Program.cs:47-65,81-83`.
+- **F002B-02 — partially remediated/open.** Exactly one policy source declaration exists, in `src/Organization.Application/Services/Financial/OutputTokenLimitPolicy.cs:1-43`, with namespace `Organization.Application.Services.Financial`; the old adapter policy source is physically absent. Adapter references Application; Application has no OpenAI SDK dependency; project references are acyclic. Policy behavior and the host's 2048 maximum (`src/Agents.WebAPI/Program.cs:125`) remain supported by tests. **However**, `src/AI.OpenAI/AI.OpenAI.csproj:10` still contains `<Compile Remove="Middleware\OutputTokenLimitPolicy.cs" />`; R2 explicitly requires removing that entry, even though its target no longer exists.
+- **F002B-05 — investigated, not behaviorally resolved.** Production WebAPI/AI.OpenAI resolve System.ClientModel 1.15.0; the test graph resolves 1.16.0 through direct `Microsoft.Agents.AI.OpenAI 1.28.0`. No static test use of that package's APIs was identified among 44 source files or compiled assembly references. It appears a removal candidate, but safe removal, resulting dependency resolution and 1.15/1.16 runtime equivalence remain unverified. `test-dependency-usage-assessment.md` documents the evidence and developer options: A, review removal; B, review alignment if needed; C, synthetic verification using the production graph without alignment. No package decision was made.
+
+## Regression and boundaries
+
+Full solution build passed with **0 warnings and 0 errors**. Deterministic Microsoft.Testing.Platform suite: **354 passed, 0 failed, 0 skipped**, 1.852 s. All 354 R1 named executions are preserved with no missing or added identities, compared against both the R1 TRX and named inventory (`regression-reconciliation.txt`). Discovery listed 346; the known nine-row MemberData theory is listed once and expands to nine executions.
+
+Observed external provider requests: **0**; API expenditure: **$0.00**. This observation is based on synthetic/guarded test design; there was no independent host-wide network audit. Live provider enforcement and billing remain unverified. Neither complete mediation, transport-wide or execution-wide request bounds, verified billable input-token bounds, complete billing coverage nor atomic budget enforcement is established. F002B-03/F002B-04 and previously documented bypasses remain outside this remediation.
+
+See `evaluation-report.md`, `identified-deficiencies.md`, `evaluation-results.json`, and `test-dependency-usage-assessment.md` for detailed findings. Build/test logs, named inventories, dependency inventories and execution reports are preserved in this directory. **Return control to the developer.**

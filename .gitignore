@@ -48,11 +48,7 @@ bld/
 [Ll]ogs/
 
 postman/
-docs/**
-!docs/evaluations/
-docs/evaluations/*
-!docs/evaluations/fin-bound-002e-a-r1/
-!docs/evaluations/fin-bound-002e-a-r1/EVALUATION.md
+
 scripts/**
 
 # Build results on 'Bin' directories

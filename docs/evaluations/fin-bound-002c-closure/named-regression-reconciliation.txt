@@ -1,0 +1,37 @@
+FIN-BOUND-002C independent named regression reconciliation
+
+Current branch: feature/fin-bound-002c
+Current HEAD: 1baf80bdda3be595698cfdccef4c9e3a7eb8e481
+
+Independent parse/comparison of pre-R1 baseline and current named execution logs:
+- Pre-remediation baseline executions: 391
+- Baseline unique names: 391
+- R1 final executions: 434
+- R1 final unique names: 434
+- Independent current executions: 434
+- Independent current unique names: 434
+- Exact baseline names retained: 391 / 391
+- Missing baseline names: 0
+- Added execution names: 43
+- Current name set equals R1 final name set: yes
+- Failed executions: 0
+- Skipped executions: 0
+
+The `--list-tests json` discovery inventory has 426 entries. One generic data-driven test method (`DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees`) is represented once in discovery, but expands at execution to nine named cases; that contributes eight extra execution names. The run log therefore correctly contains 434 named cases. Raw discovery and execution evidence is preserved as `discovered-tests.json` and `executed-tests.log`.
+
+Historical architecture-test identity:
+- Prior: `AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier`
+- Current: `AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier`
+- Current assertions at `tests/AgentEvaluationTests/Architecture/ProviderCompositionArchitectureTests.cs:51-97` preserve the synthetic response text, request/tier checks, and absence of an unkeyed application IChatClient. The synthetic terminal handler is injected beneath the mandatory gate instead of replacing SDK transport.
+
+Historical baseline limitation: the original 354-execution artifact was previously unavailable. This evaluation does not fabricate it or claim independent reproduction of that historical run. The available FIN-BOUND-002B-R3 closure artifacts were reviewed as separate historical evidence and were not substituted for the missing original baseline. Current regression evidence is the independently reconciled 391-name pre-R1 set and the current 434-name run.
+
+Source artifacts:
+- `docs/evaluations/fin-bound-002c-r1/pre-remediation-named-baseline.log`
+- `docs/evaluations/fin-bound-002c-r1/post-remediation-named-test-output.log`
+- `executed-tests.log`
+- `discovered-tests.json`
+- `docs/evaluations/fin-bound-002c/named-regression-reconciliation.txt`
+- `docs/evaluations/fin-bound-002c-r1/named-regression-reconciliation.txt`
+
+Historical rename comparison is sourced from the prior reconciliation records and current test identity; it is not represented as a fresh reproduction of the 354-case run.

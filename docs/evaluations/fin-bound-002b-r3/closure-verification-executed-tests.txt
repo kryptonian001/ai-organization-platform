@@ -1,0 +1,354 @@
+﻿Passed	00:00:00.0250000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_011_InconsistentStatusRejected
+Passed	00:00:00.0260000	AgentEvaluationTests.Usage.StreamingUsageAccumulatorTests.USGH_013_AggregatesUsingConfiguredPolicy(mode: SingleReportOnly, expectedTotal: null)
+Passed	00:00:00.0260000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherModelValuesAreRejected(model: "gpt-6-luna ")
+Passed	00:00:00.0260000	AgentEvaluationTests.Usage.UsageExecutionContextTests.USG_013_RestoresNestedScope
+Passed	00:00:00.0260000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_002_MissingCallerLimitUsesHostMaximum
+Passed	00:00:00.0270000	AgentEvaluationTests.Usage.UsageRecorderTests.USG_017_ConcurrentRecordingPreservesRecords
+Passed	00:00:00.0320000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_010_ProviderMatchingIgnoresCase
+Passed	00:00:00.0360000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_002_ActualTierDeterminesPricing(requested: "Fast", actual: "Standard", expectedCost: "0.0071", estimated: True)
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherModelValuesAreRejected(model: "GPT-6-LUNA")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_002_ActualTierDeterminesPricing(requested: "Standard", actual: "Standard", expectedCost: "0.0071", estimated: False)
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherModelValuesAreRejected(model: " gpt-6-luna")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_002_ActualTierDeterminesPricing(requested: "Standard", actual: "Fast", expectedCost: "0.0142", estimated: True)
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherModelValuesAreRejected(model: "gpt-4o")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_002_ActualTierDeterminesPricing(requested: "Fast", actual: "Fast", expectedCost: "0.0142", estimated: False)
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.StreamingUsageAccumulatorTests.USGH_013_AggregatesUsingConfiguredPolicy(mode: Incremental, expectedTotal: 270)
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.StreamingUsageAccumulatorTests.USGH_013_AggregatesUsingConfiguredPolicy(mode: Cumulative, expectedTotal: 150)
+Passed	00:00:00.0420000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_002_ApprovedRatesArePreserved(tier: "Fast", pricingId: "4af914ba-e551-489a-87e8-ccfb40bcba32", inputRate: "0.20", cachedRate: "0.02", outputRate: "1.00")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_007_LowerCallerLimitDoesNotMutatePolicy
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_003_MissingActualTierIsEstimated
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_010_NegativeCostRejected
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_008_DuplicatePricingIdRejected
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_004_ExcessiveCallerLimitIsRejected(requested: 4096)
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_002_ApprovedRatesArePreserved(tier: "Standard", pricingId: "65ed2e8c-2a81-48d3-82b8-1598e3d811e1", inputRate: "0.10", cachedRate: "0.01", outputRate: "0.50")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_011_ModelMatchingIsExact
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageExecutionContextTests.USG_014_ContextFlowsAcrossAwait
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_004_ExcessiveCallerLimitIsRejected(requested: 2049)
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_011_BackdatedApprovalRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_004_ExcessiveCallerLimitIsRejected(requested: 2147483647)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_009_EmptyCatalogReturnsNull
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageRecorderTests.USG_016_FiltersByExecutionId
+Passed	00:00:00.0020000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_009_EmptyCollection
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_009_PolicyIsProviderIndependent
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_007_InvalidRatesRejected(input: 2, cached: -1, output: 10)
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_010_ApprovalEvidenceIsRequired(missingField: "ApprovedBy")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_007_InvalidRatesRejected(input: 2, cached: 3, output: 10)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_005_NonPositiveCallerLimitIsRejected(requested: -2147483648)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_007_InvalidRatesRejected(input: -1, cached: 0, output: 10)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_010_ApprovalEvidenceIsRequired(missingField: "ApprovalReference")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_007_InvalidRatesRejected(input: 2, cached: 1, output: -1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_005_NonPositiveCallerLimitIsRejected(requested: -1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_010_ApprovalEvidenceIsRequired(missingField: "VerifiedAt")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_005_ProviderIsolation
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_005_NonPositiveCallerLimitIsRejected(requested: 0)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_010_ApprovalEvidenceIsRequired(missingField: "ApprovedAt")
+Passed	00:00:00.0030000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_005_BillingLimitationsArePreserved
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_003_RejectsFuturePricing
+Passed	00:00:00.0020000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_007_MultipleCurrenciesRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_006_InvalidHostLimitIsRejected(maximum: 0)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_005_UnsupportedTierIsUnknown(actualTier: "Unsupported:ConflictingResponseTiers")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_001_CheckedInConfigurationLoads
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_002_SelectsHistoricalPricing
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_006_InvalidHostLimitIsRejected(maximum: -2147483648)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_005_UnsupportedTierIsUnknown(actualTier: "Unsupported:auto")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_006_InvalidHostLimitIsRejected(maximum: -1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_005_UnsupportedTierIsUnknown(actualTier: "Unsupported:flex")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_006_DuplicateRequestRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_001_PolicyExposesApprovedMaximum
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_004_UnknownModelReturnsNull
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_012_UnknownStatusWithAmountRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_003_ValidCallerLimitIsPreserved(requested: 2048)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_001_DistinctTiersCanCoexist
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_004_ProviderEffectiveDateRemainsUnknown
+Passed	00:00:00.0110000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_003_ValidCallerLimitIsPreserved(requested: 2047)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_003_ValidCallerLimitIsPreserved(requested: 512)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_003_ValidCallerLimitIsPreserved(requested: 1024)
+Passed	00:00:00.0110000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_007_UnsupportedContextIsUnknown
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_003_ValidCallerLimitIsPreserved(requested: 1)
+Passed	00:00:00.0120000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_007_NoDeprecatedModelPricingRemains
+Passed	00:00:00.0180000	AgentEvaluationTests.Usage.UsageExecutionContextTests.USG_015_ConcurrentContextsRemainSeparate
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_004_MissingBothTiersIsUnknown
+Passed	00:00:00.0130000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_006_DuplicateVersionRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_008_AdditionalBillingRequiresEstimate
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_006_DefaultModelAndTierAreCorrect
+Passed	00:00:00.0130000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_002_CalculatedAndEstimated
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FIN_CAT_001_FindsMatchingPricing
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_014_CurrencyCaseNormalized
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_003_ApprovalMetadataIsComplete
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_004_AllUnknown
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingCatalogTests.FindsTierSpecificPricingAtSameEffectiveTime
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_009_LunaStandardArithmetic
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_001_AllCalculated
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_006_MissingTierPricingDoesNotFallback
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.CheckedInPricingConfigurationTests.FIN_CLOSE_008_PricingIsNotEffectiveBeforeApproval
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ProcessingTierFinancialTests.FIN_TIER_012_UnknownProviderDateAllowed
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_008_ExecutionMismatchRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_005_ExplicitZeroPreserved
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_003_MixedKnownAndUnknown
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostAggregatorTests.FIN_AGG_013_MissingCurrencyRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_020_RepeatedCalculationSameCost
+Passed	00:00:00.0070000	AgentEvaluationTests.Financial.OutputTokenLimitPolicyTests.BND2B_008_ConcurrentRequestsAreIndependent
+Passed	00:00:00.0020000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.MissingActualTierUsesRequestedTierAsEstimate
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_012_MissingCachedRate
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_001_CalculatesExactCost
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_009_UnknownCachedCountEstimated
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_010_InvalidCountsRejected(input: 1000, output: 500, cached: 1001)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_010_InvalidCountsRejected(input: 1000, output: -1, cached: 0)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_010_InvalidCountsRejected(input: 1000, output: 500, cached: -1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_010_InvalidCountsRejected(input: -1, output: 500, cached: 0)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_014_PreservesSubCentPrecision
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_006_UnknownModelHasNoCost
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_015_UsesHistoricalPrice
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_002_NoCachedTokens
+Passed	00:00:00.0090000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_018_RejectsUnsafeArithmeticRange
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_007_ActualModelTakesPrecedence
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.AdditionalBillingReconciliationMakesResultEstimated
+Passed	00:00:00.0100000	AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderAndHostProjectDependenciesRespectTheAdapterBoundary
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_003_AllInputCached
+Passed	00:00:00.0020000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_005_RejectsUnknownLimits(inputTokens: null, outputTokens: 500, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_005_RejectsUnknownLimits(inputTokens: 1000, outputTokens: null, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_005_RejectsUnknownLimits(inputTokens: 1000, outputTokens: 500, attempts: null)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.MismatchedActualTierPricesAtActualRateAndEstimates
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_028_RejectsInvalidPolicyDates
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_018_MissingTotalDoesNotBlockCost
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_006_RejectsUnverifiedLimits(inputVerified: True, outputVerified: False, attemptVerified: True)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_008_RequestedModelFallback
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_006_RejectsUnverifiedLimits(inputVerified: True, outputVerified: True, attemptVerified: False)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_019_EmptyPricingCatalog
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_006_RejectsUnverifiedLimits(inputVerified: False, outputVerified: True, attemptVerified: True)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_011_InconsistentTotalRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_027_MatchesProviderIgnoringCase
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_002_IncludesAllProviderAttempts
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_016_NonCompletedUsagePriced(status: Cancelled)
+Passed	00:00:00.0090000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_011_RejectsExpiredPolicy
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_016_NonCompletedUsagePriced(status: Incomplete)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_016_NonCompletedUsagePriced(status: Failed)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_010_RejectsFuturePolicy
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_015_RejectsUnsupportedCurrency
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_013_PreservesCorrelation
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_012_AcceptsEffectiveDateBoundary
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.PricingRangeExceededIsUnsupported
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_004_ZeroUsageCostsZero
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_017_UnsupportedCurrency
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_005_MissingUsageIsUnknown(input: null, output: 500)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_005_MissingUsageIsUnknown(input: null, output: null)
+Passed	00:00:00.0030000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_022_ProducesDeterministicResults
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.FIN_CALC_005_MissingUsageIsUnknown(input: 1000, output: null)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.MissingOrUnsupportedTierIsNotPriced(requested: null, actual: null)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_019_PreservesSmallestSupportedCost
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.MissingOrUnsupportedTierIsNotPriced(requested: "Fast", actual: "Unsupported:provider-tier")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.MissingOrUnsupportedTierIsNotPriced(requested: "Standard", actual: "Unsupported:ConflictingResponseTiers")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_001_CalculatesSingleAttempt
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.UsageCostCalculatorTests.UsesActualTierOverRequestedTier
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_007_RejectsInvalidLimits(inputTokens: 1000, outputTokens: -1, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_007_RejectsInvalidLimits(inputTokens: -1, outputTokens: 500, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_007_RejectsInvalidLimits(inputTokens: 1000, outputTokens: 500, attempts: 0)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_007_RejectsInvalidLimits(inputTokens: 1000, outputTokens: 500, attempts: -1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_007_RejectsInvalidLimits(inputTokens: 1000, outputTokens: 0, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_002_EmptyCatalogRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_009_RejectsPolicyMismatch(provider: "Mock", model: "synthetic-model", tier: "Fast")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_009_RejectsPolicyMismatch(provider: "Mock", model: "other-model", tier: "Standard")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_009_RejectsPolicyMismatch(provider: "Mock", model: "synthetic-model", tier: "standard")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_009_RejectsPolicyMismatch(provider: "Other", model: "synthetic-model", tier: "Standard")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_006_MissingCachedRatePreserved
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_026_AllowsVerifiedZeroInputTokens
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_008_RejectsExceededPolicyLimits(inputTokens: 100001, outputTokens: 500, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "VerifiedAt", value: "invalid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_008_RejectsExceededPolicyLimits(inputTokens: 1000, outputTokens: 500, attempts: 4)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_008_RejectsExceededPolicyLimits(inputTokens: 1000, outputTokens: 10001, attempts: 1)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "CachedInputPricePerMillionTokens", value: "invalid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "SourceReference", value: "http://example.com")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_003_RejectsMissingPolicy
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "EffectiveFrom", value: "2026-01-01T00:00:00")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "InputPricePerMillionTokens", value: "invalid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_016_RejectsNegativeRate
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "OutputPricePerMillionTokens", value: "invalid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "EffectiveFrom", value: "invalid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "PricingId", value: "not-a-guid")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "Currency", value: "EUR")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_025_PreservesLargeFractionalCosts
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_004_InvalidPropertyRejected(property: "BillingProfile", value: "Unsupported")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_014_SupportsExplicitZeroCost
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_004_RejectsIncompleteBillingCoverage
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_008_DuplicateDefinitionRejected
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_013_AcceptsMaximumPolicyLimits
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_017_RejectsMissingApprovalReference
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_005_ExplicitZeroPreserved
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_020_RejectsEmptyRequestIdentity
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_007_NegativeRateRejectedByCatalog
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_021_RejectsUnsupportedRatePrecision
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_029_RejectsNullInput
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "EffectiveFrom")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "VerifiedAt")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.RequestCostBoundCalculatorTests.BOUND_024_CalculatesAbsoluteMaximumDomain
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "Currency")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "ApprovedBy")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "ProcessingTier")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "Model")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "SourceReference")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "ApprovalReference")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "InputPricePerMillionTokens")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "Provider")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "PricingId")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "ApprovedAt")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "BillingProfile")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "RequiresAdditionalBillingReconciliation")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_003_RequiredPropertyRejected(property: "OutputPricePerMillionTokens")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.ModelPricingConfigurationTests.FIN_CFG_001_LoadsValidPricing
+Passed	00:00:00.1300000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 502)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 504)
+Passed	00:00:00.0120000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 500)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 429)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 503)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_013_ZeroRetriesProducesOneSend(statusCode: 408)
+Passed	00:00:00.1080000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.PricedUnauthorizedOverridesFailActualApplicationStartup(model: "gpt-4o", tier: "Standard", expectedMessage: "Only the OpenAI model 'gpt-6-luna' is authorized.")
+Passed	00:00:00.0030000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.PricedUnauthorizedOverridesFailActualApplicationStartup(model: "gpt-6-luna", tier: "Fast", expectedMessage: "Only Standard OpenAI processing is authorized.")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.MissingSettingsAreRejected(model: " ", tier: "Standard", apiKey: "test-key", key: "OpenAI:Model")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.MissingSettingsAreRejected(model: "gpt-6-luna", tier: " ", apiKey: "test-key", key: "OpenAI:ProcessingTier")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.MissingSettingsAreRejected(model: null, tier: "Standard", apiKey: "test-key", key: "OpenAI:Model")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.MissingSettingsAreRejected(model: "gpt-6-luna", tier: "Standard", apiKey: null, key: "OpenAI:ApiKey")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.MissingSettingsAreRejected(model: "gpt-6-luna", tier: null, apiKey: "test-key", key: "OpenAI:ProcessingTier")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherRequestedTiersAreRejected(tier: "Fast")
+Passed	00:00:00.0110000	AgentEvaluationTests.Financial.OpenAIRetryPolicyTests.BND2B_014_ZeroRetriesAppliesToStreaming
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherRequestedTiersAreRejected(tier: "Standard ")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherRequestedTiersAreRejected(tier: "standard")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.OtherRequestedTiersAreRejected(tier: "unknown")
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIRuntimeAuthorizationTests.AuthorizedSettingsAreLoadedUnchanged
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_006_MissingConfigurationFailsStartup(model: "test-model", apiKey: null, missingKey: "OpenAI:ApiKey")
+Passed	00:00:00.0030000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_006_MissingConfigurationFailsStartup(model: "gpt-6-luna", apiKey: null, missingKey: "OpenAI:ApiKey")
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_006_MissingConfigurationFailsStartup(model: null, apiKey: "test-key", missingKey: "OpenAI:Model")
+Passed	00:00:00.0120000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_002_NoRawDefaultClientExists
+Passed	00:00:00.1820000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_009_ApplicationStartsWithoutPricingOverrides
+Passed	00:00:00.1140000	AgentEvaluationTests.Financial.FinancialCompositionTests.FIN_DI_003_UnknownModelNotPriced
+Passed	00:00:00.1840000	AgentEvaluationTests.Usage.UsageExceptionTests.USGH_010_ReportsAccountingFailure
+Passed	00:00:00.1840000	AgentEvaluationTests.Usage.UsageTrackingTests.RecordsNonStreamingProcessingTiers(actualTier: "standard", expectedTier: "standard")
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.UsageTrackingTests.RecordsNonStreamingProcessingTiers(actualTier: " ", expectedTier: null)
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.UsageTrackingTests.RecordsNonStreamingProcessingTiers(actualTier: null, expectedTier: null)
+Passed	00:00:00.1870000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.RecordsTierOnAbandonedStream
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ApplicationCompositionTests.FIN_CFG_009_ProductionCatalogLoadsConfiguredPricing
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_006_RecordsExecutionCorrelation
+Passed	00:00:00.1910000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_010_EnforcesNonStreamingOutputLimit(requested: 2048, expected: 2048)
+Passed	00:00:00.0080000	AgentEvaluationTests.Financial.FinancialCompositionTests.FIN_DI_002_ConfiguredModelPricingAvailable
+Passed	00:00:00.0230000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_010_EmployeeClientsResolve(employeeRole: "QAEngineer")
+Passed	00:00:00.0190000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.USG_010_RecordsAbandonedStream
+Passed	00:00:00.0170000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_010_EnforcesNonStreamingOutputLimit(requested: 512, expected: 512)
+Passed	00:00:00.0180000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_005_RecordsCancellation
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_010_EnforcesNonStreamingOutputLimit(requested: null, expected: 2048)
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_003_ZeroTokensRemainKnown
+Passed	00:00:00.0210000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_004_EachRoleHasOneClientRegistration(role: "SRE")
+Passed	00:00:00.0060000	AgentEvaluationTests.Financial.FinancialCompositionTests.FIN_DI_005_FuturePricingRejectsStartup
+Passed	00:00:00.0040000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_011_RejectsInvalidNonStreamingLimit(requested: 2049)
+Passed	00:00:00.0080000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_010_EmployeeClientsResolve(employeeRole: "CTO")
+Passed	00:00:00.0010000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_011_RejectsInvalidNonStreamingLimit(requested: -1)
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_008_RecordsEveryInvocationOnce
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_004_EachRoleHasOneClientRegistration(role: "CTO")
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_011_RejectsInvalidNonStreamingLimit(requested: 4096)
+Passed	00:00:00.0000000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_011_RejectsInvalidNonStreamingLimit(requested: 0)
+Passed	00:00:00.0350000	AgentEvaluationTests.Usage.UsageExceptionTests.USGH_012_PreservesStreamException
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_004_RecordsFailure
+Passed	00:00:00.2220000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_020_ApplicationClientHttp500SendsOnceAndThrowsProviderException
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_002_MissingUsageRemainsUnknown
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.UsageExceptionTests.USGH_009_PreservesProviderException
+Passed	00:00:00.0050000	AgentEvaluationTests.Financial.OutputTokenEnforcementTests.BND2B_012_RejectsCallerNativeFactory
+Passed	00:00:00.0110000	AgentEvaluationTests.Financial.FinancialCompositionTests.BND2B_015_ResolvesApprovedHostPolicy
+Passed	00:00:00.0080000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_004_EachRoleHasOneClientRegistration(role: "QAEngineer")
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_001_RecordsReportedTokenCounts
+Passed	00:00:00.0120000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_010_EmployeeClientsResolve(employeeRole: "SRE")
+Passed	00:00:00.0030000	AgentEvaluationTests.Usage.UsageExceptionTests.USGH_011_PreservesCancellation
+Passed	00:00:00.0250000	AgentEvaluationTests.Usage.UsageTrackingTests.USG_007_RecordsRequestedModelOverride
+Passed	00:00:00.0300000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_004_EachRoleHasOneClientRegistration(role: "SoftwareEngineer")
+Passed	00:00:00.0310000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_010_EmployeeClientsResolve(employeeRole: "SoftwareEngineer")
+Passed	00:00:00.0490000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.MultipleReports_UseSelectedAggregationMode(mode: Incremental, input: 60, output: 20, total: 80)
+Passed	00:00:00.2660000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_001_NonStreamingTier(providerTier: "fast", expectedTier: "Fast")
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_001_NonStreamingTier(providerTier: "priority", expectedTier: "Fast")
+Passed	00:00:00.0080000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_007_ExternalProviderRequestsAreBlocked
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_001_NonStreamingTier(providerTier: null, expectedTier: null)
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_001_NonStreamingTier(providerTier: "default", expectedTier: "Standard")
+Passed	00:00:00.1870000	AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_001_NonStreamingTier(providerTier: "flex", expectedTier: "Unsupported:flex")
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.MultipleReports_UseSelectedAggregationMode(mode: Cumulative, input: 30, output: 8, total: 38)
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_004_NativeFactoryRejected
+Passed	00:00:00.0460000	AgentEvaluationTests.Financial.FinancialCompositionTests.FIN_DI_004_UnknownConfiguredModelRejectsStartup
+Passed	00:00:00.0490000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_002_005_InvalidConfigurationFailsStartup(key: "Financial:Pricing:Entries:0:ProcessingTier", value: "Fast", expected: "No effective pricing definition exists")
+Passed	00:00:00.0130000	AgentEvaluationTests.Financial.CheckedInPricingStartupTests.FIN_CLOSE_011_ProviderRequestsAreRejected
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_005_ContextUsesSameInstance
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_002_005_InvalidConfigurationFailsStartup(key: "OpenAI:ProcessingTier", value: "Fast", expected: "Only Standard OpenAI processing is authorized.")
+Passed	00:00:00.0060000	AgentEvaluationTests.Financial.FinancialCompositionTests.BOUND_023_ResolvesActualCostBoundCalculator
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.USG_011_RecordsStreamingFailure
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_003_UnknownRoleCannotResolveClient(role: "UnauthorizedRole")
+Passed	00:00:00.0170000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_002_005_InvalidConfigurationFailsStartup(key: "OpenAI:ProcessingTier", value: null, expected: "Missing configuration: OpenAI:ProcessingTier")
+Passed	00:00:00.0150000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.RecordsAccumulatedStreamingTier(first: null, second: " ", third: null, expected: null)
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.RecordsAccumulatedStreamingTier(first: "standard", second: null, third: "standard", expected: "standard")
+Passed	00:00:00.0180000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_003_UnknownRoleCannotResolveClient(role: "writer")
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.RecordsAccumulatedStreamingTier(first: "standard", second: "priority", third: "standard", expected: "Unsupported:ConflictingResponseTiers")
+Passed	00:00:00.0190000	AgentEvaluationTests.Financial.FinancialCompositionTests.FIN_DI_001_ResolvesActualFinancialServices
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_002_005_InvalidConfigurationFailsStartup(key: "Financial:Pricing:Entries:0:ApprovedBy", value: null, expected: "ApprovedBy")
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_001_RoleClientIsTracked(role: "SoftwareEngineer")
+Passed	00:00:00.0080000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.MultipleReports_DefaultModeWarnsAndLeavesUsageUnknown
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_001_RoleClientIsTracked(role: "CTO")
+Passed	00:00:00.3120000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-001", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Unauthorized employee role")
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_001_RoleClientIsTracked(role: "QAEngineer")
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.USG_012_RecordsStreamingCancellation
+Passed	00:00:00.0020000	AgentEvaluationTests.Usage.StreamingUsageTrackingTests.USG_009_RecordsCompletedStream
+Passed	00:00:00.0030000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-002", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Unauthorized employee role")
+Passed	00:00:00.0030000	AgentEvaluationTests.Usage.ApplicationCompositionTests.USGH_001_RoleClientIsTracked(role: "SRE")
+Passed	00:00:00.1580000	AgentEvaluationTests.Usage.FunctionInvocationUsageTests.USGH_008_RecordsEveryToolLoopModelCall
+Passed	00:00:00.0040000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-003", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Unauthorized employee role")
+Passed	00:00:00.0050000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-004", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "maximum assignment count")
+Passed	00:00:00.0570000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_002_StreamingTier(firstTier: "default", finalTier: "default", expectedTier: "Standard")
+Passed	00:00:00.2610000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_003_EmployeeFailure_IsRecorded
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_002_StreamingTier(firstTier: "priority", finalTier: "priority", expectedTier: "Fast")
+Passed	00:00:00.0030000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-005", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Invalid assignment sequence")
+Passed	00:00:00.2620000	AgentEvaluationTests.Delegation.DelegationExecutionTests.ExecuteAsync_ValidPlan_CompletesAssignments
+Passed	00:00:00.0000000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_002_StreamingTier(firstTier: "default", finalTier: "priority", expectedTier: "Unsupported:ConflictingResponseTiers")
+Passed	00:00:00.3310000	AgentEvaluationTests.Usage.DelegationUsageIntegrationTests.USG_018_DelegationUsageIsCorrelated
+Passed	00:00:00.0140000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_005_OriginalOptionsNotMutated
+Passed	00:00:00.0440000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_018_StreamingCallerRequests512
+Passed	00:00:00.2330000	AgentEvaluationTests.Delegation.DelegationIsolationTests.DEL_REL_008_Executions_RemainIndependent
+Passed	00:00:00.0010000	AgentEvaluationTests.Usage.OpenAIProcessingTierTests.FIN_OAI_003_ModelOverrideRejected
+Passed	00:00:00.0170000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-006", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Invalid assignment sequence")
+Passed	00:00:00.0180000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_006_PlanningFailure_StopsExecution
+Passed	00:00:00.2330000	AgentEvaluationTests.Delegation.DelegationCancellationTests.DEL_REL_005_Cancellation_StopsExecution
+Passed	00:00:00.0030000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-007", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Assignment title or objective is missing")
+Passed	00:00:00.0030000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_007_AssessmentFailure_IsPropagated
+Passed	00:00:00.0010000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_001_InvalidObjective_Rejects(objective: "")
+Passed	00:00:00.0000000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_001_InvalidObjective_Rejects(objective: "   ")
+Passed	00:00:00.0260000	AgentEvaluationTests.Delegation.DelegationExecutionTests.ExecuteAsync_ValidPlan_PreservesOrder
+Passed	00:00:00.0050000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-008", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = True, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "Valid acceptance criteria are required")
+Passed	00:00:00.0010000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_002_OversizedObjective_Rejects
+Passed	00:00:00.0040000	AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees(evaluationId: "DEL-VAL-009", plan: DelegationPlan { Objective = Investigate website failure., Rationale = Deterministic evaluation plan., RequiresDelegation = False, Assignments = Organization.Contracts.Models.Delegation.EmployeeAssignment[] }, expectedError: "delegation plan is inconsistent")
+Passed	00:00:00.0040000	AgentEvaluationTests.Delegation.DelegationExecutionTests.ExecuteAsync_NoDelegation_InvokesOnlyCto
+Passed	00:00:00.0050000	AgentEvaluationTests.Delegation.DelegationFailureTests.DEL_REL_004_Failure_StopsLaterAssignments
+Passed	00:00:00.0040000	AgentEvaluationTests.Delegation.DelegationValidationTests.DEL_VAL_010_ValidEmptyPlan_IsAccepted
+Passed	00:00:00.0040000	AgentEvaluationTests.Delegation.DelegationExecutionTests.ExecuteAsync_PassesPreviousEmployeeResults
+Passed	00:00:00.3130000	AgentEvaluationTests.Usage.WorkflowHttpIntegrationTests.IncidentEndpointRestoresContextWhenWorkflowFails
+Passed	00:00:00.0509999	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_MAF_003_FunctionLoopEnforcesEveryRequest
+Passed	00:00:00.4050000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_003_UnknownCostReturned
+Passed	00:00:00.0080000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_MAF_001_RealAgentEnforcesTier
+Passed	00:00:00.0260000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_008_EndpointUnavailableInProduction
+Passed	00:00:00.0260000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_019_StreamingCallerRequests2049IsRejectedWithoutSending
+Passed	00:00:00.0160000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_004_MixedCostsReturned
+Passed	00:00:00.0840000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_002_EstimatedCostReturned
+Passed	00:00:00.0140000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_006_EmptyExecutionReturns400
+Passed	00:00:00.4930000	AgentEvaluationTests.Usage.WorkflowUsageTests.USGH_007_WorkflowUsageIsCorrelated
+Passed	00:00:00.1280000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_MAF_004_SequentialWorkflowEnforcesEveryRequest
+Passed	00:00:00.0130000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_005_UnknownExecutionReturns404
+Passed	00:00:00.0160000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_022_AllFourKeyedClientsResolveInOneApplicationInstance
+Passed	00:00:00.0190000	AgentEvaluationTests.Usage.WorkflowUsageTests.USGH_006_ActualAgentRecordsUsage(role: "QAEngineer")
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_023_ApplicationClientOverridesRetryEnabledHostOptions
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.WorkflowUsageTests.USGH_006_ActualAgentRecordsUsage(role: "SRE")
+Passed	00:00:00.0040000	AgentEvaluationTests.Usage.WorkflowUsageTests.USGH_006_ActualAgentRecordsUsage(role: "SoftwareEngineer")
+Passed	00:00:00.0280000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_001_CalculatedCostReturned
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_017_NonStreamingCallerRequests2049IsRejectedWithoutSending
+Passed	00:00:00.0030000	AgentEvaluationTests.Usage.WorkflowUsageTests.USGH_006_ActualAgentRecordsUsage(role: "CTO")
+Passed	00:00:00.2110000	AgentEvaluationTests.Usage.WorkflowHttpIntegrationTests.IncidentEndpointCreatesAndReturnsCorrelatedExecution
+Passed	00:00:00.0150000	AgentEvaluationTests.Financial.FinancialEndpointTests.FIN_HTTP_007_CompleteCostTotalIsAbsent
+Passed	00:00:00.0140000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_MAF_002_StructuredOutputEnforcesTier
+Passed	00:00:00.0110000	AgentEvaluationTests.Usage.WorkflowHttpIntegrationTests.DevUiIsNotMappedInDevelopment
+Passed	00:00:00.0180000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_024_StreamingCallerWithoutLimitUses2048
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_016_NonStreamingCallerRequests512
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.BND2B_021_ApplicationStreamingClientHttp503SendsOnceAndThrowsProviderException
+Passed	00:00:00.0060000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_001_KeyedRolesUseTrackedProviderChain(role: "CTO")
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_001_KeyedRolesUseTrackedProviderChain(role: "QAEngineer")
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_001_KeyedRolesUseTrackedProviderChain(role: "SoftwareEngineer")
+Passed	00:00:00.0050000	AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.FIN_COMP_001_KeyedRolesUseTrackedProviderChain(role: "SRE")

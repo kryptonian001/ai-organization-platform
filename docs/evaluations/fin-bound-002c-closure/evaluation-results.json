@@ -1,0 +1,117 @@
+{
+  "evaluation": "FIN-BOUND-002C independent closure evaluation",
+  "date": "2026-12-11",
+  "branch": "feature/fin-bound-002c",
+  "commit": "1baf80bdda3be595698cfdccef4c9e3a7eb8e481",
+  "determination": "Partial",
+  "formalClosureEligible": false,
+  "worktree": {
+    "dirtyAtStart": true,
+    "initialStateEvidence": "initial-state.log",
+    "evaluationChangedProductionSource": false,
+    "evaluationChangedTests": false,
+    "evaluationChangedConfiguration": false,
+    "evaluationChangedDependencies": false,
+    "evaluationAddedOnlyEvidenceUnderRequestedDirectory": true
+  },
+  "restore": {
+    "command": "dotnet restore src/AIOrganizationPlatform.slnx",
+    "succeeded": true,
+    "result": "All projects are up-to-date",
+    "log": "restore.log"
+  },
+  "build": {
+    "command": "dotnet build src/AIOrganizationPlatform.slnx --no-restore",
+    "succeeded": true,
+    "warnings": 0,
+    "errors": 0,
+    "log": "build.log"
+  },
+  "tests": {
+    "command": "dotnet test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-restore --output Detailed --show-test-results all",
+    "runner": "Microsoft.Testing.Platform",
+    "discoveredInventoryEntries": 426,
+    "executedNamedCases": 434,
+    "passed": 434,
+    "failed": 0,
+    "skipped": 0,
+    "discoveryDifference": "One generic data-driven delegation method in discovery expands to nine named executions; net execution increase is eight.",
+    "detailedOutput": "executed-tests.log",
+    "inventory": "discovered-tests.json"
+  },
+  "regression": {
+    "preRemediationNamedExecutions": 391,
+    "retainedExactNames": 391,
+    "missingNames": 0,
+    "additionalExecutions": 43,
+    "currentRunMatchesR1FinalNameSet": true,
+    "historicalArchitectureRename": {
+      "from": "ProviderRegistrationUsesInjectedTransportAndEnforcesTier",
+      "to": "ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier",
+      "equivalentCoverage": [
+        "synthetic response text",
+        "request and tier assertions",
+        "no unkeyed application IChatClient",
+        "terminal-handler injection beneath mandatory gate"
+      ]
+    },
+    "historical354RunIndependentlyReproduced": false,
+    "reconciliation": "named-regression-reconciliation.txt"
+  },
+  "dependencies": {
+    "targetFramework": "net10.0",
+    "microsoftAgentFramework": "1.28.0",
+    "openAI": "2.14.0",
+    "microsoftExtensionsAIOpenAI": "10.11.0",
+    "microsoftExtensionsAIAbstractions": "11.0.1",
+    "systemClientModelProduction": "1.15.0",
+    "systemClientModelTests": "1.15.0",
+    "r1IntroducedUnauthorizedDependencyChanges": false,
+    "packageDiffAssessment": "Only formatting-only package-reference layout change in Organization.Application.csproj; no version or dependency change.",
+    "productionEvidence": "production-packages.log",
+    "testEvidence": "test-packages.log",
+    "graphEvidence": "dependency-graph-evidence.log"
+  },
+  "security": {
+    "confirmedClosureBlockingFindings": 1,
+    "finding": {
+      "id": "F002C-02-R1",
+      "severity": "Medium",
+      "confidence": 9,
+      "summary": "tool_choice is allowlisted but not validated; unsupported choice payloads can pass the configured gate.",
+      "source": "src/AI.OpenAI/Transport/OpenAIRequestValidator.cs:20-23,169-172,269-296",
+      "closureBlocking": true
+    },
+    "configuredPathGated": true,
+    "processWideIsolationEstablished": false,
+    "syntheticRedirectProvesPhysicalSocketBehavior": false
+  },
+  "externalActivity": {
+    "providerRequestAttempts": 0,
+    "liveProviderRequests": 0,
+    "apiExpenditureUsd": 0.0,
+    "providerTrafficInTests": "Synthetic terminal handlers or rejecting guards only"
+  },
+  "issues": {
+    "parentIssue19": "open",
+    "subIssue101": "open",
+    "modifiedOrClosed": false
+  },
+  "originalDeficiencies": [
+    { "id": "F002C-01", "status": "Closed" },
+    { "id": "F002C-02", "status": "Partially remediated" },
+    { "id": "F002C-03", "status": "Closed within configured application composition" },
+    { "id": "F002C-04", "status": "Closed within documented scope-level semantics" },
+    { "id": "F002C-05", "status": "Closed" },
+    { "id": "F002C-06", "status": "Closed with bounded evidence" },
+    { "id": "F002C-07", "status": "Reconciled with documented limitation" }
+  ],
+  "requiredArtifacts": [
+    "evaluation-report.md",
+    "identified-deficiencies.md",
+    "evaluation-results.json",
+    "transport-security-assessment.md",
+    "fin-bound-002c-closure-evaluation-brief.md",
+    "named-regression-reconciliation.txt"
+  ]
+}

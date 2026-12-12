@@ -1,0 +1,89 @@
+﻿FIN-BOUND-002C-R2 named regression reconciliation
+Baseline reference: docs/evaluations/fin-bound-002c-r1/post-remediation-named-test-output.log
+Current execution source: docs/evaluations/fin-bound-002c-r2/executed-tests.log
+Current discovery source: docs/evaluations/fin-bound-002c-r2/discovered-tests.json
+
+Baseline named executions: 434
+Current named execution records parsed: 479
+Current unique execution names: 479
+Current discovered test entries: 471
+Retained baseline names: 434 / 434
+Missing baseline names: 0
+Renamed baseline executions: none detected
+Added unique execution names: 45
+R2-prefixed execution records: 45
+R2 execution counts:
+  GATE_R2_001: 8
+  GATE_R2_002: 24
+  GATE_R2_003: 4
+  GATE_R2_004: 5
+  GATE_R2_005: 1
+  GATE_R2_006: 1
+  GATE_R2_007: 1
+  GATE_R2_008: 1
+Missing names:
+  (none)
+Added names:
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "\"auto\"", includeTools: False)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "\"auto\"", includeTools: True)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "\"none\"", includeTools: False)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "\"none\"", includeTools: True)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "\"required\"", includeTools: True)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, includeTools: True)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: null, includeTools: False)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_001_SupportedToolChoicesAreAccepted(choice: null, includeTools: True)
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "[]", reason: "Invalid tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "\"\"", reason: "Unsupported tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "\"AUTO\"", reason: "Unsupported tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "\"unsupported\"", reason: "Unsupported tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"computer_use_preview\"}", reason: "Only function tool choices are supported.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":[]}", reason: "Invalid function tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\" \"}}", reason: "Invalid function tool choice name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"\"}}", reason: "Invalid function tool choice name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, reason: "Duplicate JSON property.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"SYNTHETIC_T"···, reason: "Selected function tool is not declared.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, reason: "Unsupported function tool choice property.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, reason: "Unsupported tool choice property.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":\"unknown_too"···, reason: "Selected function tool is not declared.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{\"name\":42}}", reason: "Invalid function tool choice name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":{}}", reason: "Invalid function tool choice name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"function\":null}", reason: "Invalid function tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\",\"type\":\"function\",\"function\":{\""···, reason: "Duplicate JSON property.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"function\"}", reason: "Invalid function tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{\"type\":\"web_search\"}", reason: "Only function tool choices are supported.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "{}", reason: "Only function tool choices are supported.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "42", reason: "Invalid tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "false", reason: "Invalid tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "null", reason: "Invalid tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_002_InvalidToolChoicesAreRejected(choice: "true", reason: "Invalid tool choice.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_003_ChoiceRequiresDeclaredFunctions(choice: "\"required\"", tools: "[]", reason: "Required tool choice requires function tools.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_003_ChoiceRequiresDeclaredFunctions(choice: "\"required\"", tools: null, reason: "Required tool choice requires function tools.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_003_ChoiceRequiresDeclaredFunctions(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, tools: "[]", reason: "Selected function tool is not declared.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_003_ChoiceRequiresDeclaredFunctions(choice: "{\"type\":\"function\",\"function\":{\"name\":\"synthetic_t"···, tools: null, reason: "Selected function tool is not declared.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_004_InvalidFunctionDeclarationsAreRejected(tools: "[{\"type\":\"function\",\"function\":{\"name\":\" \"}}]", reason: "Invalid function tool name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_004_InvalidFunctionDeclarationsAreRejected(tools: "[{\"type\":\"function\",\"function\":{\"name\":\"\"}}]", reason: "Invalid function tool name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_004_InvalidFunctionDeclarationsAreRejected(tools: "[{\"type\":\"function\",\"function\":{\"name\":\"synthetic_"···, reason: "Duplicate function tool name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_004_InvalidFunctionDeclarationsAreRejected(tools: "[{\"type\":\"function\",\"function\":{\"name\":42}}]", reason: "Invalid function tool name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_004_InvalidFunctionDeclarationsAreRejected(tools: "[{\"type\":\"function\",\"function\":{}}]", reason: "Invalid function tool name.")
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_005_RejectedChoiceDoesNotConsumeAuthorization
+AgentEvaluationTests.Security.OpenAIRequestGateRemediationTests.GATE_R2_006_SerializationExceptionRemainsPrimary
+AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.GATE_R2_007_ApplicationAcceptsAutomaticToolChoice
+AgentEvaluationTests.Usage.ProcessingTierCompositionIntegrationTests.GATE_R2_008_ApplicationRejectsUndeclaredFunctionChoice
+Discovery/execution note: MTP list-tests reports discovered test cases; detailed execution output counts individual result records. Current count exceeds discovery by 8 executions, with 0 skips; baseline artifacts report 426 discovery entries and 434 executions, a like-for-like eight-execution difference.
+
+Discovery/execution count reconciliation:
+Discovery/execution reconciliation detail
+MTP --list-tests entries: 471. Executed detailed result records: 479. Difference: +8 executions.
+One discovered method, AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees, expands to nine InlineData executions (DEL-VAL-001 through DEL-VAL-009). --list-tests outputs one generic method entry for it, while the actual run reports nine parameterized result names; this creates the +8 difference.
+The same baseline distinction is present in prior R1 evidence: 426 discovery entries and 434 executed results (+8). The difference is not a skip or failure; all nine expanded executions passed in the current run.
+
+R2 inventory actual executions by family:
+Added unique execution names: 45
+R2-prefixed execution records: 45
+R2 execution counts:
+  GATE_R2_001: 8
+  GATE_R2_002: 24
+  GATE_R2_003: 4
+  GATE_R2_004: 5
+  GATE_R2_005: 1
+  GATE_R2_006: 1

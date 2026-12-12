@@ -1,0 +1,11 @@
+Test inventory and execution reconciliation
+
+MTP --list-tests json inventory entries: 426
+Detailed named executions: 434
+Passed: 434
+Failed: 0
+Skipped: 0
+
+Difference explanation verified by exact display-name comparison: discovery contains one generic entry for AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees. Execution expands it into nine named data cases (DEL-VAL-001 through DEL-VAL-009). Thus the number of named executions is eight greater than the inventory-entry count.
+
+All current run names are unique and match the R1 final named set. Full output is in discovered-tests.json and executed-tests.log.

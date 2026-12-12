@@ -1,0 +1,49 @@
+FIN-BOUND-002C-R1 relevant change summary
+
+Branch/HEAD at remediation start (from preliminary review): feature/fin-bound-002c / 1baf80bdda3be595698cfdccef4c9e3a7eb8e481.
+The worktree was already dirty from earlier FIN-BOUND-002C work. R1 did not revert or overwrite unrelated developer changes.
+
+R1 production files:
+- src/AI.OpenAI/Transport/OpenAIRequestGateHandler.cs
+- src/AI.OpenAI/Transport/OpenAIRequestValidator.cs
+- src/Agents.Runtime/Context/ProviderRequestAuthorizationContext.cs
+
+R1 test files:
+- tests/AgentEvaluationTests/Security/OpenAIRequestGateTests.cs
+- tests/AgentEvaluationTests/Security/OpenAIRequestGateRemediationTests.cs (new)
+- tests/AgentEvaluationTests/Security/ProviderRequestAuthorizationRemediationTests.cs (new)
+- tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs
+
+R1 deliverables and generated evidence are in this directory. No dependency manifest was changed by R1. No commit/push was performed. For the precise workspace status and tracked diff totals, use `git status --short` and `git diff --stat`; the tracked diff contains earlier task changes as well and is not an isolated R1 patch.
+
+--- Captured current status (includes pre-existing dirty worktree) ---
+ M src/AI.OpenAI/OpenAIProcessingTierChatClient.cs
+ M src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs
+ M src/Agents.Runtime/Middleware/UsageTrackingChatClient.cs
+ M src/Agents.WebAPI/Program.cs
+ M src/Organization.Application/Organization.Application.csproj
+ M tests/AgentEvaluationTests/Architecture/ProviderCompositionArchitectureTests.cs
+ M tests/AgentEvaluationTests/Financial/CheckedInPricingStartupTests.cs
+ M tests/AgentEvaluationTests/Infrastructure/CheckedInPricingWebApplicationFactory.cs
+ M tests/AgentEvaluationTests/Infrastructure/SyntheticIntegrationTestHost.cs
+ M tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs
+?? scripts/build_and_acceptance.ps1
+?? src/AI.OpenAI/Transport/
+?? src/Agents.Runtime/Context/ProviderRequestAuthorizationContext.cs
+?? src/Organization.Application/Exceptions/ProviderRequestRejectedException.cs
+?? src/Organization.Application/Interfaces/Security/
+?? src/Organization.Contracts/Security/
+?? tests/AgentEvaluationTests/Security/
+
+--- Tracked diff stat (includes prior task changes; untracked files are listed in status only) ---
+ src/AI.OpenAI/OpenAIProcessingTierChatClient.cs    |  12 +
+ src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs |  40 +-
+ .../Middleware/UsageTrackingChatClient.cs          |  85 ++-
+ src/Agents.WebAPI/Program.cs                       |  20 +-
+ .../Organization.Application.csproj                |  19 +-
+ .../ProviderCompositionArchitectureTests.cs        |  36 +-
+ .../Financial/CheckedInPricingStartupTests.cs      |   2 +-
+ .../CheckedInPricingWebApplicationFactory.cs       |  58 +-
+ .../Infrastructure/SyntheticIntegrationTestHost.cs |  31 +-
+ .../ProcessingTierCompositionIntegrationTests.cs   | 611 ++++++++++++++++++++-
+ 10 files changed, 802 insertions(+), 112 deletions(-)

@@ -1,0 +1,86 @@
+{
+  "evaluation": "FIN-BOUND-002B-R2",
+  "date": "2026-12-10",
+  "branch": "feature/fin-bound-002",
+  "commit": "f0250491a3afee7ef4457aa3073949bd88319872",
+  "workingTreeDirtyAtStart": true,
+  "worktreeInventory": "worktree-status.txt",
+  "evaluationModifiedProductionTestsDependenciesOrConfiguration": false,
+  "evaluationCommittedOrPushed": false,
+  "build": {
+    "command": "dotnet build src\\AIOrganizationPlatform.slnx --no-restore --nologo --verbosity minimal",
+    "passed": true,
+    "warnings": 0,
+    "errors": 0,
+    "log": "build.log"
+  },
+  "tests": {
+    "runner": "Microsoft.Testing.Platform",
+    "discovered": 346,
+    "executed": 354,
+    "passed": 354,
+    "failed": 0,
+    "skipped": 0,
+    "durationSeconds": 1.852,
+    "baselineR1TrxExecutions": 354,
+    "baselineR1InventoryExecutions": 354,
+    "baselineTrxInventoryDifferences": 0,
+    "baselineNamesMissing": 0,
+    "newNames": 0,
+    "discoveryDifference": "Nine-row MemberData theory is listed once by discovery and expands to nine executions, net eight.",
+    "executionInventory": "executed-tests.txt",
+    "reconciliation": "regression-reconciliation.txt",
+    "trx": "test-results/fin-bound-002b-r2.trx",
+    "log": "test-run.log"
+  },
+  "R1-01": {
+    "status": "Closed",
+    "startAndEndExplicitlyNonDefault": true,
+    "orderingAndNonnegativeDurationAsserted": true,
+    "exactWallClockAccuracyVerified": false
+  },
+  "F002B-01": {
+    "status": "Remains closed",
+    "actualApplicationRecorder": true,
+    "previousRecordAssertionsRetained": true,
+    "bothFailureScenariosPassed": true,
+    "correlation": "Isolated host with one call, one send and one recorder entry; no ID-to-HTTP-header assertion."
+  },
+  "F002B-02": {
+    "status": "Partially remediated / open",
+    "sourceDeclarationCount": 1,
+    "applicationFileAndNamespaceCorrect": true,
+    "oldAdapterFilePhysicallyAbsent": true,
+    "obsoleteCompileRemoveEntryRemoved": false,
+    "adapterReferencesApplication": true,
+    "applicationOpenAiSdkDependency": false,
+    "projectReferenceCycles": false,
+    "policyBehaviorAndHostMaximum2048Preserved": true
+  },
+  "F002B-05": {
+    "status": "Investigated; production graph behavioral parity unverified",
+    "productionWebApiSystemClientModel": "1.15.0",
+    "adapterSystemClientModel": "1.15.0",
+    "testSystemClientModel": "1.16.0",
+    "versionSource": "AgentEvaluationTests -> Microsoft.Agents.AI.OpenAI 1.28.0 -> System.ClientModel >= 1.16.0",
+    "identifiedDirectStaticUsesOfAgentsAiOpenAiPackage": [],
+    "appearsRemovalCandidate": true,
+    "safeRemovalVerified": false,
+    "productionAndTestBehaviorEquivalent": "Unverified",
+    "options": ["Review removal if unnecessary", "Review version alignment if required", "Synthetic verification using isolated production dependency graph"],
+    "assessment": "test-dependency-usage-assessment.md"
+  },
+  "financialAndSecurity": {
+    "observedExternalProviderRequestAttempts": 0,
+    "requestObservationLimitation": "Synthetic transports and guards; no independent host-wide network audit",
+    "apiExpenditureUsd": 0.0,
+    "liveProviderEnforcement": "Unverified",
+    "completeMediationAndAttemptBounds": "Not established",
+    "billingCoverageAndAtomicBudget": "Not established"
+  },
+  "readyForUnconditionalClosure": false,
+  "finBound002c": "Independent planning and implementation may begin; do not assume unresolved controls or evidence are closed.",
+  "report": "evaluation-report.md",
+  "deficiencies": "identified-deficiencies.md",
+  "brief": "fin-bound-002b-r2-evaluation-brief.md"
+}

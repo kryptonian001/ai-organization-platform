@@ -1,0 +1,7 @@
+﻿src\Agents.WebAPI assets=System.ClientModel/1.15.0
+src\AI.OpenAI assets=System.ClientModel/1.15.0
+tests\AgentEvaluationTests assets=System.ClientModel/1.15.0
+src\Agents.WebAPI\bin\Debug\net10.0\Agents.WebAPI.deps.json deps=System.ClientModel/1.15.0
+tests\AgentEvaluationTests\bin\Debug\net10.0\AgentEvaluationTests.deps.json deps=System.ClientModel/1.15.0
+src\Agents.WebAPI\bin\Debug\net10.0\System.ClientModel.dll product=1.15.0+6366473d5584b140bda80ddd1120c2f67e5d2658
+tests\AgentEvaluationTests\bin\Debug\net10.0\System.ClientModel.dll product=1.15.0+6366473d5584b140bda80ddd1120c2f67e5d2658

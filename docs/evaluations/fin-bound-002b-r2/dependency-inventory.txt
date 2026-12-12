@@ -1,0 +1,254 @@
+﻿### src\Agents.WebAPI\Agents.WebAPI.csproj
+Project 'Agents.WebAPI' has the following package references
+   [net10.0]: 
+   Top-level Package                           Requested                 Resolved               
+   > Microsoft.Agents.AI                       1.28.0                    1.28.0                 
+   > Microsoft.Agents.AI.DevUI                 1.13.0-preview.260703.1   1.13.0-preview.260703.1
+   > Microsoft.Agents.AI.Hosting               1.13.0-preview.260703.1   1.13.0-preview.260703.1
+   > Microsoft.Agents.AI.Workflows             1.28.0                    1.28.0                 
+   > Microsoft.Extensions.AI.Abstractions      11.0.1                    11.0.1                 
+   > OpenTelemetry.Api                         1.21.0                    1.21.0                 
+
+   Transitive Package                                  Resolved             
+   > Google.Protobuf                                   3.30.2               
+   > Microsoft.Agents.AI.Abstractions                  1.28.0               
+   > Microsoft.Agents.AI.Hosting.OpenAI                1.13.0-alpha.260703.1
+   > Microsoft.Extensions.AI                           10.11.0              
+   > Microsoft.Extensions.AI.Evaluation                10.11.0              
+   > Microsoft.Extensions.AI.OpenAI                    10.11.0              
+   > Microsoft.Extensions.Compliance.Abstractions      10.10.0              
+   > Microsoft.Extensions.VectorData.Abstractions      10.10.0              
+   > Microsoft.ML.Tokenizers                           2.0.0                
+   > OpenAI                                            2.14.0               
+   > System.ClientModel                                1.15.0               
+   > System.Diagnostics.DiagnosticSource               11.0.0               
+   > System.Memory.Data                                10.0.9               
+   > System.Numerics.Tensors                           10.0.13              
+
+Project 'Agents.WebAPI' has the following dependency graph(s) for 
+'System.ClientModel':
+
+  [net10.0]                                                                     
+  ├── AI.OpenAI                                                                 
+  │   ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.11.0)                   
+  │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                         
+  │   │       └── System.ClientModel@1.15.0 (>= 1.15.0)                         
+  │   └── OpenAI@2.14.0 (>= 2.14.0)                                             
+  │       └── System.ClientModel@1.15.0 (>= 1.15.0)                             
+  └── Microsoft.Agents.AI.DevUI@1.13.0-preview.260703.1 (>=                     
+      1.13.0-preview.260703.1)                                                  
+      ├── Microsoft.Agents.AI.Hosting.OpenAI@1.13.0-alpha.260703.1 (>=          
+      │   1.13.0-alpha.260703.1)                                                
+      │   ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.6.0)                
+      │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                     
+      │   │       └── System.ClientModel@1.15.0 (>= 1.15.0)                     
+      │   ├── OpenAI@2.14.0 (>= 2.10.0)                                         
+      │   │   └── System.ClientModel@1.15.0 (>= 1.15.0)                         
+      │   └── System.ClientModel@1.15.0 (>= 1.14.0)                             
+      ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.6.0)                    
+      │   └── OpenAI@2.14.0 (>= 2.14.0)                                         
+      │       └── System.ClientModel@1.15.0 (>= 1.15.0)                         
+      ├── OpenAI@2.14.0 (>= 2.10.0)                                             
+      │   └── System.ClientModel@1.15.0 (>= 1.15.0)                             
+      └── System.ClientModel@1.15.0 (>= 1.14.0)                                 
+
+### src\AI.OpenAI\AI.OpenAI.csproj
+Project 'AI.OpenAI' has the following package references
+   [net10.0]: 
+   Top-level Package                           Requested   Resolved
+   > Microsoft.Extensions.AI.Abstractions      11.0.1      11.0.1  
+   > Microsoft.Extensions.AI.OpenAI            10.11.0     10.11.0 
+   > OpenAI                                    2.14.0      2.14.0  
+
+   Transitive Package                                           Resolved
+   > Google.Protobuf                                            3.30.2  
+   > Microsoft.Agents.AI                                        1.28.0  
+   > Microsoft.Agents.AI.Abstractions                           1.28.0  
+   > Microsoft.Agents.AI.Workflows                              1.28.0  
+   > Microsoft.Extensions.AI                                    10.11.0 
+   > Microsoft.Extensions.AI.Evaluation                         10.11.0 
+   > Microsoft.Extensions.Caching.Abstractions                  10.0.13 
+   > Microsoft.Extensions.Compliance.Abstractions               10.10.0 
+   > Microsoft.Extensions.Configuration.Abstractions            10.0.9  
+   > Microsoft.Extensions.DependencyInjection.Abstractions      10.0.13 
+   > Microsoft.Extensions.Diagnostics.Abstractions              10.0.9  
+   > Microsoft.Extensions.FileProviders.Abstractions            10.0.9  
+   > Microsoft.Extensions.FileSystemGlobbing                    10.0.12 
+   > Microsoft.Extensions.Hosting.Abstractions                  10.0.9  
+   > Microsoft.Extensions.Logging.Abstractions                  10.0.13 
+   > Microsoft.Extensions.ObjectPool                            10.0.12 
+   > Microsoft.Extensions.Options                               10.0.9  
+   > Microsoft.Extensions.Primitives                            10.0.13 
+   > Microsoft.Extensions.VectorData.Abstractions               10.10.0 
+   > Microsoft.ML.Tokenizers                                    2.0.0   
+   > OpenTelemetry.Api                                          1.21.0  
+   > System.ClientModel                                         1.15.0  
+   > System.Diagnostics.DiagnosticSource                        11.0.0  
+   > System.Memory.Data                                         10.0.9  
+   > System.Numerics.Tensors                                    10.0.13 
+
+Project 'AI.OpenAI' has the following dependency graph(s) for 
+'System.ClientModel':
+
+  [net10.0]                                                                     
+  ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.11.0)                       
+  │   └── OpenAI@2.14.0 (>= 2.14.0)                                             
+  │       └── System.ClientModel@1.15.0 (>= 1.15.0)                             
+  └── OpenAI@2.14.0 (>= 2.14.0)                                                 
+      └── System.ClientModel@1.15.0 (>= 1.15.0)                                 
+
+### src\Organization.Application\Organization.Application.csproj
+Project 'Organization.Application' has the following package references
+   [net10.0]: 
+   Top-level Package                           Requested   Resolved
+   > Microsoft.Agents.AI                       1.28.0      1.28.0  
+   > Microsoft.Agents.AI.Workflows             1.28.0      1.28.0  
+   > Microsoft.Extensions.AI.Abstractions      11.0.1      11.0.1  
+   > OpenTelemetry.Api                         1.21.0      1.21.0  
+
+   Transitive Package                                           Resolved
+   > Google.Protobuf                                            3.30.2  
+   > Microsoft.Agents.AI.Abstractions                           1.28.0  
+   > Microsoft.Extensions.AI                                    10.11.0 
+   > Microsoft.Extensions.AI.Evaluation                         10.11.0 
+   > Microsoft.Extensions.Caching.Abstractions                  10.0.13 
+   > Microsoft.Extensions.Compliance.Abstractions               10.10.0 
+   > Microsoft.Extensions.DependencyInjection.Abstractions      10.0.13 
+   > Microsoft.Extensions.FileSystemGlobbing                    10.0.12 
+   > Microsoft.Extensions.Logging.Abstractions                  10.0.13 
+   > Microsoft.Extensions.ObjectPool                            10.0.12 
+   > Microsoft.Extensions.Primitives                            10.0.13 
+   > Microsoft.Extensions.VectorData.Abstractions               10.10.0 
+   > Microsoft.ML.Tokenizers                                    2.0.0   
+   > System.Diagnostics.DiagnosticSource                        11.0.0  
+   > System.Numerics.Tensors                                    10.0.13 
+
+Project 'Organization.Application' does not have a dependency on 
+'System.ClientModel'.
+### tests\AgentEvaluationTests\AgentEvaluationTests.csproj
+Project 'AgentEvaluationTests' has the following package references
+   [net10.0]: 
+   Top-level Package                           Requested   Resolved
+   > coverlet.collector                        10.1.1      10.1.1  
+   > Microsoft.Agents.AI                       1.28.0      1.28.0  
+   > Microsoft.Agents.AI.OpenAI                1.28.0      1.28.0  
+   > Microsoft.Agents.AI.Workflows             1.28.0      1.28.0  
+   > Microsoft.AspNetCore.Mvc.Testing          10.0.0      10.0.0  
+   > Microsoft.Extensions.AI.Abstractions      11.0.1      11.0.1  
+   > Microsoft.NET.Test.Sdk                    18.12.0     18.12.0 
+   > Moq                                       4.21.0      4.21.0  
+   > OpenTelemetry.Api                         1.21.0      1.21.0  
+   > xunit.runner.visualstudio                 4.0.2       4.0.2   
+   > xunit.v3                                  4.0.4       4.0.4   
+
+   Transitive Package                                             Resolved               
+   > Castle.Core                                                  5.2.1                  
+   > Google.Protobuf                                              3.30.2                 
+   > Microsoft.Agents.AI.Abstractions                             1.28.0                 
+   > Microsoft.Agents.AI.DevUI                                    1.13.0-preview.260703.1
+   > Microsoft.Agents.AI.Hosting                                  1.13.0-preview.260703.1
+   > Microsoft.Agents.AI.Hosting.OpenAI                           1.13.0-alpha.260703.1  
+   > Microsoft.ApplicationInsights                                2.23.0                 
+   > Microsoft.AspNetCore.TestHost                                10.0.0                 
+   > Microsoft.Bcl.AsyncInterfaces                                6.0.0                  
+   > Microsoft.CodeCoverage                                       18.12.0                
+   > Microsoft.Extensions.AI                                      10.11.0                
+   > Microsoft.Extensions.AI.Evaluation                           10.11.0                
+   > Microsoft.Extensions.AI.OpenAI                               10.11.0                
+   > Microsoft.Extensions.Caching.Abstractions                    10.0.13                
+   > Microsoft.Extensions.Compliance.Abstractions                 10.10.0                
+   > Microsoft.Extensions.Configuration                           10.0.1                 
+   > Microsoft.Extensions.Configuration.Abstractions              10.0.10                
+   > Microsoft.Extensions.Configuration.Binder                    10.0.1                 
+   > Microsoft.Extensions.Configuration.CommandLine               10.0.1                 
+   > Microsoft.Extensions.Configuration.EnvironmentVariables      10.0.1                 
+   > Microsoft.Extensions.Configuration.FileExtensions            10.0.1                 
+   > Microsoft.Extensions.Configuration.Json                      10.0.1                 
+   > Microsoft.Extensions.Configuration.UserSecrets               10.0.1                 
+   > Microsoft.Extensions.DependencyInjection                     10.0.1                 
+   > Microsoft.Extensions.DependencyInjection.Abstractions        10.0.13                
+   > Microsoft.Extensions.DependencyModel                         10.0.0                 
+   > Microsoft.Extensions.Diagnostics                             10.0.1                 
+   > Microsoft.Extensions.Diagnostics.Abstractions                10.0.10                
+   > Microsoft.Extensions.FileProviders.Abstractions              10.0.10                
+   > Microsoft.Extensions.FileProviders.Physical                  10.0.1                 
+   > Microsoft.Extensions.FileSystemGlobbing                      10.0.12                
+   > Microsoft.Extensions.Hosting                                 10.0.1                 
+   > Microsoft.Extensions.Hosting.Abstractions                    10.0.10                
+   > Microsoft.Extensions.Logging                                 10.0.1                 
+   > Microsoft.Extensions.Logging.Abstractions                    10.0.13                
+   > Microsoft.Extensions.Logging.Configuration                   10.0.1                 
+   > Microsoft.Extensions.Logging.Console                         10.0.1                 
+   > Microsoft.Extensions.Logging.Debug                           10.0.1                 
+   > Microsoft.Extensions.Logging.EventLog                        10.0.1                 
+   > Microsoft.Extensions.Logging.EventSource                     10.0.1                 
+   > Microsoft.Extensions.ObjectPool                              10.0.12                
+   > Microsoft.Extensions.Options                                 10.0.10                
+   > Microsoft.Extensions.Options.ConfigurationExtensions         10.0.1                 
+   > Microsoft.Extensions.Primitives                              10.0.13                
+   > Microsoft.Extensions.VectorData.Abstractions                 10.10.0                
+   > Microsoft.ML.Tokenizers                                      2.0.0                  
+   > Microsoft.Testing.Extensions.Telemetry                       2.5.3                  
+   > Microsoft.Testing.Extensions.TrxReport.Abstractions          2.5.3                  
+   > Microsoft.Testing.Platform                                   2.5.3                  
+   > Microsoft.Testing.Platform.MSBuild                           2.5.3                  
+   > Microsoft.TestPlatform.ObjectModel                           18.12.0                
+   > Microsoft.TestPlatform.TestHost                              18.12.0                
+   > Microsoft.Win32.Registry                                     5.0.0                  
+   > OpenAI                                                       2.14.0                 
+   > System.ClientModel                                           1.16.0                 
+   > System.Diagnostics.DiagnosticSource                          11.0.0                 
+   > System.Diagnostics.EventLog                                  10.0.1                 
+   > System.Memory.Data                                           10.0.10                
+   > System.Numerics.Tensors                                      10.0.13                
+   > System.Security.AccessControl                                6.0.1                  
+   > xunit.analyzers                                              2.4.0                  
+   > xunit.v3.assert                                              4.0.4                  
+   > xunit.v3.common                                              4.0.4                  
+   > xunit.v3.core.mtp-v2                                         4.0.4                  
+   > xunit.v3.extensibility.core                                  4.0.4                  
+   > xunit.v3.mtp-v2                                              4.0.4                  
+   > xunit.v3.runner.common                                       4.0.4                  
+   > xunit.v3.runner.inproc.console                               4.0.4                  
+
+Project 'AgentEvaluationTests' has the following dependency graph(s) for 
+'System.ClientModel':
+
+  [net10.0]                                                                     
+  ├── Agents.WebAPI                                                             
+  │   ├── AI.OpenAI                                                             
+  │   │   ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.11.0)               
+  │   │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                     
+  │   │   │       └── System.ClientModel@1.16.0 (>= 1.15.0)                     
+  │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                         
+  │   │       └── System.ClientModel@1.16.0 (>= 1.15.0)                         
+  │   └── Microsoft.Agents.AI.DevUI@1.13.0-preview.260703.1 (>=                 
+  │       1.13.0-preview.260703.1)                                              
+  │       ├── Microsoft.Agents.AI.Hosting.OpenAI@1.13.0-alpha.260703.1 (>=      
+  │       │   1.13.0-alpha.260703.1)                                            
+  │       │   ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.6.0)            
+  │       │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                 
+  │       │   │       └── System.ClientModel@1.16.0 (>= 1.15.0)                 
+  │       │   ├── OpenAI@2.14.0 (>= 2.10.0)                                     
+  │       │   │   └── System.ClientModel@1.16.0 (>= 1.15.0)                     
+  │       │   └── System.ClientModel@1.16.0 (>= 1.14.0)                         
+  │       ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.6.0)                
+  │       │   └── OpenAI@2.14.0 (>= 2.14.0)                                     
+  │       │       └── System.ClientModel@1.16.0 (>= 1.15.0)                     
+  │       ├── OpenAI@2.14.0 (>= 2.10.0)                                         
+  │       │   └── System.ClientModel@1.16.0 (>= 1.15.0)                         
+  │       └── System.ClientModel@1.16.0 (>= 1.14.0)                             
+  ├── AI.OpenAI                                                                 
+  │   ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.11.0)                   
+  │   │   └── OpenAI@2.14.0 (>= 2.14.0)                                         
+  │   │       └── System.ClientModel@1.16.0 (>= 1.15.0)                         
+  │   └── OpenAI@2.14.0 (>= 2.14.0)                                             
+  │       └── System.ClientModel@1.16.0 (>= 1.15.0)                             
+  └── Microsoft.Agents.AI.OpenAI@1.28.0 (>= 1.28.0)                             
+      ├── Microsoft.Extensions.AI.OpenAI@10.11.0 (>= 10.11.0)                   
+      │   └── OpenAI@2.14.0 (>= 2.14.0)                                         
+      │       └── System.ClientModel@1.16.0 (>= 1.15.0)                         
+      ├── OpenAI@2.14.0 (>= 2.14.0)                                             
+      │   └── System.ClientModel@1.16.0 (>= 1.15.0)                             
+      └── System.ClientModel@1.16.0 (>= 1.16.0)                                 
+

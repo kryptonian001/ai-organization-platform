@@ -1,0 +1,15 @@
+﻿src\Agents.WebAPI assets:
+System.ClientModel/1.15.0
+src\AI.OpenAI assets:
+System.ClientModel/1.15.0
+tests\AgentEvaluationTests assets:
+System.ClientModel/1.16.0
+src\Agents.WebAPI\bin\Debug\net10.0\Agents.WebAPI.deps.json runtime dependencies:
+System.ClientModel/1.15.0
+tests\AgentEvaluationTests\bin\Debug\net10.0\AgentEvaluationTests.deps.json runtime dependencies:
+System.ClientModel/1.16.0
+1.15.0 documented matching members=65
+1.16.0 documented matching members=65
+documented_member_name_differences=0
+ASSEMBLY src\Agents.WebAPI\bin\Debug\net10.0\System.ClientModel.dll 1.15.0+6366473d5584b140bda80ddd1120c2f67e5d2658
+ASSEMBLY tests\AgentEvaluationTests\bin\Debug\net10.0\System.ClientModel.dll 1.16.0+dcd5b3aadd7fe3ebc73a22408cb514bd18ec3e6f

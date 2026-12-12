@@ -1,0 +1,8 @@
+﻿Targeted F002B-02 source verification
+compile_remove_match_count=0
+obsolete_adapter_source_exists=False
+policy_declaration_count=1
+declaration=E:\repos\ai-organization-platform\src\Organization.Application\Services\Financial\OutputTokenLimitPolicy.cs:3:public sealed class OutputTokenLimitPolicy
+application_policy_namespace=namespace Organization.Application.Services.Financial;
+host_2048_registration_count=1
+host_registration=125:builder.Services.AddSingleton(new OutputTokenLimitPolicy(maximumOutputTokens: 2048));
