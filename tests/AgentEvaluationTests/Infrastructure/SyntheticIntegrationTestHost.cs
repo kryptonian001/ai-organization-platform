@@ -112,7 +112,8 @@ internal static class SyntheticIntegrationTestHost
     internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)
     {
         services.RemoveAll<IApprovedPricingScheduleValidator>();
-        services.AddSingleton<IApprovedPricingScheduleValidator, SyntheticPricingScheduleValidator>();
+        services.AddSingleton<IApprovedPricingScheduleValidator>(
+            _ => new SyntheticPricingScheduleValidator("gpt-6-luna"));
     }
 
     internal static void RegisterSyntheticInputTokenBoundCalculator(
@@ -128,14 +129,6 @@ internal static class SyntheticIntegrationTestHost
     {
         services.RemoveAll<HttpMessageHandler>();
         services.AddSingleton(handler);
-    }
-}
-
-internal sealed class SyntheticPricingScheduleValidator : IApprovedPricingScheduleValidator
-{
-    public void Validate(IReadOnlyList<ModelPricingSnapshot> activeSnapshots)
-    {
-        ArgumentNullException.ThrowIfNull(activeSnapshots);
     }
 }
 
