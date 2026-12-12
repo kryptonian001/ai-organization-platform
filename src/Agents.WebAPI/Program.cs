@@ -124,6 +124,8 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<IUsageExecutionContext>(
     sp => sp.GetRequiredService<UsageExecutionContext>());
 
+builder.Services.AddSingleton<IApprovedPricingScheduleValidator, ApprovedPricingScheduleValidator>();
+
 builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
 {
     var configuration =
@@ -165,6 +167,8 @@ builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
         throw new InvalidOperationException(
             "No complete execution-eligible pricing schedule exists for the configured model and tier.");
     }
+
+    sp.GetRequiredService<IApprovedPricingScheduleValidator>().Validate(active);
 
     return catalog;
 });
