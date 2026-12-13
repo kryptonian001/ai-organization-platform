@@ -516,9 +516,42 @@ public sealed class ActualUsageCostCalculatorTests
     }
 
     [Theory]
+    [InlineData(0L, 0L)]
+    [InlineData(1L, 1L)]
+    [InlineData(null, null)]
+    public void NegativeRetentionEvidenceIsInvalidRegardlessOfCacheWriteAvailability(
+        long? cacheWrite, long? recordedCacheWrite)
+    {
+        var usage = CreateUsage(100, 10, 0, recordedCacheWrite, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    -1, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        if (cacheWrite is null)
+        {
+            usage = usage with
+            {
+                MetadataEvidence = usage.MetadataEvidence! with
+                {
+                    CacheWrite = new(null, BillingEvidenceStatus.Missing, BillingEvidenceSource.VerifiedRawProviderResponse)
+                }
+            };
+        }
+
+        var result = Calculator.Calculate(usage, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
+        Assert.Null(result.TotalCost);
+    }
+
+    [Theory]
     [InlineData(-1L, BillingEvidenceStatus.Available)]
     [InlineData(0L, BillingEvidenceStatus.Invalid)]
-    public void RetentionEvidenceConflictingWithZeroCacheWriteIsInvalid(long retentionTokens, BillingEvidenceStatus status)
+    public void RetentionEvidenceConflictingWithZeroCacheWriteIsInvalid(
+        long retentionTokens, BillingEvidenceStatus status)
     {
         var usage = CreateUsage(100, 10, 0, 0, 0) with
         {
@@ -533,6 +566,104 @@ public sealed class ActualUsageCostCalculatorTests
 
         Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
         Assert.Null(result.TotalCost);
+    }
+
+    [Fact]
+    public void ExplicitZeroRetentionEvidenceAndOptionalAbsenceRemainDistinct()
+    {
+        var explicitZero = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    0, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var absent = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>()
+        };
+
+        var explicitResult = Calculator.Calculate(explicitZero, CalculationTime);
+        var absentResult = Calculator.Calculate(absent, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.Calculated, explicitResult.Status);
+        Assert.Equal(0L, explicitResult.CacheWriteRetentionTokens[nameof(CacheWriteRetention.ThirtyMinutes)].Value);
+        Assert.Empty(absentResult.CacheWriteRetentionTokens);
+        Assert.Equal(UsageCostStatus.Calculated, absentResult.Status);
+    }
+
+    [Fact]
+    public void NullAvailableRetentionEvidenceIsNotConvertedToZero()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    null, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        var result = Calculator.Calculate(usage, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
+        Assert.Null(result.TotalCost);
+    }
+
+    [Fact]
+    public void PositiveRetentionEvidenceConflictingWithZeroTotalIsInvalid()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    1, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        var result = Calculator.Calculate(usage, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
+        Assert.Null(result.TotalCost);
+    }
+
+    [Fact]
+    public void RetentionCategoryCountMustMatchPositiveCacheWriteTotal()
+    {
+        var usage = CreateUsage(100, 10, 0, 2, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    1, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        var result = Calculator.Calculate(usage, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
+        Assert.Null(result.TotalCost);
+    }
+
+    [Fact]
+    public void SharedFinancialValidatorRejectsRetentionEvidenceTheCalculatorRejects()
+    {
+        var validCost = Calculator.Calculate(CreateUsage(100, 10, 0, 0, 0), CalculationTime);
+        var invalidRetention = new Dictionary<string, BillingTokenEvidence>
+        {
+            [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                -1, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+        };
+        var changedCost = validCost with { CacheWriteRetentionTokens = invalidRetention };
+        var changedUsage = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = invalidRetention
+        };
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Calculator.Calculate(changedUsage, CalculationTime).Status);
+        Assert.False(FinancialUsageCostRecordValidator.TryValidate(changedCost, out _));
     }
 
     [Fact]

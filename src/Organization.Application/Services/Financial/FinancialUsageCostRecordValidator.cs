@@ -142,6 +142,23 @@ public static class FinancialUsageCostRecordValidator
         return true;
     }
 
+    internal static bool HasValidRetentionEvidenceStates(
+        IReadOnlyDictionary<string, BillingTokenEvidence> retentionTokens)
+    {
+        ArgumentNullException.ThrowIfNull(retentionTokens);
+
+        return retentionTokens.Values.All(evidence =>
+            evidence is not null &&
+            Enum.IsDefined(evidence.Status) &&
+            Enum.IsDefined(evidence.Source) &&
+            evidence.Status is not (BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent or
+                BillingEvidenceStatus.Unsupported) &&
+            evidence.Value is not < 0 &&
+            (evidence.Status == BillingEvidenceStatus.Available
+                ? evidence.Value.HasValue && evidence.Source == BillingEvidenceSource.VerifiedRawProviderResponse
+                : !evidence.Value.HasValue));
+    }
+
     private static bool HasCompleteBillingEvidence(
         BillingMetadataEvidence? evidence,
         IReadOnlyDictionary<string, BillingTokenEvidence> retentionTokens)
@@ -149,7 +166,8 @@ public static class FinancialUsageCostRecordValidator
         if (evidence is null || evidence.MetadataStatus != BillingEvidenceStatus.Available ||
             evidence.ProviderUsageObserved != true || !IsSupportedSource(evidence.Source) ||
             !Enum.IsDefined(evidence.StreamingTerminalStatus) ||
-            evidence.StreamingTerminalStatus is BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent)
+            evidence.StreamingTerminalStatus is BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent ||
+            !HasValidRetentionEvidenceStates(retentionTokens))
         {
             return false;
         }
@@ -190,23 +208,21 @@ public static class FinancialUsageCostRecordValidator
             return false;
         }
 
+        if (retentionTokens.Keys.Any(key =>
+                key is not (nameof(CacheWriteRetention.ThirtyMinutes) or nameof(CacheWriteRetention.TwelveHours))))
+        {
+            return false;
+        }
+
         if (cacheWrite > 0)
         {
             return retentionTokens.Count == 1 &&
                    retentionTokens.TryGetValue(nameof(CacheWriteRetention.ThirtyMinutes), out var retention) &&
                    retention.Status == BillingEvidenceStatus.Available &&
-                   retention.Value == cacheWrite &&
-                   retention.Source == BillingEvidenceSource.VerifiedRawProviderResponse;
+                   retention.Value == cacheWrite;
         }
 
-        return retentionTokens.All(pair =>
-            pair.Key is nameof(CacheWriteRetention.ThirtyMinutes) or nameof(CacheWriteRetention.TwelveHours) &&
-            Enum.IsDefined(pair.Value.Status) && Enum.IsDefined(pair.Value.Source) &&
-            pair.Value.Status is not (BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent) &&
-            pair.Value.Value is not > 0 &&
-            (!pair.Value.Value.HasValue || pair.Value.Status == BillingEvidenceStatus.Available) &&
-            (pair.Value.Status != BillingEvidenceStatus.Available ||
-             pair.Value.Source == BillingEvidenceSource.VerifiedRawProviderResponse));
+        return retentionTokens.Values.All(evidence => evidence.Value is null or 0);
     }
 
     private static bool TryGetCount(BillingTokenEvidence? evidence, out long value)

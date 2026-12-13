@@ -362,6 +362,28 @@ public sealed class UsageCostAggregationTests
     }
 
     [Fact]
+    public void InvalidRetentionEvidenceCannotContributeToCalculatedAggregateSubtotal()
+    {
+        var valid = CreateCost(UsageCostStatus.Calculated, 0.002m);
+        var invalid = valid with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                    -1, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [invalid]);
+
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Null(Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
+    [Fact]
     public void COST_R1_CoverageRejectsFinancialIdentityMismatch()
     {
         var usageCost = CreateCost(UsageCostStatus.Calculated, 0.002m);

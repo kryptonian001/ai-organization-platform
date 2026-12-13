@@ -29,6 +29,12 @@ public sealed class ActualUsageCostCalculator(
                 "Billing metadata evidence was not recorded.");
         }
 
+        if (!FinancialUsageCostRecordValidator.HasValidRetentionEvidenceStates(usage.CacheWriteRetentionTokens))
+        {
+            return Unpriced(usage, calculatedAt, UsageCostStatus.InvalidUsage,
+                "Cache-write retention evidence has an invalid value, state or source.");
+        }
+
         if (!Enum.IsDefined(evidence.MetadataStatus) ||
             !Enum.IsDefined(evidence.StreamingTerminalStatus) ||
             !Enum.IsDefined(evidence.Source))
@@ -324,29 +330,19 @@ public sealed class ActualUsageCostCalculator(
         status = UsageCostStatus.Unknown;
         reason = "Cache-write retention evidence is unavailable.";
 
-        foreach (var pair in usage.CacheWriteRetentionTokens)
+        if (usage.CacheWriteRetentionTokens.Keys.Any(key =>
+                key is not (nameof(CacheWriteRetention.ThirtyMinutes) or nameof(CacheWriteRetention.TwelveHours))))
         {
-            if (pair.Key is not (nameof(CacheWriteRetention.ThirtyMinutes) or nameof(CacheWriteRetention.TwelveHours)))
-            {
-                status = UsageCostStatus.UnsupportedBillingEvidence;
-                reason = "Cache-write retention evidence uses a noncanonical or unsupported category.";
-                return false;
-            }
+            status = UsageCostStatus.UnsupportedBillingEvidence;
+            reason = "Cache-write retention evidence uses a noncanonical or unsupported category.";
+            return false;
+        }
 
-            var retentionEvidence = pair.Value;
-            if (retentionEvidence is null || !Enum.IsDefined(retentionEvidence.Status) ||
-                !Enum.IsDefined(retentionEvidence.Source) ||
-                retentionEvidence.Status is BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent ||
-                retentionEvidence.Status == BillingEvidenceStatus.Unsupported ||
-                retentionEvidence.Value is < 0 ||
-                (retentionEvidence.Value.HasValue && retentionEvidence.Status != BillingEvidenceStatus.Available) ||
-                (retentionEvidence.Status == BillingEvidenceStatus.Available &&
-                 retentionEvidence.Source != BillingEvidenceSource.VerifiedRawProviderResponse))
-            {
-                status = UsageCostStatus.InvalidUsage;
-                reason = "Retention-specific evidence is invalid or has unsupported provenance.";
-                return false;
-            }
+        if (!FinancialUsageCostRecordValidator.HasValidRetentionEvidenceStates(usage.CacheWriteRetentionTokens))
+        {
+            status = UsageCostStatus.InvalidUsage;
+            reason = "Retention-specific evidence is invalid or has unsupported provenance.";
+            return false;
         }
 
         if (cacheWrite == 0)
@@ -401,8 +397,7 @@ public sealed class ActualUsageCostCalculator(
             return false;
         }
 
-        if (item.Value.Status is BillingEvidenceStatus.Invalid or BillingEvidenceStatus.Inconsistent ||
-            item.Value.Value is < 0 || (item.Value.Value.HasValue && item.Value.Value != cacheWrite))
+        if (item.Value.Value is not long retentionCount || retentionCount != cacheWrite)
         {
             status = UsageCostStatus.InvalidUsage;
             reason = "Retention-specific cache-write evidence is invalid or inconsistent.";
