@@ -121,6 +121,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.Null(applicationException);
         var record = Assert.Single(recorder.GetRecords());
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
         if (includeUsage)
         {
             Assert.Equal(10_000, record.InputTokens);
@@ -246,6 +247,8 @@ public sealed class OpenAIStreamingBillingMetadataTests
         var record = Assert.Single(recorder.GetRecords());
         Assert.True(record.IsStreaming);
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal(BillingEvidenceStatus.Ambiguous, record.MetadataEvidence?.MetadataStatus);
+        Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(record.TotalTokens);
@@ -256,7 +259,7 @@ public sealed class OpenAIStreamingBillingMetadataTests
     public async Task R2_CANCEL_002_PartialStreamingOutputCancelsWithoutConvertingUsageToZero()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
-        var stream = new ControllableSseStream();
+        using var stream = new ControllableSseStream();
         transport.SetRawResponseFactory((_, _, _) =>
         {
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
@@ -300,11 +303,11 @@ public sealed class OpenAIStreamingBillingMetadataTests
             }
         });
 
-        await stream.WaitUntilInitialDeliveredAsync(TestContext.Current.CancellationToken);
-        await partialObserved.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await stream.WaitUntilInitialDeliveredAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        await partialObserved.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         cancellation.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
         stream.ReleaseBlockedRead();
 
         var record = Assert.Single(recorder.GetRecords());
@@ -393,9 +396,9 @@ public sealed class OpenAIStreamingBillingMetadataTests
         Assert.True(sawModel);
         Assert.True(sawTier);
         Assert.Equal(1, transport.SendCount);
-        // The historical test name is retained for baseline compatibility; streaming request-ID correlation is not verified.
+        // The streaming SDK update has no typed request-ID property.
         Assert.Null(typeof(StreamingChatCompletionUpdate).GetProperty("RequestId"));
-        Assert.Null(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
+        Assert.NotNull(typeof(TokenUsageRecord).GetProperty("ProviderRequestId"));
     }
 
     private sealed class ControllableSseStream : Stream
@@ -474,6 +477,12 @@ public sealed class OpenAIStreamingBillingMetadataTests
         public Task WaitUntilInitialDeliveredAsync(CancellationToken cancellationToken)
         {
             return _initialDelivered.Task.WaitAsync(cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ReleaseBlockedRead();
+            base.Dispose(disposing);
         }
 
         public override void Flush() { }

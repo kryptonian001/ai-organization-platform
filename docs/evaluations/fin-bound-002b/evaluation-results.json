@@ -1,0 +1,220 @@
+{
+  "evaluation": "FIN-BOUND-002B — Independent Implementation Evaluation",
+  "evaluationDate": "2026-12-10",
+  "repository": {
+    "branch": "feature/fin-bound-002",
+    "headCommit": "f0250491a3afee7ef4457aa3073949bd88319872",
+    "workingTreeWasDirtyAtStart": true,
+    "evaluationModifiedProductionSource": false,
+    "evaluationModifiedExistingTests": false,
+    "evaluationModifiedDependencies": false,
+    "evaluationModifiedApplicationConfiguration": false,
+    "evaluationCreatedCommits": false,
+    "evaluationPushedChanges": false,
+    "evaluationArtifactsRoot": "docs/evaluations/fin-bound-002b/"
+  },
+  "environment": {
+    "targetFramework": "net10.0",
+    "globalJsonSdk": "11.0.100",
+    "globalJsonRollForward": "latestPatch",
+    "installedSdk": "11.0.101",
+    "installedMsBuild": "18.12.4-1.26569.104+d203efbcc9",
+    "productionWebApiResolvedPackages": {
+      "OpenAI": "2.14.0",
+      "Microsoft.Extensions.AI.OpenAI": "10.11.0",
+      "Microsoft.Extensions.AI.Abstractions": "11.0.1",
+      "System.ClientModel": "1.15.0",
+      "Microsoft.Agents.AI": "1.28.0",
+      "Microsoft.Agents.AI.Workflows": "1.28.0",
+      "Microsoft.Agents.AI.Hosting": "1.13.0-preview.260703.1",
+      "Microsoft.Agents.AI.DevUI": "1.13.0-preview.260703.1"
+    },
+    "agentEvaluationTestsResolvedPackages": {
+      "OpenAI": "2.14.0",
+      "Microsoft.Extensions.AI.OpenAI": "10.11.0",
+      "Microsoft.Extensions.AI.Abstractions": "11.0.1",
+      "System.ClientModel": "1.16.0",
+      "Microsoft.Testing.Platform": "2.5.3",
+      "Microsoft.NET.Test.Sdk": "18.12.0",
+      "xunit.v3": "4.0.4"
+    },
+    "packageVersionChangesMadeByEvaluation": false,
+    "dependencyGraphArtifact": "dependency-graph.txt"
+  },
+  "build": {
+    "command": "dotnet build src\\AIOrganizationPlatform.slnx --no-restore --nologo --verbosity minimal",
+    "succeeded": true,
+    "warnings": 0,
+    "errors": 0,
+    "log": "build.log"
+  },
+  "tests": {
+    "runner": "Microsoft.Testing.Platform",
+    "discoveryCommand": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --list-tests text --output Normal --no-ansi --no-progress",
+    "discoveryListingCount": 346,
+    "executionCommand": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --output Normal --no-ansi --no-progress --results-directory docs\\evaluations\\fin-bound-002b\\test-results --report-xunit-trx --report-xunit-trx-filename fin-bound-002b.trx --report-xunit-junit --report-xunit-junit-filename fin-bound-002b.junit.xml --report-xunit-ctrf --report-xunit-ctrf-filename fin-bound-002b.ctrf.json --show-slowest-tests 5",
+    "executed": 354,
+    "passed": 354,
+    "failed": 0,
+    "skipped": 0,
+    "runnerReportedDurationSeconds": 1.878,
+    "testRunLog": "test-run.log",
+    "namedExecutionInventory": "executed-tests.txt",
+    "discoveredInventory": "discovered-tests.txt",
+    "reports": [
+      "test-results/fin-bound-002b.trx",
+      "test-results/fin-bound-002b.junit.xml",
+      "test-results/fin-bound-002b.ctrf.json"
+    ],
+    "discoveryExecutionDifference": {
+      "difference": 8,
+      "cause": "One nine-row xUnit MemberData theory is listed once by MTP --list-tests but expanded into nine execution cases, a net increase of eight.",
+      "evidence": "tests/AgentEvaluationTests/Delegation/DelegationValidationTests.cs:9-109,111-117"
+    }
+  },
+  "regressionPreservation": {
+    "baseline": "docs/evaluations/fin-bound-001/test-results/fin-bound-001.trx",
+    "baselineExecutions": 310,
+    "baselineUniqueNames": 310,
+    "currentExecutions": 354,
+    "baselineNamesPreserved": 310,
+    "baselineNamesMissing": 0,
+    "newExecutions": 44,
+    "newBnd2bExecutions": 44,
+    "newBnd2bFailed": 0,
+    "comparisonArtifact": "regression-reconciliation.txt",
+    "baselineNamesArtifact": "baseline-named-tests.txt",
+    "newNamesArtifact": "new-test-executions.txt",
+    "missingNamesArtifact": "missing-baseline-tests.txt"
+  },
+  "policy": {
+    "status": "Passed",
+    "source": "src/AI.OpenAI/Middleware/OutputTokenLimitPolicy.cs:1-43",
+    "immutableMaximum": true,
+    "constructorRejectsNonPositiveMaximum": true,
+    "nullDefaultsToMaximum": true,
+    "positiveLowerAndEqualValuesPreserved": true,
+    "excessiveZeroAndNegativeCallerValuesRejected": true,
+    "concurrentUseIsIndependent": true,
+    "providerSdkDependenciesInPolicySource": false,
+    "hostCompositionMaximum": 2048,
+    "hostCompositionSingleton": true,
+    "hostCompositionEvidence": "src/Agents.WebAPI/Program.cs:125; tests/AgentEvaluationTests/Financial/FinancialCompositionTests.cs:215-232",
+    "agentControlsHostPolicy": false,
+    "ownershipCaveat": "Policy source is in the AI.OpenAI adapter project; an empty untracked Application policy file also exists. See F002B-02."
+  },
+  "providerDecorator": {
+    "status": "Passed",
+    "source": "src/AI.OpenAI/OpenAIProcessingTierChatClient.cs:17-29,30-90,94-149",
+    "policyDependencyRequired": true,
+    "modelAuthorizationPreserved": true,
+    "standardTierSerialized": true,
+    "reasoningEffortNoneSerialized": true,
+    "callerRawRepresentationFactoryRejected": true,
+    "callerChatOptionsCloned": true,
+    "effectiveLimitAssignedToChatOptions": true,
+    "nativeMaxOutputTokenCountAssignedSameValue": true,
+    "streamingAndNonStreamingShareConfiguration": true,
+    "invalidLimitsRejectedBeforeInnerInvocation": true,
+    "usageMetadataAndExceptionPropagationPreservedByInspectionAndTests": true,
+    "serializedJsonVerifiedThroughSyntheticTransport": true,
+    "liveProviderEnforcement": "Unverified"
+  },
+  "sdkRetries": {
+    "status": "PassedForSdkRetryPolicy",
+    "factorySource": "src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs:53-85",
+    "zeroRetryPolicyAppliedBeforeNativeClientConstruction": true,
+    "freshPerClientOptionsPreventSharedReadOnlyMutation": true,
+    "replacementRetryPolicyThreeOverriddenInActualComposition": true,
+    "applicationRetryOverrideEvidence": "tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs:283-298",
+    "retryableDirectSdkStatusCases": [408, 429, 500, 502, 503, 504],
+    "actualApplicationNonStreaming500": "One synthetic send and ClientResultException",
+    "actualApplicationStreaming503": "One synthetic send and ClientResultException",
+    "configuredSdkSendAttemptsPerInvocation": 1,
+    "claimIsLimitedToSdkRetriesAndObservedSyntheticHandlerSends": true,
+    "transportRedirectProxyInternalRetryAndProviderBillingBounds": "Unverified and not claimed"
+  },
+  "applicationComposition": {
+    "status": "Passed",
+    "compositionRoot": "src/Agents.WebAPI/Program.cs:28-67,113-125",
+    "employeeRoles": ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"],
+    "actualApplicationAllFourResolve": true,
+    "actualApplicationPolicyIs2048Singleton": true,
+    "everyRoleSerializedRequestVerified": true
+  },
+  "syntheticScenarios": {
+    "status": "Passed",
+    "bnd2bExecutions": 44,
+    "serializedCoverage": [
+      "nonstreaming omitted caller limit -> 2048",
+      "nonstreaming lower caller limit -> 512",
+      "streaming omitted caller limit -> 2048",
+      "streaming lower caller limit -> 512",
+      "excessive nonstreaming and streaming limits -> exception and zero handler sends",
+      "structured output",
+      "function invocation loop with every request inspected",
+      "sequential multi-agent workflow with every request inspected",
+      "all four registered employee roles",
+      "retry-enabled test-host options replaced with ClientRetryPolicy(3) -> one actual application send"
+    ],
+    "rejectedSyntheticSendCount": 0,
+    "actualErrorResponses": {
+      "http500NonStreaming": "one send, provider exception",
+      "http503Streaming": "one send, provider exception"
+    },
+    "usageRecordsAfterActualCompositionErrors": "Not asserted directly; see F002B-01"
+  },
+  "architectureAndFinancialScope": {
+    "cleanArchitectureDependencyDirection": "Passed by project reference and package graph inspection",
+    "applicationProjectProviderIndependent": true,
+    "openAiSdkIsolation": "OpenAI SDK packages owned by AI.OpenAI adapter; WebAPI composes adapter; no project cycles found",
+    "newProviderBypassIntroduced": false,
+    "nativeServiceDiscoveryRawSdkTransportReplacementMutationAndUnsupportedBillingBypasses": "Remain outside scope; see docs/evaluations/fin-bound-002a/request-bypass-assessment.md",
+    "billingCoverageVerifiedSetTrue": false,
+    "activeProductionRequestCostBoundPolicy": false,
+    "unverifiedInputBoundEstablished": false,
+    "atomicBudgetOrExecutionWideRequestLimitAdded": false,
+    "automaticBudgetRefundAdded": false,
+    "apiSpendAuthorized": false
+  },
+  "securityAndSpend": {
+    "externalProviderRequestAttempts": 0,
+    "apiExpenditureUsd": 0.0,
+    "liveProviderRequestsPermittedOrMade": false,
+    "sdkSendCountEquatedWithBilledProviderCount": false
+  },
+  "deficiencies": [
+    {
+      "id": "F002B-01",
+      "status": "Partial",
+      "title": "Actual composed failed-usage recording is not directly asserted"
+    },
+    {
+      "id": "F002B-02",
+      "status": "Low",
+      "title": "Provider-neutral policy ownership and empty untracked file are ambiguous"
+    },
+    {
+      "id": "F002B-03",
+      "status": "Unverified",
+      "title": "Live provider enforcement and billing behavior were not tested by design"
+    },
+    {
+      "id": "F002B-04",
+      "status": "OutOfScope",
+      "title": "SDK retry setting is not a complete transport or workflow attempt bound"
+    },
+    {
+      "id": "F002B-05",
+      "status": "EvidenceCaveat",
+      "title": "Production and test dependency graphs resolve different System.ClientModel versions"
+    }
+  ],
+  "finalDetermination": "Partial — core approved output-cap and SDK retry controls pass deterministic verification, but the actual-composition failed-usage recording assertion remains incomplete.",
+  "allAcceptanceCriteriaPassed": false,
+  "readyForClosure": false,
+  "returnControlToDeveloper": true,
+  "report": "evaluation-report.md",
+  "brief": "fin-bound-002b-evaluation-brief.md",
+  "identifiedDeficiencies": "identified-deficiencies.md"
+}

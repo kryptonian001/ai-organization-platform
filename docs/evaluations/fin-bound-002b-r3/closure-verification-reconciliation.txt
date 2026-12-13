@@ -1,0 +1,9 @@
+﻿previous_r3_executions=354
+closure_run_executions=354
+previous_named_identities_preserved=354
+missing_previous_names=0
+new_names=0
+passed=354
+failed=0
+skipped=0
+other=0

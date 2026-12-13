@@ -156,9 +156,28 @@ public sealed class OpenAIRequestGateHandler
                 "Request authorization is no longer available.");
         }
 
-        return await base.SendAsync(
+        var response = await base.SendAsync(
             validatedRequest,
             cancellationToken);
+
+        if (response.Headers.TryGetValues("x-request-id", out var requestIds))
+        {
+            var requestIdValue = requestIds
+                .Select(value => value?.Trim())
+                .FirstOrDefault(value =>
+                    !string.IsNullOrWhiteSpace(value));
+
+            if (!string.IsNullOrWhiteSpace(requestIdValue) &&
+                _authorizationContext is IProviderResponseMetadataContext metadataContext)
+            {
+                metadataContext.SetProviderResponseMetadata(
+                    authorization.RequestId,
+                    requestIdValue,
+                    null);
+            }
+        }
+
+        return response;
     }
 
     private static async Task<BufferedPayload> BufferPayloadAsync(

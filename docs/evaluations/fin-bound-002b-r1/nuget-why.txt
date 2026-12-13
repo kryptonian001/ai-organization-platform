@@ -1,0 +1,13 @@
+﻿### src\Agents.WebAPI\Agents.WebAPI.csproj
+
+dotnet : Unrecognized command or argument '--force-english-output'.
+At line:2 char:261
++ ... ppend $out; dotnet nuget why $p System.ClientModel --framework net10. ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Unrecognized co...nglish-output'.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Cannot parse argument 'src\Agents.WebAPI\Agents.WebAPI.csproj' for command 'why' as expected type 'System.String'.
+
+Unhandled exception: Cannot parse argument 'src\Agents.WebAPI\Agents.WebAPI.csproj' for command 'why' as expected type 
+'System.String'.

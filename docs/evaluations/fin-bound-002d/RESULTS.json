@@ -1,0 +1,70 @@
+{
+  "evaluation": "FIN-BOUND-002D",
+  "branch": "feature/FIN-BOUND-002D",
+  "baselineCommit": "68fcd14aeadc174b3034db225dbcf23ca91cd84c",
+  "disposition": "Passed",
+  "apiExpenditureUsd": 0,
+  "liveProviderRequests": false,
+  "restore": "passed",
+  "build": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0
+  },
+  "baseline": {
+    "suiteExecutions": 479,
+    "passed": 479,
+    "failed": 0,
+    "skipped": 0,
+    "discoveryNodes": 471
+  },
+  "feature": {
+    "suiteExecutions": 519,
+    "passed": 519,
+    "failed": 0,
+    "skipped": 0,
+    "discoveryNodes": 511
+  },
+  "regression": {
+    "retained": 471,
+    "added": 40,
+    "removed": 0,
+    "renamedDetected": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "objectives": {
+    "policyImmutableAfterStartup": true,
+    "invalidConfigurationBlocksStartup": true,
+    "issuanceEvaluatesPolicy": true,
+    "scopeCreationEvaluatesPolicy": true,
+    "transportGateIndependentlyEvaluatesPolicy": true,
+    "matchingUnauthorizedPayloadAndAuthorizationCannotBypass": true,
+    "policyRejectionZeroTerminalSends": true,
+    "rejectedRequestsDoNotConsumeAuthorization": true,
+    "exactTokenAndLifetimeBoundaries": true,
+    "narrowConfiguredPoliciesEnforced": true,
+    "streamingAndNonStreamingRestrictionsEnforced": true,
+    "expirationDuringAsyncSerialization": true,
+    "missingPolicyDependenciesCannotDisable": true,
+    "priorBehaviorRetained": true,
+    "adapterBoundaryRetained": true,
+    "noNewPackageDependencies": true
+  },
+  "deficiencies": [],
+  "limitations": [
+    "trusted policy does not establish authenticated authorization issuance",
+    "trusted policy is not durable replay prevention",
+    "trusted policy is not complete monetary enforcement",
+    "trusted policy is not employee-level tool authorization",
+    "input-token bounds are not claimed",
+    "process-wide network isolation is not claimed",
+    "live provider behavior was not exercised"
+  ],
+  "worktreePreserved": true,
+  "committed": false,
+  "staged": false,
+  "merged": false,
+  "pushed": false,
+  "closed": false
+}

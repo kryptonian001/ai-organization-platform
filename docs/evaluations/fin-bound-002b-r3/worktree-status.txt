@@ -1,0 +1,17 @@
+﻿ M .gitignore
+ M src/AI.OpenAI/AI.OpenAI.csproj
+ M src/AI.OpenAI/OpenAIProcessingTierChatClient.cs
+ M src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs
+ M src/Agents.WebAPI/Program.cs
+ M tests/AgentEvaluationTests/AgentEvaluationTests.csproj
+ M tests/AgentEvaluationTests/Architecture/ProviderCompositionArchitectureTests.cs
+ M tests/AgentEvaluationTests/Financial/FinancialCompositionTests.cs
+ M tests/AgentEvaluationTests/Infrastructure/CheckedInPricingWebApplicationFactory.cs
+ M tests/AgentEvaluationTests/Infrastructure/SyntheticIntegrationTestHost.cs
+ M tests/AgentEvaluationTests/Infrastructure/SyntheticOpenAIResponseHandler.cs
+ M tests/AgentEvaluationTests/Usage/OpenAIProcessingTierTests.cs
+ M tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs
+?? src/Organization.Application/Services/Financial/OutputTokenLimitPolicy.cs
+?? tests/AgentEvaluationTests/Financial/OpenAIRetryPolicyTests.cs
+?? tests/AgentEvaluationTests/Financial/OutputTokenEnforcementTests.cs
+?? tests/AgentEvaluationTests/Financial/OutputTokenLimitPolicyTests.cs

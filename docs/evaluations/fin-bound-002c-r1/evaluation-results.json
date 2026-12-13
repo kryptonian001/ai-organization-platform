@@ -1,0 +1,100 @@
+{
+  "evaluation": "FIN-BOUND-002C-R1",
+  "determination": "Complete",
+  "verificationType": "Implementation-level verification; independent evaluation and formal closure remain outstanding.",
+  "build": {
+    "command": "dotnet build src/AIOrganizationPlatform.slnx --no-restore",
+    "status": "passed",
+    "warnings": 0,
+    "errors": 0,
+    "restoreCommand": "dotnet restore src/AIOrganizationPlatform.slnx",
+    "restoreStatus": "passed"
+  },
+  "tests": {
+    "command": "dotnet test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-restore --output Detailed --show-test-results all",
+    "runner": "Microsoft.Testing.Platform-compatible runner",
+    "preRemediationNamedExecutions": 391,
+    "postRemediation": {
+      "total": 434,
+      "passed": 434,
+      "failed": 0,
+      "skipped": 0
+    },
+    "baselineNamesRetained": 391,
+    "missingNames": 0,
+    "addedNamedExecutions": 43,
+    "renamedInR1": 0,
+    "newR1ExecutionFamilies": {
+      "OpenAIRequestGateRemediationTests": 21,
+      "ProviderRequestAuthorizationRemediationTests": 5,
+      "ProcessingTierCompositionIntegrationTests": 17
+    },
+    "namedResults": "post-remediation-named-test-output.log",
+    "reconciliation": "named-regression-reconciliation.txt"
+  },
+  "historicalRegression": {
+    "previousArchitectureTestRename": {
+      "from": "ProviderRegistrationUsesInjectedTransportAndEnforcesTier",
+      "to": "ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier",
+      "reason": "Application composition now injects a synthetic terminal handler beneath the mandatory gate instead of replacing SDK transport."
+    },
+    "assertionsRetained": [
+      "synthetic response text",
+      "request and processing-tier assertions",
+      "no unkeyed application IChatClient registration"
+    ],
+    "original354ExecutionArtifactAvailable": false,
+    "independentHistoricalReproductionClaimed": false
+  },
+  "dependencies": {
+    "changedByR1": false,
+    "targetFramework": "net10.0",
+    "microsoftAgentFramework": "1.28.0",
+    "openAI": "2.14.0",
+    "microsoftExtensionsAIOpenAI": "10.11.0",
+    "microsoftExtensionsAIAbstractions": "11.0.1",
+    "systemClientModelProduction": "1.15.0",
+    "systemClientModelTests": "1.15.0",
+    "maximumOutputTokens": 2048,
+    "automaticSdkRetries": 0,
+    "approvedModel": "gpt-6-luna",
+    "processingTier": "Standard",
+    "evidence": [
+      "dependency-graph-evidence.log",
+      "production-package-graph.log",
+      "test-package-graph.log"
+    ]
+  },
+  "externalActivity": {
+    "providerRequestAttempts": 0,
+    "apiExpenditureUsd": 0.0,
+    "liveProviderRequestsAllowed": false,
+    "notes": "Provider tests use synthetic terminal handlers. The production SocketsHttpHandler test only inspects configuration and performs no send. Redirect destinations are represented only in synthetic response headers."
+  },
+  "deficiencies": [
+    { "id": "F002C-01", "status": "Remediated", "evidence": ["GATE_COMP_001", "GATE_COMP_003"] },
+    { "id": "F002C-02", "status": "Remediated", "evidence": ["GATE_R1_001-GATE_R1_017", "bounded-copy, request-snapshot, and framing regressions"] },
+    { "id": "F002C-03", "status": "Remediated within configured application path", "evidence": ["GATE_R1_018-GATE_R1_022"] },
+    { "id": "F002C-04", "status": "Remediated for approved scope-level semantics", "evidence": ["GATE_R1_023-GATE_R1_027", "expiration-at-consumption regression"] },
+    { "id": "F002C-05", "status": "Remediated", "evidence": ["GATE_R1_028-GATE_R1_035"] },
+    { "id": "F002C-06", "status": "Remediated with bounded redirect evidence", "evidence": ["GATE_R1_036", "GATE_R1_037"] },
+    { "id": "F002C-07", "status": "Reconciled; historical artifact limitation documented", "evidence": ["391/391 R1 names retained", "historical rename documented"] }
+  ],
+  "remainingLimitations": [
+    "No verified input-token bounds",
+    "No complete provider billing coverage",
+    "No atomic monetary budget reservation",
+    "No persistent financial enforcement",
+    "No durable request-ID replay prevention",
+    "No process-wide network or credential isolation",
+    "No authenticated authorization issuer",
+    "No agent function-tool authorization",
+    "No execution-wide model request limit"
+  ],
+  "issueHandling": {
+    "parentIssue": "#19",
+    "subIssue": "#101",
+    "closedOrChanged": false,
+    "committedOrPushed": false
+  }
+}

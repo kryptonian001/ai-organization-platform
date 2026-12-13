@@ -78,8 +78,229 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         Assert.Equal(1_000, record.OutputTokens);
         Assert.Equal(11_000, record.TotalTokens);
         Assert.Equal(4_000, record.CachedInputTokens);
+        Assert.Equal(300, record.ReasoningTokens);
+        Assert.Equal("req_application_role", record.ProviderRequestId);
+        Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
         Assert.Equal(Organization.Contracts.Financial.ProcessingTiers.Standard, record.ActualProcessingTier);
+        Assert.Equal(BillingEvidenceStatus.Unsupported, record.MetadataEvidence?.CacheWrite?.Status);
+        Assert.Null(record.CacheWriteTokens);
+        Assert.Empty(record.CacheWriteRetentionTokens);
         Assert.True(record.HasUsageData);
+    }
+
+    [Theory]
+    [InlineData("SRE")]
+    [InlineData("SoftwareEngineer")]
+    [InlineData("QAEngineer")]
+    public async Task R1_RegisteredRoleAgentRecordsCorrelatedBillingMetadata(string role)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture(), requestId: "req_registered_role");
+        await using var factory = CreateFactory(transport);
+        var execution = Guid.NewGuid(); var assignment = Guid.NewGuid();
+        using (factory.Services.GetRequiredService<UsageExecutionContext>().BeginScope(execution, assignment))
+        {
+            var agent = factory.Services.GetRequiredKeyedService<AIAgent>(role);
+            var result = await agent.RunAsync("Synthetic role execution", cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Contains("Synthetic billing response", result.Text);
+        }
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1, transport.SendCount); Assert.Equal(role, record.EmployeeIdentity);
+        Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
+        Assert.NotEqual(Guid.Empty, record.RequestId); Assert.Equal("req_registered_role", record.ProviderRequestId);
+        Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
+        Assert.Equal(10_000, record.InputTokens); Assert.Equal(1_000, record.OutputTokens);
+        Assert.Equal(4_000, record.CachedInputTokens); Assert.Equal(300, record.ReasoningTokens);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+    }
+
+    [Fact]
+    public async Task R1_ID_StreamingHeaderReachesActualRecorder()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueSse(OpenAIBillingResponseFixtures.StreamingFixture(), "req_r1_stream_header");
+        await using var factory = CreateFactory(transport);
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("SRE");
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+
+        using (context.BeginScope(executionId, assignmentId))
+        {
+            await foreach (var _ in client.GetStreamingResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic streaming header")],
+                cancellationToken: TestContext.Current.CancellationToken))
+            {
+            }
+        }
+
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1, transport.SendCount);
+        Assert.NotEqual(Guid.Empty, record.RequestId);
+        Assert.Equal(executionId, record.ExecutionId);
+        Assert.Equal(assignmentId, record.AssignmentId);
+        Assert.Equal("SRE", record.EmployeeIdentity);
+        Assert.True(record.IsStreaming);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal("req_r1_stream_header", record.ProviderRequestId);
+        Assert.NotEqual(record.ProviderCompletionId, record.ProviderRequestId);
+        Assert.Equal(10_000, record.InputTokens);
+        Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
+    }
+
+    [Fact]
+    public async Task R1_ID_HeaderSurvivesStreamFailureAndDoesNotLeakToNextRequest()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var calls = 0;
+        transport.SetRawResponseFactory((_, _, _) =>
+        {
+            var first = Interlocked.Increment(ref calls) == 1;
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(first
+                    ? "data: {not-json}\n\ndata: [DONE]\n\n"
+                    : OpenAIBillingResponseFixtures.StreamingFixture(),
+                    System.Text.Encoding.UTF8, "text/event-stream")
+            };
+            if (first)
+            {
+                response.Headers.TryAddWithoutValidation("x-request-id", "req_r1_failed_stream");
+            }
+            return Task.FromResult(response);
+        });
+        await using var factory = CreateFactory(transport);
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+        var executionA = Guid.NewGuid();
+        var executionB = Guid.NewGuid();
+        var assignmentA = Guid.NewGuid();
+        var assignmentB = Guid.NewGuid();
+
+        using (context.BeginScope(executionA, assignmentA))
+        {
+            var error = await Record.ExceptionAsync(async () =>
+            {
+                await foreach (var _ in client.GetStreamingResponseAsync(
+                    [new ChatMessage(ChatRole.User, "Synthetic malformed stream")],
+                    cancellationToken: TestContext.Current.CancellationToken))
+                {
+                }
+            });
+            Assert.NotNull(error);
+        }
+
+        using (context.BeginScope(executionB, assignmentB))
+        {
+            await foreach (var _ in client.GetStreamingResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic stream without header")],
+                cancellationToken: TestContext.Current.CancellationToken))
+            {
+            }
+        }
+
+        var records = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords();
+        Assert.Equal(2, transport.SendCount);
+        Assert.Equal(2, records.Count);
+        var failed = Assert.Single(records, record => record.ExecutionId == executionA);
+        var completed = Assert.Single(records, record => record.ExecutionId == executionB);
+        Assert.Equal(assignmentA, failed.AssignmentId);
+        Assert.Equal(assignmentB, completed.AssignmentId);
+        Assert.Equal("CTO", failed.EmployeeIdentity);
+        Assert.Equal("CTO", completed.EmployeeIdentity);
+        Assert.True(failed.IsStreaming);
+        Assert.True(completed.IsStreaming);
+        Assert.Equal(UsageExecutionStatus.Failed, failed.Status);
+        Assert.Equal(UsageExecutionStatus.Completed, completed.Status);
+        Assert.Equal("req_r1_failed_stream", failed.ProviderRequestId);
+        Assert.Null(completed.ProviderRequestId);
+        Assert.NotEqual(failed.RequestId, completed.RequestId);
+        Assert.False(failed.HasUsageData);
+    }
+
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("nonintegral")]
+    [InlineData("overflow")]
+    public async Task R1_InvalidNativeUsageFailsWithoutFabricatingRecordedEvidence(string scenario)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var usage = scenario switch
+        {
+            "malformed" => new { prompt_tokens = (object)"bad", completion_tokens = 1, total_tokens = 2 },
+            "nonintegral" => new { prompt_tokens = (object)1.5, completion_tokens = 1, total_tokens = 2 },
+            "overflow" => new { prompt_tokens = (object)long.MaxValue, completion_tokens = 1, total_tokens = 2 },
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.UsageVariant(usage), requestId: "req_bad_usage");
+        await using var factory = CreateFactory(transport);
+        var execution = Guid.NewGuid(); var assignment = Guid.NewGuid();
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+        using (context.BeginScope(execution, assignment))
+        {
+            var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+            var exception = await Record.ExceptionAsync(() => client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic invalid usage")], cancellationToken: TestContext.Current.CancellationToken));
+            Assert.NotNull(exception);
+        }
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1, transport.SendCount);
+        Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
+        Assert.Equal("CTO", record.EmployeeIdentity); Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Equal("req_bad_usage", record.ProviderRequestId);
+        Assert.False(record.HasUsageData);
+        Assert.Equal(BillingEvidenceStatus.Missing, record.MetadataEvidence?.MetadataStatus);
+    }
+
+    [Fact]
+    public async Task R1_NonStreamingMissingHeaderDoesNotUseCompletionId()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.SetRawResponseFactory((_, _, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(OpenAIBillingResponseFixtures.CompleteUsageFixture(), System.Text.Encoding.UTF8, "application/json")
+        }));
+        await using var factory = CreateFactory(transport);
+        var execution = Guid.NewGuid(); var assignment = Guid.NewGuid();
+        using (factory.Services.GetRequiredService<UsageExecutionContext>().BeginScope(execution, assignment))
+            await factory.Services.GetRequiredKeyedService<IChatClient>("CTO").GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic headerless response")], cancellationToken: TestContext.Current.CancellationToken);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1, transport.SendCount); Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
+        Assert.Equal("CTO", record.EmployeeIdentity); Assert.False(record.IsStreaming);
+        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Null(record.ProviderRequestId); Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
+        Assert.Equal(10_000, record.InputTokens);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R1_TerminalFailureOrHeaderWithoutUsagePreservesUnknownExposure(bool headersReceived)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.SetRawResponseFactory((_, _, _) =>
+        {
+            if (!headersReceived)
+                return Task.FromException<HttpResponseMessage>(new HttpRequestException("Synthetic terminal failure"));
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(OpenAIBillingResponseFixtures.UsageVariant(null), System.Text.Encoding.UTF8, "application/json")
+            };
+            response.Headers.TryAddWithoutValidation("x-request-id", "req_no_usage");
+            return Task.FromResult(response);
+        });
+        await using var factory = CreateFactory(transport);
+        var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+        var error = await Record.ExceptionAsync(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic unknown exposure")], cancellationToken: TestContext.Current.CancellationToken));
+        if (headersReceived) Assert.Null(error); else Assert.NotNull(error);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(1, transport.SendCount);
+        Assert.Equal(headersReceived ? UsageExecutionStatus.Completed : UsageExecutionStatus.Failed, record.Status);
+        Assert.Equal(headersReceived ? "req_no_usage" : null, record.ProviderRequestId);
+        Assert.False(record.HasUsageData); Assert.Null(record.InputTokens); Assert.Null(record.OutputTokens);
+        Assert.Equal(BillingEvidenceStatus.Missing, record.MetadataEvidence?.MetadataStatus);
     }
 
     [Fact]
@@ -109,7 +330,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
     public async Task R2_CANCEL_001_CancellationAfterTerminalEntrySendsOnceAndRecordsCancelledUnknownUsage()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
-        var terminal = new SyntheticRequestCheckpoint();
+        using var terminal = new SyntheticRequestCheckpoint();
         transport.SetTerminalCheckpoint(terminal);
         transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
         await using var factory = CreateFactory(transport);
@@ -122,11 +343,11 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             [new ChatMessage(ChatRole.User, "R2 cancel after terminal entry")],
             cancellationToken: cancellation.Token);
 
-        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         cancellation.Cancel();
 
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            async () => await request);
+            async () => await request.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
 
         Assert.NotNull(exception);
         Assert.Equal(1, transport.SendCount);
@@ -142,11 +363,11 @@ public sealed class BillingMetadataApplicationAcceptanceTests
     public async Task R2_CANCEL_003_CancellationCleanupDoesNotContaminateSecondRequest()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
-        var terminal = new SyntheticRequestCheckpoint();
+        using var terminal = new SyntheticRequestCheckpoint();
         transport.SetTerminalCheckpoint(terminal);
         transport.SetRequestSpecificResponseFactory((_, body, _) =>
         {
-            if (body.Contains("R2 second clean", StringComparison.Ordinal))
+            if (SyntheticOpenAIBillingTransport.MatchUserMarker(body, "R2 first cancelled", "R2 second clean") == "R2 second clean")
             {
                 return Task.FromResult(new SyntheticBillingResponse(
                     OpenAIBillingResponseFixtures.ConcurrentUsageFixture(
@@ -172,9 +393,9 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             [new ChatMessage(ChatRole.User, "R2 first cancelled")],
             cancellationToken: firstCancellation.Token);
 
-        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         firstCancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await first);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await first.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
 
         terminal.Release();
         transport.ClearTerminalCheckpoint();
@@ -199,11 +420,11 @@ public sealed class BillingMetadataApplicationAcceptanceTests
     public async Task R2_CANCEL_004_ConcurrentCancellationDoesNotContaminateActiveRequest()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
-        var terminal = new SyntheticRequestCheckpoint();
+        using var terminal = new SyntheticRequestCheckpoint();
         transport.SetTerminalCheckpoint(terminal, "R2 cancel concurrent A");
         transport.SetRequestSpecificResponseFactory((_, body, _) =>
         {
-            if (body.Contains("R2 cancel concurrent A", StringComparison.Ordinal))
+            if (SyntheticOpenAIBillingTransport.MatchUserMarker(body, "R2 cancel concurrent A", "R2 cancel concurrent B") == "R2 cancel concurrent A")
             {
                 return Task.FromResult(new SyntheticBillingResponse(
                     OpenAIBillingResponseFixtures.CompleteUsageFixture(),
@@ -228,9 +449,9 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             [new ChatMessage(ChatRole.User, "R2 cancel concurrent A")],
             cancellationToken: cancellation.Token);
 
-        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken);
+        await terminal.WaitUntilEnteredAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelledTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelledTask.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
 
         var activeResponse = await client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "R2 cancel concurrent B")],
@@ -272,6 +493,120 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var runtime = factory.Services.GetRequiredService<OpenAIRuntimeSettings>();
         Assert.Equal("gpt-6-luna", runtime.Model);
         Assert.Equal(Organization.Contracts.Financial.ProcessingTiers.Standard, runtime.ProcessingTier);
+    }
+
+    [Fact]
+    public async Task R1_RegisteredMafToolLoopOverlapsIndependentEmployeeRequest()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var aSecond = new SyntheticRequestCheckpoint();
+        var bCheckpoint = new SyntheticRequestCheckpoint();
+        var toolResults = 0;
+        transport.SetRequestSpecificResponseFactory(async (_, body, cancellationToken) =>
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            var messages = json.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+            var markers = messages.Where(message => message.GetProperty("role").GetString() == "user")
+                .Select(message => message.GetProperty("content"))
+                .Where(content => content.ValueKind == System.Text.Json.JsonValueKind.String)
+                .Select(content => content.GetString())
+                .Where(content => content is "R1-MAF-A" or "R1-MAF-B" or "R1-MAF-C")
+                .ToArray();
+            if (markers.Length != 1) throw new InvalidOperationException("Expected exactly one MAF fixture marker.");
+            var toolMessages = messages.Where(message => message.GetProperty("role").GetString() == "tool").ToArray();
+            string response;
+            string requestId;
+            if (markers[0] == "R1-MAF-A" && toolMessages.Length == 0)
+            {
+                response = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    id = "completion_maf_a_001", @object = "chat.completion", created = 1767225600,
+                    model = "gpt-6-luna", service_tier = "default",
+                    choices = new[] { new { index = 0, message = new { role = "assistant", content = (string?)null,
+                        tool_calls = new[] { new { id = "call_r1", type = "function", function = new { name = "GetOrganizationInformation", arguments = "{}" } } } }, finish_reason = "tool_calls" } },
+                    usage = new { prompt_tokens = 100, completion_tokens = 10, total_tokens = 110 }
+                });
+                requestId = "req_maf_a_001";
+            }
+            else if (markers[0] == "R1-MAF-A" && toolMessages.Length == 1)
+            {
+                var tool = toolMessages[0];
+                if (tool.GetProperty("tool_call_id").GetString() != "call_r1" ||
+                    !tool.GetProperty("content").GetString()!.Contains("AI Organization Platform", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Unexpected registered tool result.");
+                Interlocked.Increment(ref toolResults);
+                await aSecond.EnterAndWaitAsync(cancellationToken);
+                response = OpenAIBillingResponseFixtures.ConcurrentUsageFixture("A complete", "completion_maf_a_002", 200, 20, 220, 40, 3);
+                requestId = "req_maf_a_002";
+            }
+            else if (markers[0] == "R1-MAF-B" && toolMessages.Length == 0)
+            {
+                await bCheckpoint.EnterAndWaitAsync(cancellationToken);
+                response = OpenAIBillingResponseFixtures.ConcurrentUsageFixture("B complete", "completion_maf_b_001", 300, 30, 330, 60, 6);
+                requestId = "req_maf_b_001";
+            }
+            else if (markers[0] == "R1-MAF-C" && toolMessages.Length == 0)
+            {
+                response = OpenAIBillingResponseFixtures.ConcurrentUsageFixture("C complete", "completion_maf_c_001", 400, 40, 440, 80, 9);
+                requestId = "req_maf_c_001";
+            }
+            else throw new InvalidOperationException("Unexpected MAF request shape.");
+            return new SyntheticBillingResponse(response, "application/json", System.Net.HttpStatusCode.OK, requestId);
+        });
+        await using var factory = CreateFactory(transport);
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+        var recorder = factory.Services.GetRequiredService<IUsageRecorder>();
+        var agent = factory.Services.GetRequiredKeyedService<AIAgent>("CTO");
+        var employeeB = factory.Services.GetRequiredKeyedService<IChatClient>("SRE");
+        var executionA = Guid.NewGuid(); var assignmentA = Guid.NewGuid();
+        var executionB = Guid.NewGuid(); var assignmentB = Guid.NewGuid();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            async Task<AgentResponse> RunAgentAsync()
+            {
+                using var scope = context.BeginScope(executionA, assignmentA);
+                return await agent.RunAsync("R1-MAF-A", cancellationToken: timeout.Token);
+            }
+            async Task<ChatResponse> RunBAsync()
+            {
+                using var scope = context.BeginScope(executionB, assignmentB);
+                return await employeeB.GetResponseAsync([new ChatMessage(ChatRole.User, "R1-MAF-B")], cancellationToken: timeout.Token);
+            }
+            var taskA = RunAgentAsync();
+            await aSecond.WaitUntilEnteredAsync(timeout.Token);
+            Assert.Equal(1, Volatile.Read(ref toolResults));
+            var taskB = RunBAsync();
+            await bCheckpoint.WaitUntilEnteredAsync(timeout.Token);
+            Assert.False(taskA.IsCompleted);
+            Assert.False(taskB.IsCompleted);
+            bCheckpoint.Release();
+            await taskB.WaitAsync(timeout.Token);
+            Assert.False(taskA.IsCompleted);
+            aSecond.Release();
+            await taskA.WaitAsync(timeout.Token);
+            var records = recorder.GetRecords();
+            Assert.Equal(3, transport.SendCount);
+            Assert.Equal(3, records.Count);
+            Assert.Equal(3, records.Select(record => record.RequestId).Distinct().Count());
+            var first = Assert.Single(records, r => r.ProviderRequestId == "req_maf_a_001");
+            var second = Assert.Single(records, r => r.ProviderRequestId == "req_maf_a_002");
+            var independent = Assert.Single(records, r => r.ProviderRequestId == "req_maf_b_001");
+            Assert.Equal("completion_maf_a_001", first.ProviderCompletionId);
+            Assert.Equal("completion_maf_a_002", second.ProviderCompletionId);
+            Assert.Equal("completion_maf_b_001", independent.ProviderCompletionId);
+            Assert.Equal(100, first.InputTokens); Assert.Equal(10, first.OutputTokens);
+            Assert.Equal(200, second.InputTokens); Assert.Equal(20, second.OutputTokens);
+            Assert.Equal(300, independent.InputTokens); Assert.Equal(30, independent.OutputTokens);
+            Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Equal(assignmentA, r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
+            Assert.Equal("SRE", independent.EmployeeIdentity); Assert.Equal(executionB, independent.ExecutionId); Assert.Equal(assignmentB, independent.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, independent.Status);
+            await employeeB.GetResponseAsync([new ChatMessage(ChatRole.User, "R1-MAF-C")], cancellationToken: timeout.Token);
+            var subsequent = Assert.Single(recorder.GetRecords(), r => r.ProviderRequestId == "req_maf_c_001");
+            Assert.Null(subsequent.ExecutionId); Assert.Null(subsequent.AssignmentId);
+            Assert.Equal(4, transport.SendCount); Assert.Equal(4, recorder.GetRecords().Count);
+        }
+        finally { aSecond.Release(); bCheckpoint.Release(); timeout.Cancel(); }
     }
 
     [Fact]

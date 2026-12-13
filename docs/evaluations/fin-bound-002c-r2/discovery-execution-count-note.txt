@@ -1,0 +1,15 @@
+﻿Discovery/execution reconciliation detail
+MTP --list-tests entries: 471. Executed detailed result records: 479. Difference: +8 executions.
+One discovered method, AgentEvaluationTests.Delegation.DelegationValidationTests.ExecuteAsync_InvalidPlan_RejectsBeforeEmployees, expands to nine InlineData executions (DEL-VAL-001 through DEL-VAL-009). --list-tests outputs one generic method entry for it, while the actual run reports nine parameterized result names; this creates the +8 difference.
+The same baseline distinction is present in prior R1 evidence: 426 discovery entries and 434 executed results (+8). The difference is not a skip or failure; all nine expanded executions passed in the current run.
+
+R2 inventory actual executions by family:
+Added unique execution names: 45
+R2-prefixed execution records: 45
+R2 execution counts:
+  GATE_R2_001: 8
+  GATE_R2_002: 24
+  GATE_R2_003: 4
+  GATE_R2_004: 5
+  GATE_R2_005: 1
+  GATE_R2_006: 1

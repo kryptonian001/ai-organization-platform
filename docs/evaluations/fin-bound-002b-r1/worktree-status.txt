@@ -1,0 +1,44 @@
+﻿ M src/AI.OpenAI/AI.OpenAI.csproj
+ M src/AI.OpenAI/OpenAIProcessingTierChatClient.cs
+ M src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs
+ M src/Agents.WebAPI/Program.cs
+ M tests/AgentEvaluationTests/Architecture/ProviderCompositionArchitectureTests.cs
+ M tests/AgentEvaluationTests/Financial/FinancialCompositionTests.cs
+ M tests/AgentEvaluationTests/Infrastructure/CheckedInPricingWebApplicationFactory.cs
+ M tests/AgentEvaluationTests/Infrastructure/SyntheticIntegrationTestHost.cs
+ M tests/AgentEvaluationTests/Infrastructure/SyntheticOpenAIResponseHandler.cs
+ M tests/AgentEvaluationTests/Usage/OpenAIProcessingTierTests.cs
+ M tests/AgentEvaluationTests/Usage/ProcessingTierCompositionIntegrationTests.cs
+?? docs/evaluations/fin-bound-002a/billing-coverage-assessment.md
+?? docs/evaluations/fin-bound-002a/fin-bound-002a-evaluation-brief.md
+?? docs/evaluations/fin-bound-002a/identified-deficiencies.md
+?? docs/evaluations/fin-bound-002a/input-token-bound-assessment.md
+?? docs/evaluations/fin-bound-002a/recommended-implementation.md
+?? docs/evaluations/fin-bound-002a/request-bypass-assessment.md
+?? docs/evaluations/fin-bound-002a/retry-attempt-assessment.md
+?? docs/evaluations/fin-bound-002a/sdk-compatibility-report.md
+?? docs/evaluations/fin-bound-002b-r1/worktree-status.txt
+?? docs/evaluations/fin-bound-002b/baseline-named-tests.txt
+?? docs/evaluations/fin-bound-002b/dependency-graph.txt
+?? docs/evaluations/fin-bound-002b/discovered-tests.txt
+?? docs/evaluations/fin-bound-002b/evaluation-report.md
+?? docs/evaluations/fin-bound-002b/evaluation-results.json
+?? docs/evaluations/fin-bound-002b/executed-tests.txt
+?? docs/evaluations/fin-bound-002b/fin-bound-002b-evaluation-brief.md
+?? docs/evaluations/fin-bound-002b/identified-deficiencies.md
+?? docs/evaluations/fin-bound-002b/new-test-executions.txt
+?? docs/evaluations/fin-bound-002b/packages-ai-openai.txt
+?? docs/evaluations/fin-bound-002b/packages-application.txt
+?? docs/evaluations/fin-bound-002b/packages-tests.txt
+?? docs/evaluations/fin-bound-002b/packages-webapi.txt
+?? docs/evaluations/fin-bound-002b/references-ai-openai.txt
+?? docs/evaluations/fin-bound-002b/references-application.txt
+?? docs/evaluations/fin-bound-002b/references-webapi.txt
+?? docs/evaluations/fin-bound-002b/regression-reconciliation.txt
+?? docs/evaluations/fin-bound-002b/test-results/fin-bound-002b.ctrf.json
+?? docs/evaluations/fin-bound-002b/test-results/fin-bound-002b.junit.xml
+?? src/AI.OpenAI/Middleware/OutputTokenLimitPolicy.cs
+?? src/Organization.Application/Services/Financial/OutputTokenLimitPolicy.cs
+?? tests/AgentEvaluationTests/Financial/OpenAIRetryPolicyTests.cs
+?? tests/AgentEvaluationTests/Financial/OutputTokenEnforcementTests.cs
+?? tests/AgentEvaluationTests/Financial/OutputTokenLimitPolicyTests.cs

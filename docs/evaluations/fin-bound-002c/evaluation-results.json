@@ -1,0 +1,99 @@
+{
+  "evaluation": "FIN-BOUND-002C",
+  "evaluatedAt": "2026-12-10",
+  "determination": "Partial",
+  "scope": {
+    "readOnly": true,
+    "productionOrTestFilesModified": false,
+    "committedOrPushed": false,
+    "githubSubIssueClosed": false,
+    "liveProviderRequestsMadeOrObserved": 0,
+    "apiExpenditureUsd": 0.0
+  },
+  "build": {
+    "restore": {
+      "command": "dotnet restore src\\AIOrganizationPlatform.slnx",
+      "succeeded": true,
+      "result": "All projects up-to-date"
+    },
+    "solutionBuild": {
+      "command": "dotnet build src\\AIOrganizationPlatform.slnx --no-restore",
+      "succeeded": true,
+      "warnings": 0,
+      "errors": 0
+    }
+  },
+  "tests": {
+    "project": "tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj",
+    "runner": "Microsoft.Testing.Platform",
+    "executionCommand": "dotnet test tests\\AgentEvaluationTests\\AgentEvaluationTests.csproj --no-build --no-restore --output Detailed --show-test-results all",
+    "total": 391,
+    "passed": 391,
+    "failed": 0,
+    "skipped": 0,
+    "firstUnsupportedVSTestLoggerAttempt": {
+      "testsRun": 0,
+      "exitCode": 5,
+      "reason": "MTP does not accept VSTest --logger arguments; supported detailed run followed and passed."
+    },
+    "regressionAgainstBaseline": {
+      "baselineExecutions": 354,
+      "retainedNamedExecutions": 353,
+      "addedNamedExecutions": 38,
+      "removedOrRenamedBaselineNames": 1,
+      "newExecutionCasesExcludingRename": 37,
+      "netExecutionChange": 37,
+      "renamed": {
+        "from": "AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTransportAndEnforcesTier",
+        "to": "AgentEvaluationTests.Architecture.ProviderCompositionArchitectureTests.ProviderRegistrationUsesInjectedTerminalHandlerAndEnforcesTier"
+      },
+      "currentRetainedAndAddedExecutionsPassed": true,
+      "provenance": "354-case pre-security run names reconciled with committed HEAD test identity; exact historical 2B run log was not present in repository."
+    },
+    "evidence": [
+      "test-run.log",
+      "named-regression-reconciliation.txt"
+    ]
+  },
+  "dependencies": {
+    "productionAndTestGraphsAligned": true,
+    "System.ClientModel": "1.15.0",
+    "OpenAI": "2.14.0",
+    "Microsoft.Extensions.AI.OpenAI": "10.11.0",
+    "Microsoft.Extensions.AI.Abstractions": "11.0.1",
+    "AI.OpenAIDirectProjectReferenceToAgents.Runtime": false,
+    "circularProjectDependencyObserved": false,
+    "newNuGetPackageIntroducedByImplementation": false,
+    "evidence": [
+      "production-packages.log",
+      "test-packages.log",
+      "dependency-paths.log"
+    ]
+  },
+  "architecture": {
+    "providerIndependentAuthorizationContract": "verified",
+    "fourKeyedClients": ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"],
+    "mandatoryGateComposition": "source-inspected-and-synthetic-integration-tested",
+    "automaticRedirectsDisabled": "source-inspected; no redirect behavior test",
+    "endpointAndTransportOverridesRejected": "source-inspected; no focused adversarial DI tests",
+    "nativeSdkServiceDiscovery": "IChatClient.GetService returns null in test; complete service-provider/raw SDK route not tested"
+  },
+  "coverageGaps": [
+    "Direct provider access tests accept any Exception and can pass on unrelated failures.",
+    "Host header, content type, content encoding, and 4 MiB/unknown-length body boundary lack deterministic cases.",
+    "Nested duplicate properties and unsupported content/tool types lack deterministic cases.",
+    "Nested/out-of-order authorization scope disposal and request-ID recreation are not tested.",
+    "Streaming authorization timing between yielded updates and early disposal through the real gated client are not observed.",
+    "No test correlates gate-observed authorization IDs to usage request/execution/assignment IDs or asserts a failed usage row for gate rejection.",
+    "No raw SDK client is exercised through the configured gated transport with missing authorization.",
+    "Redirect-disabled production handler setting is not behavior-tested."
+  ],
+  "explicitlyNotEstablished": [
+    "verified input-token bounds",
+    "complete provider billing coverage",
+    "atomic monetary budget reservations",
+    "persistent financial enforcement",
+    "process-wide credential or network isolation",
+    "agent function-tool authorization"
+  ]
+}

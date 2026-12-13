@@ -1,0 +1,71 @@
+﻿inspected_cs_files=44
+pattern=AsAIAgent|AsOpenAIChatCompletion|AsOpenAIResponse|AsIChatClientWithStoredOutputDisabled|AIAgentWithOpenAIExtensions|OpenAIChatClientExtensions|OpenAIResponseClientExtensions|AgentResponseExtensions|StreamingUpdatePipelineResponse|Microsoft\.Agents\.AI\.OpenAI|Assembly\.Load|Type\.GetType|Activator\.|\bdynamic\b
+source files:
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Architecture\ProviderCompositionArchitectureTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationCancellationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationExecutionTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationFailureTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationIsolationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationTestData.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Delegation\DelegationValidationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\CheckedInPricingConfigurationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\CheckedInPricingStartupTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\FinancialCompositionTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\FinancialEndpointTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\FinancialTestData.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\ModelPricingCatalogTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\ModelPricingConfigurationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OpenAIRetryPolicyTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OutputTokenEnforcementTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OutputTokenLimitPolicyTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\ProcessingTierFinancialTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\RequestCostBoundCalculatorTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\UsageCostAggregatorTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\UsageCostCalculatorTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\AgentInvocation.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\AgentTestFixture.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\CheckedInPricingWebApplicationFactory.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\FinancialWebApplicationFactory.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\InvocationTracker.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\MockChatClientFactory.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\SyntheticIntegrationTestHost.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\SyntheticOpenAIResponseHandler.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\SyntheticOpenAIResponses.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ApplicationCompositionTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\DelegationUsageIntegrationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\FunctionInvocationUsageTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\OpenAIProcessingTierTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\OpenAIRuntimeAuthorizationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\StreamingUsageAccumulatorTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\StreamingUsageTrackingTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\UsageExceptionTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\UsageExecutionContextTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\UsageRecorderTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\UsageTrackingTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowHttpIntegrationTests.cs
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowUsageTests.cs
+package_api_or_dynamic_matches=0
+Use sites of selected adjacent APIs:
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OpenAIRetryPolicyTests.cs:6:using OpenAI.Chat;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OpenAIRetryPolicyTests.cs:36:        var client = new ChatClient(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OpenAIRetryPolicyTests.cs:75:        var client = new ChatClient(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Financial\OutputTokenEnforcementTests.cs:5:using OpenAI.Chat;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\AgentTestFixture.cs:1:using Microsoft.Agents.AI;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Infrastructure\AgentTestFixture.cs:79:                return new ChatClientAgent(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\FunctionInvocationUsageTests.cs:3:using Microsoft.Agents.AI;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\FunctionInvocationUsageTests.cs:106:        var agent = new ChatClientAgent(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\FunctionInvocationUsageTests.cs:123:            await agent.RunAsync(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\OpenAIProcessingTierTests.cs:7:using OpenAI.Chat;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\OpenAIProcessingTierTests.cs:24:        var provider = new ChatClient("gpt-6-luna", new ApiKeyCredential("synthetic-test-key"),
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\OpenAIProcessingTierTests.cs:25:            new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(new HttpClient(handler)) }).AsIChatClient();
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs:3:using Microsoft.Agents.AI;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs:129:        var response = await agent.RunAsync("Synthetic request", cancellationToken: TestContext.Current.CancellationToken);
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs:160:        var agent = new ChatClientAgent(factory.Services.GetRequiredKeyedService<IChatClient>("SRE"),
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs:162:        var response = await agent.RunAsync("Use the synthetic tool", cancellationToken: TestContext.Current.CancellationToken);
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\ProcessingTierCompositionIntegrationTests.cs:344:        await agent.RunAsync("Synthetic incident", cancellationToken: TestContext.Current.CancellationToken);
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowHttpIntegrationTests.cs:8:using Microsoft.Agents.AI;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowHttpIntegrationTests.cs:81:                            new ChatClientAgent(sp.GetRequiredKeyedService<IChatClient>("SRE"), name: "SRE"));
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowUsageTests.cs:5:using Microsoft.Agents.AI;
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowUsageTests.cs:139:        await agent.RunAsync(
+E:\repos\ai-organization-platform\tests\AgentEvaluationTests\Usage\WorkflowUsageTests.cs:175:            await workflow.RunAsync(

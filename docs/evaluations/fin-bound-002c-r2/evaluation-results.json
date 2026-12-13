@@ -1,0 +1,103 @@
+{
+  "evaluation": "FIN-BOUND-002C-R2",
+  "determination": "Passed",
+  "scope": "Independent deterministic closure evaluation; no source remediation performed",
+  "closure": {
+    "F002C-02-R1": "Closed within approved deterministic scope",
+    "FIN-BOUND-002C": "Eligible for formal closure within approved deterministic scope",
+    "formalIssueClosurePerformed": false,
+    "issuesChanged": []
+  },
+  "build": {
+    "restoreCommand": "dotnet restore src/AIOrganizationPlatform.slnx",
+    "restoreStatus": "passed; all projects up to date",
+    "buildCommand": "dotnet build src/AIOrganizationPlatform.slnx --no-restore",
+    "status": "passed",
+    "warnings": 0,
+    "errors": 0
+  },
+  "tests": {
+    "runner": "Microsoft.Testing.Platform-compatible runner",
+    "command": "dotnet test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-restore --output Detailed --show-test-results all",
+    "discoveryCommand": "dotnet test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-build --no-restore --list-tests",
+    "discoveredEntries": 471,
+    "executed": 479,
+    "passed": 479,
+    "failed": 0,
+    "skipped": 0,
+    "priorBaselineExecutions": 434,
+    "priorBaselineDiscoveryEntries": 426,
+    "retainedPriorNames": 434,
+    "missingPriorNames": 0,
+    "renamedPriorNames": 0,
+    "addedNamedExecutions": 45,
+    "discoveryExecutionDifference": 8,
+    "differenceExplanation": "One pre-existing nine-case InlineData theory appears as one generic method in --list-tests but expands to nine detailed execution names.",
+    "historical354ExecutionRunIndependentlyReproduced": false,
+    "r2Executions": {
+      "GATE_R2_001": 8,
+      "GATE_R2_002": 24,
+      "GATE_R2_003": 4,
+      "GATE_R2_004": 5,
+      "GATE_R2_005": 1,
+      "GATE_R2_006": 1,
+      "GATE_R2_007": 1,
+      "GATE_R2_008": 1,
+      "total": 45
+    }
+  },
+  "dependencies": {
+    "targetFramework": "net10.0",
+    "runtime": "Microsoft.NETCore.App 10.0.16",
+    "selectedSdk": "11.0.100",
+    "microsoftAgentFramework": "1.28.0",
+    "openAI": "2.14.0",
+    "microsoftExtensionsAIOpenAI": "10.11.0",
+    "microsoftExtensionsAIAbstractions": "11.0.1",
+    "systemClientModelProduction": "1.15.0",
+    "systemClientModelTests": "1.15.0",
+    "unexpectedDependencyChanges": []
+  },
+  "policyReview": {
+    "validationBeforeAuthorizationConsumption": true,
+    "validationBeforeTerminalTransmission": true,
+    "gateSideRejectionsDistinguishedFromSdkFailures": true,
+    "authorizationRemainsUnconsumedOnPolicyRejection": true,
+    "subsequentValidRequestConsumesOnce": true,
+    "acceptedPayloadBytesPreserved": true,
+    "originalSerializationExceptionPreserved": true,
+    "applicationUsageCorrelationAndUnknownTokensVerified": true,
+    "chatToolModeApiVersionAndApplicationPathReviewed": true
+  },
+  "externalActivity": {
+    "liveProviderRequests": 0,
+    "providerRequestAttempts": 0,
+    "apiExpenditureUsd": 0.0,
+    "syntheticTerminalHandlersOnly": true
+  },
+  "scopeLimitations": [
+    "No live provider compatibility verification",
+    "No verified input-token bounds",
+    "No complete provider billing coverage",
+    "No monetary budget reservations",
+    "No persistent financial controls",
+    "No durable replay prevention",
+    "No process-wide network or credential isolation",
+    "No authenticated authorization issuance",
+    "No employee-level function-tool authorization",
+    "No execution-wide model request limits",
+    "4 MiB request limit is a byte-size limit, not a verified token limit",
+    "Terminal-handler disposal ownership limitation remains documented and unchanged"
+  ],
+  "worktree": {
+    "wasDirtyBeforeEvaluation": true,
+    "preexistingChangesPreserved": true,
+    "evaluationArtifactsOnlyUnder": "docs/evaluations/fin-bound-002c-r2/",
+    "sourceFilesChangedByEvaluation": false,
+    "testFilesChangedByEvaluation": false,
+    "configurationFilesChangedByEvaluation": false,
+    "dependencyFilesChangedByEvaluation": false,
+    "gitignoreChangedByEvaluation": false,
+    "commitsOrPushesPerformed": false
+  }
+}

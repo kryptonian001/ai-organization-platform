@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
 using Organization.Contracts.Financial;
+using Organization.Contracts.Usage;
 using Organization.Application.Services.Financial;
 using Xunit;
 
@@ -61,6 +62,24 @@ public sealed class OpenAIChatClientBillingMetadataTests
         Assert.Equal(ProcessingTiers.Standard, tier);
         Assert.IsType<OpenAI.Chat.ChatCompletion>(response.RawRepresentation);
         Assert.NotNull(response.RawRepresentation);
+    }
+
+    [Fact]
+    public async Task R1_DirectAdapterWithoutHeaderDoesNotFabricateProviderRequestId()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.SetRawResponseFactory((_, _, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(OpenAIBillingResponseFixtures.CompleteUsageFixture(), System.Text.Encoding.UTF8, "application/json")
+        }));
+        using var client = new OpenAIProcessingTierChatClient(CreateClient(transport), "gpt-6-luna", new OutputTokenLimitPolicy(2048));
+        var response = await client.GetResponseAsync(
+            [new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, "Synthetic direct adapter")],
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(1, transport.SendCount);
+        Assert.NotNull(response.AdditionalProperties);
+        Assert.False(response.AdditionalProperties.ContainsKey(ProviderUsageMetadata.ProviderRequestId));
+        Assert.Equal("chatcmpl-billing-meta-001", response.AdditionalProperties[ProviderUsageMetadata.ProviderCompletionId]);
     }
 
     [Theory]

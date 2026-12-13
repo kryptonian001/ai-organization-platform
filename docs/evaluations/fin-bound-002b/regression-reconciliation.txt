@@ -1,0 +1,16 @@
+﻿baseline_trx_executions=310
+baseline_unique_test_names=310
+current_trx_executions=354
+current_unique_test_names=354
+current_mtp_discovery_listing_count=346
+current_passed=354
+current_failed=0
+current_other_outcomes=0
+baseline_names_preserved=310
+baseline_names_missing=0
+new_unique_names=44
+BND2B_execution_count=44
+BND2B_distinct_names=44
+BND2B_failed=0
+BND2B_other=0
+execution_duration=00:00:00.8454659
