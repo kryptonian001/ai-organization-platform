@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Contracts.Usage;
+using Organization.Contracts.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Infrastructure.Usage;
 using System.ClientModel;
@@ -108,6 +109,19 @@ public sealed class BillingMetadataConcurrencyTests
         Assert.Equal("Standard", record.ActualProcessingTier);
     }
 
+    private static void R1AssertFinancialRecord(UsageCostRecord financial, TokenUsageRecord usage)
+    {
+        Assert.Equal(usage.RequestId, financial.RequestId);
+        Assert.Equal(usage.ExecutionId, financial.ExecutionId);
+        Assert.Equal(usage.AssignmentId, financial.AssignmentId);
+        Assert.Equal(usage.EmployeeIdentity, financial.EmployeeIdentity);
+        Assert.Null(financial.TotalCost);
+        var expectedStatus = usage.MetadataEvidence?.CacheWrite?.Status == BillingEvidenceStatus.Unsupported
+            ? UsageCostStatus.UnsupportedBillingEvidence
+            : UsageCostStatus.Unknown;
+        Assert.Equal(expectedStatus, financial.Status);
+    }
+
     [Fact]
     public async Task R1_ConcurrentOutOfOrderRequestsRecordIndependentMetadata()
     {
@@ -139,7 +153,10 @@ public sealed class BillingMetadataConcurrencyTests
             b.Release();
             await taskB.WaitAsync(timeout.Token);
             Assert.False(taskA.IsCompleted);
-            R1AssertRecord(Assert.Single(recorder.GetRecords()), executionB, assignmentB, "SRE", 2);
+            var usageB = Assert.Single(recorder.GetRecords());
+            R1AssertRecord(usageB, executionB, assignmentB, "SRE", 2);
+            var financialB = Assert.Single(factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords());
+            R1AssertFinancialRecord(financialB, usageB);
             a.Release();
             await taskA.WaitAsync(timeout.Token);
             var records = recorder.GetRecords();
@@ -148,6 +165,12 @@ public sealed class BillingMetadataConcurrencyTests
             R1AssertRecord(Assert.Single(records, r => r.ExecutionId == executionA), executionA, assignmentA, "CTO", 1);
             R1AssertRecord(Assert.Single(records, r => r.ExecutionId == executionB), executionB, assignmentB, "SRE", 2);
             Assert.Equal(2, records.Select(r => r.RequestId).Distinct().Count());
+            var financialRecords = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords();
+            Assert.Equal(2, financialRecords.Count);
+            foreach (var usage in records)
+            {
+                R1AssertFinancialRecord(Assert.Single(financialRecords, record => record.RequestId == usage.RequestId), usage);
+            }
         }
         finally { a.Release(); b.Release(); timeout.Cancel(); }
     }
@@ -202,6 +225,12 @@ public sealed class BillingMetadataConcurrencyTests
             R1AssertRecord(Assert.Single(records, r => r.ExecutionId == executionB), executionB, assignmentB, "SRE", 2);
             R1AssertRecord(Assert.Single(records, r => r.ExecutionId == executionC), executionC, assignmentC, "QAEngineer", 3);
             Assert.Equal(3, records.Select(r => r.RequestId).Distinct().Count());
+            var financialRecords = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords();
+            Assert.Equal(3, financialRecords.Count);
+            foreach (var usage in records)
+            {
+                R1AssertFinancialRecord(Assert.Single(financialRecords, record => record.RequestId == usage.RequestId), usage);
+            }
         }
         finally { a.Release(); b.Release(); timeout.Cancel(); }
     }
@@ -347,6 +376,12 @@ public sealed class BillingMetadataConcurrencyTests
                 Assert.True(record.MetadataEvidence?.StreamCompletedSuccessfully);
                 Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
             }
+            var financialRecords = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords();
+            Assert.Equal(2, financialRecords.Count);
+            foreach (var usage in records)
+            {
+                R1AssertFinancialRecord(Assert.Single(financialRecords, record => record.RequestId == usage.RequestId), usage);
+            }
             Assert.True(streamA.Disposed); Assert.True(streamB.Disposed);
         }
         finally { streamA.Finish(); streamB.Finish(); timeout.Cancel(); }
@@ -448,6 +483,12 @@ public sealed class BillingMetadataConcurrencyTests
             Assert.Equal(BillingEvidenceStatus.Unavailable, a.MetadataEvidence?.StreamingTerminalStatus);
             Assert.False(a.HasUsageData);
             Assert.Equal(scenario == "ambiguous" ? BillingEvidenceStatus.Ambiguous : BillingEvidenceStatus.Missing, a.MetadataEvidence?.MetadataStatus);
+            var financialRecords = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords();
+            Assert.Equal(2, financialRecords.Count);
+            foreach (var usage in records)
+            {
+                R1AssertFinancialRecord(Assert.Single(financialRecords, record => record.RequestId == usage.RequestId), usage);
+            }
             Assert.True(streamA.Disposed); Assert.True(streamB.Disposed);
         }
         finally { releaseA.TrySetResult(true); streamA.Finish(); streamB.Finish(); timeout.Cancel(); }

@@ -556,6 +556,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         await using var factory = CreateFactory(transport);
         var context = factory.Services.GetRequiredService<UsageExecutionContext>();
         var recorder = factory.Services.GetRequiredService<IUsageRecorder>();
+        var financialRecorder = factory.Services.GetRequiredService<IFinancialUsageRecorder>();
         var agent = factory.Services.GetRequiredKeyedService<AIAgent>("CTO");
         var employeeB = factory.Services.GetRequiredKeyedService<IChatClient>("SRE");
         var executionA = Guid.NewGuid(); var assignmentA = Guid.NewGuid();
@@ -601,10 +602,25 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(300, independent.InputTokens); Assert.Equal(30, independent.OutputTokens);
             Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Equal(assignmentA, r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
             Assert.Equal("SRE", independent.EmployeeIdentity); Assert.Equal(executionB, independent.ExecutionId); Assert.Equal(assignmentB, independent.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, independent.Status);
+            var financialRecords = financialRecorder.GetFinancialRecords();
+            Assert.Equal(3, financialRecords.Count);
+            foreach (var usage in records)
+            {
+                var financial = Assert.Single(financialRecords, record => record.RequestId == usage.RequestId);
+                Assert.Equal(usage.ExecutionId, financial.ExecutionId);
+                Assert.Equal(usage.AssignmentId, financial.AssignmentId);
+                Assert.Equal(usage.EmployeeIdentity, financial.EmployeeIdentity);
+                Assert.Null(financial.TotalCost);
+            }
             await employeeB.GetResponseAsync([new ChatMessage(ChatRole.User, "R1-MAF-C")], cancellationToken: timeout.Token);
             var subsequent = Assert.Single(recorder.GetRecords(), r => r.ProviderRequestId == "req_maf_c_001");
             Assert.Null(subsequent.ExecutionId); Assert.Null(subsequent.AssignmentId);
+            var subsequentFinancial = Assert.Single(financialRecorder.GetFinancialRecords(), record => record.RequestId == subsequent.RequestId);
+            Assert.Null(subsequentFinancial.ExecutionId);
+            Assert.Null(subsequentFinancial.AssignmentId);
+            Assert.Null(subsequentFinancial.TotalCost);
             Assert.Equal(4, transport.SendCount); Assert.Equal(4, recorder.GetRecords().Count);
+            Assert.Equal(4, financialRecorder.GetFinancialRecords().Count);
         }
         finally { aSecond.Release(); bCheckpoint.Release(); timeout.Cancel(); }
     }

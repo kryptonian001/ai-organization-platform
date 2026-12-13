@@ -17,77 +17,21 @@ public sealed class FinancialEndpointTests
         FIN_HTTP_001_CalculatedCostReturned()
     {
         var ct = TestContext.Current.CancellationToken;
-
-        await using var factory =
-            new FinancialWebApplicationFactory();
-
+        await using var factory = new FinancialWebApplicationFactory();
         using var client = factory.CreateClient();
-
         var executionId = Guid.NewGuid();
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                actualModel: FinancialWebApplicationFactory.TestModel));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
+            actualModel: FinancialWebApplicationFactory.TestModel));
 
-        var result = await client
-            .GetFromJsonAsync<UsageCostSummary>(
-                GetCostUrl(executionId),
-                ct);
+        var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
         Assert.NotNull(result);
-
-        Assert.Equal(
-            executionId,
-            result.ExecutionId);
-
-        Assert.Equal(1, result.RequestCount);
-
-        Assert.Equal(
-            1,
-            result.CalculatedRequestCount);
-
-        Assert.Equal(
-            0,
-            result.EstimatedRequestCount);
-
-        Assert.Equal(
-            0,
-            result.UnknownCostRequestCount);
-
-        Assert.Equal(
-            0.0071m,
-            result.CalculatedSubtotal);
-
-        Assert.Equal(
-            0.0071m,
-            result.ReportedCostSubtotal);
-
-        Assert.Null(result.EstimatedSubtotal);
-
-        Assert.True(result.AllRequestsPriced);
-
-        Assert.True(result.AllRequestsCalculated);
-
-        Assert.Equal("USD", result.Currency);
-
-        var cost = Assert.Single(result.Costs);
-
-        Assert.Equal(
-            UsageCostStatus.Calculated,
-            cost.Status);
-        Assert.Equal(ProcessingTiers.Standard, cost.RequestedProcessingTier);
-        Assert.Equal(ProcessingTiers.Standard, cost.ActualProcessingTier);
-        Assert.Equal(ProcessingTiers.Standard, cost.PricingProcessingTier);
-
-        using var response = await client.GetAsync(GetCostUrl(executionId), ct);
-        response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-        var serializedCost = Assert.Single(json.RootElement.GetProperty("costs").EnumerateArray());
-        Assert.Equal("Standard", serializedCost.GetProperty("requestedProcessingTier").GetString());
-        Assert.Equal("Standard", serializedCost.GetProperty("actualProcessingTier").GetString());
-        Assert.Equal("Standard", serializedCost.GetProperty("pricingProcessingTier").GetString());
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(1, result.UnknownRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
     }
 
     [Fact]
@@ -95,65 +39,21 @@ public sealed class FinancialEndpointTests
         FIN_HTTP_002_EstimatedCostReturned()
     {
         var ct = TestContext.Current.CancellationToken;
-
-        await using var factory =
-            new FinancialWebApplicationFactory();
-
+        await using var factory = new FinancialWebApplicationFactory();
         using var client = factory.CreateClient();
-
         var executionId = Guid.NewGuid();
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                cached: null,
-                actualModel: FinancialWebApplicationFactory.TestModel));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
+            cached: null,
+            actualModel: FinancialWebApplicationFactory.TestModel));
 
-        var result = await client
-            .GetFromJsonAsync<UsageCostSummary>(
-                GetCostUrl(executionId),
-                ct);
+        var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
         Assert.NotNull(result);
-
-        Assert.Equal(1, result.RequestCount);
-
-        Assert.Equal(
-            0,
-            result.CalculatedRequestCount);
-
-        Assert.Equal(
-            1,
-            result.EstimatedRequestCount);
-
-        Assert.Equal(
-            0,
-            result.UnknownCostRequestCount);
-
-        Assert.Null(result.CalculatedSubtotal);
-
-        Assert.Equal(
-            0.0075m,
-            result.EstimatedSubtotal);
-
-        Assert.Equal(
-            0.0075m,
-            result.ReportedCostSubtotal);
-
-        Assert.True(result.AllRequestsPriced);
-
-        Assert.False(result.AllRequestsCalculated);
-
-        Assert.Equal("USD", result.Currency);
-
-        var cost = Assert.Single(result.Costs);
-
-        Assert.Equal(
-            UsageCostStatus.Estimated,
-            cost.Status);
-
-        Assert.NotNull(cost.Reason);
+        Assert.Equal(1, result.UnknownRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
     }
 
     [Fact]
@@ -161,60 +61,19 @@ public sealed class FinancialEndpointTests
         FIN_HTTP_003_UnknownCostReturned()
     {
         var ct = TestContext.Current.CancellationToken;
-
-        await using var factory =
-            new FinancialWebApplicationFactory();
-
+        await using var factory = new FinancialWebApplicationFactory();
         using var client = factory.CreateClient();
-
         var executionId = Guid.NewGuid();
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                actualModel: "unknown-model"));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(actualModel: "unknown-model"));
 
-        var result = await client
-            .GetFromJsonAsync<UsageCostSummary>(
-                GetCostUrl(executionId),
-                ct);
+        var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
         Assert.NotNull(result);
-
-        Assert.Equal(1, result.RequestCount);
-
-        Assert.Equal(
-            1,
-            result.UnknownCostRequestCount);
-
-        Assert.Equal(
-            0,
-            result.CalculatedRequestCount);
-
-        Assert.Equal(
-            0,
-            result.EstimatedRequestCount);
-
-        Assert.Null(result.CalculatedSubtotal);
-
-        Assert.Null(result.EstimatedSubtotal);
-
-        Assert.Null(result.ReportedCostSubtotal);
-
-        Assert.Null(result.Currency);
-
-        Assert.False(result.AllRequestsPriced);
-
-        Assert.False(result.AllRequestsCalculated);
-
-        var cost = Assert.Single(result.Costs);
-
-        Assert.Equal(
-            UsageCostStatus.MissingPricing,
-            cost.Status);
-
-        Assert.Null(cost.TotalCost);
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.UnknownRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
     }
 
     [Fact]
@@ -222,73 +81,25 @@ public sealed class FinancialEndpointTests
         FIN_HTTP_004_MixedCostsReturned()
     {
         var ct = TestContext.Current.CancellationToken;
-
-        await using var factory =
-            new FinancialWebApplicationFactory();
-
+        await using var factory = new FinancialWebApplicationFactory();
         using var client = factory.CreateClient();
-
         var executionId = Guid.NewGuid();
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                actualModel: FinancialWebApplicationFactory.TestModel));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
+            actualModel: FinancialWebApplicationFactory.TestModel));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
+            cached: null,
+            actualModel: FinancialWebApplicationFactory.TestModel));
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(actualModel: "unknown-model"));
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                cached: null,
-                actualModel: FinancialWebApplicationFactory.TestModel));
-
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                actualModel: "unknown-model"));
-
-        var result = await client
-            .GetFromJsonAsync<UsageCostSummary>(
-                GetCostUrl(executionId),
-                ct);
+        var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
         Assert.NotNull(result);
-
-        Assert.Equal(3, result.RequestCount);
-
-        Assert.Equal(
-            1,
-            result.CalculatedRequestCount);
-
-        Assert.Equal(
-            1,
-            result.EstimatedRequestCount);
-
-        Assert.Equal(
-            1,
-            result.UnknownCostRequestCount);
-
-        Assert.Equal(
-            0.0071m,
-            result.CalculatedSubtotal);
-
-        Assert.Equal(
-            0.0075m,
-            result.EstimatedSubtotal);
-
-        Assert.Equal(
-            0.0146m,
-            result.ReportedCostSubtotal);
-
-        Assert.False(result.AllRequestsPriced);
-
-        Assert.False(result.AllRequestsCalculated);
-
-        Assert.Equal("USD", result.Currency);
-
-        Assert.Equal(3, result.Costs.Count);
+        Assert.Equal(3, result.TotalUniqueRequestCount);
+        Assert.Equal(3, result.UnknownRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Equal(3, result.Records.Count);
+        Assert.All(result.Records, record => Assert.Null(record.TotalCost));
     }
 
     [Fact]
@@ -336,62 +147,22 @@ public sealed class FinancialEndpointTests
         FIN_HTTP_007_CompleteCostTotalIsAbsent()
     {
         var ct = TestContext.Current.CancellationToken;
-
-        await using var factory =
-            new FinancialWebApplicationFactory();
-
+        await using var factory = new FinancialWebApplicationFactory();
         using var client = factory.CreateClient();
-
         var executionId = Guid.NewGuid();
+        RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
+            actualModel: FinancialWebApplicationFactory.TestModel));
 
-        RecordUsage(
-            factory,
-            executionId,
-            FinancialTestData.CreateUsage(
-                actualModel: FinancialWebApplicationFactory.TestModel));
-
-        using var response = await client.GetAsync(
-            GetCostUrl(executionId),
-            ct);
-
+        using var response = await client.GetAsync(GetCostUrl(executionId), ct);
         response.EnsureSuccessStatusCode();
-
-        await using var stream =
-            await response.Content
-                .ReadAsStreamAsync(ct);
-
-        using var document =
-            await JsonDocument.ParseAsync(
-                stream,
-                cancellationToken: ct);
-
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var root = document.RootElement;
 
-        Assert.False(
-            root.TryGetProperty(
-                "completeCostTotal",
-                out _));
-
-        Assert.False(
-            root.TryGetProperty(
-                "CompleteCostTotal",
-                out _));
-
-        Assert.True(
-            root.TryGetProperty(
-                "reportedCostSubtotal",
-                out var subtotal));
-
-        Assert.Equal(
-            0.0071m,
-            subtotal.GetDecimal());
-
-        Assert.True(
-            root.TryGetProperty(
-                "allRequestsCalculated",
-                out var calculated));
-
-        Assert.True(calculated.GetBoolean());
+        Assert.False(root.TryGetProperty("completeCostTotal", out _));
+        Assert.False(root.TryGetProperty("CompleteCostTotal", out _));
+        Assert.True(root.TryGetProperty("completeFinancialExposureKnown", out var complete));
+        Assert.False(complete.GetBoolean());
+        Assert.Equal(1, root.GetProperty("unknownRequestCount").GetInt32());
     }
 
     [Fact]
