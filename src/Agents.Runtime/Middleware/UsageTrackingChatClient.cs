@@ -390,7 +390,8 @@ public sealed class UsageTrackingChatClient(
             MetadataEvidence: CreateMetadataEvidence(
                 usage,
                 isStreaming,
-                usageAmbiguous));
+                usageAmbiguous,
+                status));
 
         try
         {
@@ -467,8 +468,13 @@ public sealed class UsageTrackingChatClient(
     private static BillingMetadataEvidence CreateMetadataEvidence(
         UsageDetails? usage,
         bool isStreaming,
-        bool usageAmbiguous)
+        bool usageAmbiguous,
+        UsageExecutionStatus executionStatus)
     {
+        bool? streamCompletedSuccessfully = isStreaming
+            ? executionStatus == UsageExecutionStatus.Completed
+            : null;
+
         if (usageAmbiguous)
         {
             return new BillingMetadataEvidence(
@@ -479,10 +485,8 @@ public sealed class UsageTrackingChatClient(
                 null,
                 null,
                 BillingEvidenceStatus.Ambiguous,
-                isStreaming
-                    ? BillingEvidenceStatus.Unavailable
-                    : BillingEvidenceStatus.Available,
-                isStreaming ? null : true,
+                BillingEvidenceStatus.Unavailable,
+                streamCompletedSuccessfully,
                 null,
                 true,
                 BillingEvidenceSource.MicrosoftExtensionsAi);
@@ -498,10 +502,8 @@ public sealed class UsageTrackingChatClient(
                 null,
                 null,
                 BillingEvidenceStatus.Missing,
-                isStreaming
-                    ? BillingEvidenceStatus.Unavailable
-                    : BillingEvidenceStatus.Available,
-                isStreaming ? null : true,
+                BillingEvidenceStatus.Unavailable,
+                streamCompletedSuccessfully,
                 null,
                 false,
                 BillingEvidenceSource.MicrosoftExtensionsAi);
@@ -536,10 +538,8 @@ public sealed class UsageTrackingChatClient(
                 BillingEvidenceSource.Unavailable),
             reasoning,
             status,
-            isStreaming
-                ? BillingEvidenceStatus.Unavailable
-                : BillingEvidenceStatus.Available,
-            isStreaming ? null : true,
+            BillingEvidenceStatus.Unavailable,
+            streamCompletedSuccessfully,
             null,
             true,
             BillingEvidenceSource.MicrosoftExtensionsAi);
