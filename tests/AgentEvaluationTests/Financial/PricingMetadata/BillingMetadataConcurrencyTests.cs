@@ -343,6 +343,8 @@ public sealed class BillingMetadataConcurrencyTests
                 Assert.Equal(UsageExecutionStatus.Completed, record.Status);
                 Assert.Equal(10_000 * number, record.InputTokens); Assert.Equal(1_000 * number, record.OutputTokens);
                 Assert.Equal(4_000 * number, record.CachedInputTokens); Assert.Equal(300 * number, record.ReasoningTokens);
+                Assert.Equal(BillingEvidenceStatus.Available, record.MetadataEvidence?.MetadataStatus);
+                Assert.True(record.MetadataEvidence?.StreamCompletedSuccessfully);
                 Assert.Equal(BillingEvidenceStatus.Unavailable, record.MetadataEvidence?.StreamingTerminalStatus);
             }
             Assert.True(streamA.Disposed); Assert.True(streamB.Disposed);
@@ -437,11 +439,15 @@ public sealed class BillingMetadataConcurrencyTests
             Assert.Equal(UsageExecutionStatus.Completed, b.Status);
             Assert.Equal(20_000, b.InputTokens); Assert.Equal(2_000, b.OutputTokens);
             Assert.Equal(8_000, b.CachedInputTokens); Assert.Equal(600, b.ReasoningTokens);
+            Assert.True(b.MetadataEvidence?.StreamCompletedSuccessfully);
+            Assert.Equal(BillingEvidenceStatus.Available, b.MetadataEvidence?.MetadataStatus);
             Assert.Equal(BillingEvidenceStatus.Unavailable, b.MetadataEvidence?.StreamingTerminalStatus);
             Assert.Equal(scenario switch { "cancel" => UsageExecutionStatus.Cancelled, "fail" => UsageExecutionStatus.Failed,
                 "dispose" => UsageExecutionStatus.Incomplete, _ => UsageExecutionStatus.Completed }, a.Status);
+            Assert.Equal(scenario == "ambiguous", a.MetadataEvidence?.StreamCompletedSuccessfully);
+            Assert.Equal(BillingEvidenceStatus.Unavailable, a.MetadataEvidence?.StreamingTerminalStatus);
             Assert.False(a.HasUsageData);
-            if (scenario == "ambiguous") Assert.Equal(BillingEvidenceStatus.Ambiguous, a.MetadataEvidence?.MetadataStatus);
+            Assert.Equal(scenario == "ambiguous" ? BillingEvidenceStatus.Ambiguous : BillingEvidenceStatus.Missing, a.MetadataEvidence?.MetadataStatus);
             Assert.True(streamA.Disposed); Assert.True(streamB.Disposed);
         }
         finally { releaseA.TrySetResult(true); streamA.Finish(); streamB.Finish(); timeout.Cancel(); }
