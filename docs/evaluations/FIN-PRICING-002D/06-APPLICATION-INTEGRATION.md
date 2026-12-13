@@ -1,0 +1,11 @@
+# FIN-PRICING-002D - Application Integration
+
+`Program.cs` registers `ActualUsageCostCalculator` against the existing approved `IModelPricingCatalog`. `InMemoryUsageRecorder` is shared as `IUsageRecorder` and `IFinancialUsageRecorder`. The registered CTO, SRE, SoftwareEngineer and QAEngineer chat clients continue through `UsageTrackingChatClient`; no alternate or untracked provider client was added.
+
+For each tracked provider invocation, the middleware first records the existing `TokenUsageRecord`, then synchronously calculates and records one financial result using that exact record. A MAF tool loop produces a separate result per underlying provider request. There is no additional provider request and no fire-and-forget financial operation.
+
+The development cost endpoint no longer uses the context-free `IUsageCostCalculator`. It recalculates through `IActualUsageCostCalculator` and returns the evidence-aware `UsageCostAggregate`. A test replaces the legacy calculator with a throwing implementation; the endpoint still succeeds and returns unknown exposure, demonstrating that the legacy path cannot bypass the actual-cost path. The legacy interface remains registered only for compatibility/estimation and is not removed.
+
+Expected evidence limitations return explicit result statuses and preserve null amounts. Unexpected usage-recording failures after a completed or incomplete provider call are logged and surfaced as `UsageRecordingException`. Unexpected financial calculation/recording failure after a successful provider call is logged and surfaced as `UsageRecordingException`; the usage record remains recorded. A prior provider failure or cancellation remains the primary exception when secondary financial processing also fails. Financial processing is not allowed to weaken authorization, request policy, approved pricing validation or production activation restrictions.
+
+Deterministic application tests cover actual composition, all four registered roles, MAF tool-loop accounting, correlated out-of-order requests, concurrent cancellation, interleaved streaming, context-free follow-up requests, financial calculation/recording failure behavior, provider exception precedence, authorization rejection and synthetic pricing validator wiring.

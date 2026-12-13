@@ -99,7 +99,13 @@ foreach (var agentName in agentNames)
                 requestPolicy:
                     sp.GetRequiredService<ProviderRequestPolicy>(),
                 policyEvaluator:
-                    sp.GetRequiredService<IProviderRequestPolicyEvaluator>());
+                    sp.GetRequiredService<IProviderRequestPolicyEvaluator>(),
+                actualCostCalculator:
+                    sp.GetRequiredService<IActualUsageCostCalculator>(),
+                financialRecorder:
+                    sp.GetRequiredService<IFinancialUsageRecorder>(),
+                pricingRegion: "Global",
+                currency: "USD");
         });
 }
 
@@ -115,9 +121,11 @@ builder.Services.AddScoped<
 //builder.Services.AddOpenAIResponses();
 //builder.Services.AddOpenAIConversations();
 
-builder.Services.AddSingleton<
-    IUsageRecorder,
-    InMemoryUsageRecorder>();
+builder.Services.AddSingleton<InMemoryUsageRecorder>();
+builder.Services.AddSingleton<IUsageRecorder>(sp =>
+    sp.GetRequiredService<InMemoryUsageRecorder>());
+builder.Services.AddSingleton<IFinancialUsageRecorder>(sp =>
+    sp.GetRequiredService<InMemoryUsageRecorder>());
 
 builder.Services.AddSingleton<
     UsageExecutionContext>();
@@ -176,6 +184,9 @@ builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
 builder.Services.AddSingleton<
     IUsageCostCalculator,
     UsageCostCalculator>();
+builder.Services.AddSingleton<
+    IActualUsageCostCalculator,
+    ActualUsageCostCalculator>();
 
 builder.Services.AddSingleton<
     IUsageCostAggregator,

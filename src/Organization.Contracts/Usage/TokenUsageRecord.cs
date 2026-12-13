@@ -74,7 +74,10 @@ public sealed record TokenUsageRecord(
     long? ReasoningTokens = null,
     long? CacheWriteTokens = null,
     BillingMetadataEvidence? MetadataEvidence = null,
-    string? EmployeeIdentity = null)
+    string? EmployeeIdentity = null,
+    string? PricingRegion = null,
+    string? Currency = null,
+    string? OrganizationIdentity = null)
 {
     public string EmployeeIdentity { get; init; } =
         EmployeeIdentity ?? AgentName;

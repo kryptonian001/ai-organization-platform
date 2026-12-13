@@ -7,4 +7,8 @@ public interface IUsageCostAggregator
     UsageCostSummary Aggregate(
         Guid executionId,
         IEnumerable<UsageCostRecord> costs);
+
+    UsageCostAggregate Aggregate(
+        UsageCostAggregationQuery query,
+        IEnumerable<UsageCostRecord> costs);
 }
