@@ -549,8 +549,96 @@ public sealed class ActualUsageCostCalculatorTests
 
         var result = Calculator.Calculate(usage, CalculationTime);
 
+        Assert.Equal(UsageCostStatus.InvalidUsage, result.Status);
+        Assert.Null(result.TotalCost);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("thirtyMinutes")]
+    [InlineData(" ThirtyMinutes")]
+    public void NoncanonicalRetentionIdentifierIsRejected(string retentionIdentifier)
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [retentionIdentifier] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        var result = Calculator.Calculate(usage, CalculationTime);
+
         Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, result.Status);
         Assert.Null(result.TotalCost);
+    }
+
+    [Fact]
+    public void ReasoningEvidenceMayBeAbsentWhenNoReasoningCountWasRecorded()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, null) with
+        {
+            MetadataEvidence = CreateEvidence(100, 10, 110, 0, 0, null) with { Reasoning = null }
+        };
+
+        Assert.Equal(UsageCostStatus.Calculated, Calculator.Calculate(usage, CalculationTime).Status);
+    }
+
+    [Fact]
+    public void RecordedReasoningCountWithoutEvidenceIsInvalid()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 3) with
+        {
+            MetadataEvidence = CreateEvidence(100, 10, 110, 0, 0, null) with { Reasoning = null }
+        };
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Calculator.Calculate(usage, CalculationTime).Status);
+    }
+
+    [Fact]
+    public void AvailableHeaderEvidenceCannotEstablishTokenUsage()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0);
+        usage = usage with
+        {
+            MetadataEvidence = usage.MetadataEvidence! with
+            {
+                Input = new(100, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedResponseHeader)
+            }
+        };
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Calculator.Calculate(usage, CalculationTime).Status);
+    }
+
+    [Fact]
+    public void AvailableEvidenceWithoutNumericValueIsInvalid()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0);
+        usage = usage with
+        {
+            MetadataEvidence = usage.MetadataEvidence! with
+            {
+                Input = new(null, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi)
+            }
+        };
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Calculator.Calculate(usage, CalculationTime).Status);
+    }
+
+    [Fact]
+    public void MissingEvidenceCannotContainARecordedCount()
+    {
+        var usage = CreateUsage(100, 10, 0, 0, 0);
+        usage = usage with
+        {
+            MetadataEvidence = usage.MetadataEvidence! with
+            {
+                Input = new(100, BillingEvidenceStatus.Missing, BillingEvidenceSource.MicrosoftExtensionsAi)
+            }
+        };
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Calculator.Calculate(usage, CalculationTime).Status);
     }
 
     [Fact]

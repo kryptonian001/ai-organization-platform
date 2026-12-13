@@ -14,10 +14,10 @@ public sealed class UsageCostAggregatorTests
 
     private UsageCostRecord CreateCost(
         decimal? amount,
-        UsageCostStatus status =
-            UsageCostStatus.Calculated,
+        UsageCostStatus status = UsageCostStatus.Calculated,
         string? currency = "USD")
     {
+        var hasAmount = status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero or UsageCostStatus.Estimated;
         return new UsageCostRecord(
             RequestId: Guid.NewGuid(),
             ExecutionId: _executionId,
@@ -27,14 +27,45 @@ public sealed class UsageCostAggregatorTests
             Model: "test-model",
             PricingId: Guid.NewGuid(),
             Currency: currency,
-            InputCost: amount,
-            CachedInputCost: null,
-            OutputCost: null,
-            TotalCost: amount,
+            InputCost: hasAmount ? amount : null,
+            CachedInputCost: hasAmount ? 0m : null,
+            OutputCost: hasAmount ? 0m : null,
+            TotalCost: hasAmount ? amount : null,
             Status: status,
             Reason: null,
-            CalculatedAt: DateTimeOffset.UtcNow);
+            CalculatedAt: DateTimeOffset.UtcNow,
+            RequestedProcessingTier: "Standard",
+            ActualProcessingTier: "Standard",
+            PricingProcessingTier: "Standard",
+            RequestedModel: "test-model",
+            PricingRegion: "Global",
+            BillingProfile: "StandardTextTokens",
+            RequestOccurredAt: new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero),
+            CacheWriteCost: hasAmount ? 0m : null,
+            BillingEvidence: status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero
+                ? CreateEvidence()
+                : null);
     }
+
+    private static Organization.Contracts.Usage.BillingMetadataEvidence CreateEvidence() =>
+        new(
+            new(1000, Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+                Organization.Contracts.Usage.BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(500, Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+                Organization.Contracts.Usage.BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(1500, Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+                Organization.Contracts.Usage.BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(200, Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+                Organization.Contracts.Usage.BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(0, Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+                Organization.Contracts.Usage.BillingEvidenceSource.VerifiedRawProviderResponse),
+            null,
+            Organization.Contracts.Usage.BillingEvidenceStatus.Available,
+            Organization.Contracts.Usage.BillingEvidenceStatus.Unavailable,
+            null,
+            null,
+            true,
+            Organization.Contracts.Usage.BillingEvidenceSource.MicrosoftExtensionsAi);
 
     [Fact]
     public void FIN_AGG_001_AllCalculated()
@@ -48,8 +79,8 @@ public sealed class UsageCostAggregatorTests
         Assert.Equal(0.005m, result.CalculatedSubtotal);
         Assert.Equal(0.005m, result.ReportedCostSubtotal);
         Assert.Null(result.EstimatedSubtotal);
-        Assert.True(result.AllRequestsPriced);
-        Assert.True(result.AllRequestsCalculated);
+        Assert.False(result.AllRequestsPriced);
+        Assert.False(result.AllRequestsCalculated);
         Assert.Equal("USD", result.Currency);
     }
 
@@ -67,9 +98,9 @@ public sealed class UsageCostAggregatorTests
 
         Assert.Equal(0.002m, result.CalculatedSubtotal);
         Assert.Equal(0.004m, result.EstimatedSubtotal);
-        Assert.Equal(0.006m, result.ReportedCostSubtotal);
+        Assert.Equal(0.002m, result.ReportedCostSubtotal);
         Assert.Equal(1, result.EstimatedRequestCount);
-        Assert.True(result.AllRequestsPriced);
+        Assert.False(result.AllRequestsPriced);
         Assert.False(result.AllRequestsCalculated);
     }
 
@@ -121,11 +152,11 @@ public sealed class UsageCostAggregatorTests
     {
         var result = _aggregator.Aggregate(
             _executionId,
-            [CreateCost(0m)]);
+            [CreateCost(0m, UsageCostStatus.KnownZero)]);
 
         Assert.Equal(0m, result.ReportedCostSubtotal);
         Assert.Equal(0m, result.CalculatedSubtotal);
-        Assert.True(result.AllRequestsCalculated);
+        Assert.False(result.AllRequestsCalculated);
         Assert.Equal("USD", result.Currency);
     }
 
@@ -134,10 +165,10 @@ public sealed class UsageCostAggregatorTests
     {
         var record = CreateCost(0.002m);
 
-        Assert.Throws<InvalidOperationException>(
-            () => _aggregator.Aggregate(
-                _executionId,
-                [record, record]));
+        var result = _aggregator.Aggregate(_executionId, [record, record]);
+
+        Assert.Equal(1, result.RequestCount);
+        Assert.Equal(0.002m, result.ReportedCostSubtotal);
     }
 
     [Fact]
@@ -183,45 +214,41 @@ public sealed class UsageCostAggregatorTests
     [Fact]
     public void FIN_AGG_010_NegativeCostRejected()
     {
-        Assert.Throws<InvalidOperationException>(
-            () => _aggregator.Aggregate(
-                _executionId,
-                [CreateCost(-0.002m)]));
+        var result = _aggregator.Aggregate(_executionId, [CreateCost(-0.002m)]);
+
+        Assert.Equal(1, result.UnknownCostRequestCount);
+        Assert.Equal(UsageCostStatus.InvalidUsage, Assert.Single(result.Costs).Status);
+        Assert.Null(result.Costs.Single().TotalCost);
     }
 
     [Fact]
     public void FIN_AGG_011_InconsistentStatusRejected()
     {
-        Assert.Throws<InvalidOperationException>(
-            () => _aggregator.Aggregate(
-                _executionId,
-                [
-                    CreateCost(
-                        null,
-                        UsageCostStatus.Calculated)
-                ]));
+        var result = _aggregator.Aggregate(
+            _executionId,
+            [CreateCost(null, UsageCostStatus.Calculated)]);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Assert.Single(result.Costs).Status);
+        Assert.Null(result.Costs.Single().TotalCost);
     }
 
     [Fact]
     public void FIN_AGG_012_UnknownStatusWithAmountRejected()
     {
-        Assert.Throws<InvalidOperationException>(
-            () => _aggregator.Aggregate(
-                _executionId,
-                [
-                    CreateCost(
-                        0.002m,
-                        UsageCostStatus.MissingPricing)
-                ]));
+        var contradictory = CreateCost(0.002m) with { Status = UsageCostStatus.MissingPricing };
+        var result = _aggregator.Aggregate(_executionId, [contradictory]);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Assert.Single(result.Costs).Status);
+        Assert.Null(result.Costs.Single().TotalCost);
     }
 
     [Fact]
     public void FIN_AGG_013_MissingCurrencyRejected()
     {
-        Assert.Throws<InvalidOperationException>(
-            () => _aggregator.Aggregate(
-                _executionId,
-                [CreateCost(0.002m, currency: null)]));
+        var result = _aggregator.Aggregate(_executionId, [CreateCost(0.002m, currency: null)]);
+
+        Assert.Equal(UsageCostStatus.InvalidUsage, Assert.Single(result.Costs).Status);
+        Assert.Null(result.Costs.Single().TotalCost);
     }
 
     [Fact]

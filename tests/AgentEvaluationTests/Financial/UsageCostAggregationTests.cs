@@ -3,6 +3,7 @@ using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
+using Organization.Contracts.Usage;
 using Organization.Infrastructure.Usage;
 using Xunit;
 
@@ -48,6 +49,24 @@ public sealed class UsageCostAggregationTests
     }
 
     [Fact]
+    public void ConcurrentConflictsRemainObservableAndPreserveTheOriginal()
+    {
+        var recorder = new InMemoryUsageRecorder();
+        var first = CreateCost(UsageCostStatus.Unknown, null);
+        var second = first with { Reason = "Different limitation" };
+        var results = new ConcurrentBag<FinancialRecordDisposition>();
+
+        Parallel.For(0, 64, index =>
+            results.Add(recorder.RecordFinancial(index % 2 == 0 ? first : second)));
+
+        var snapshot = recorder.GetFinancialSnapshot();
+        Assert.Single(snapshot.Records);
+        Assert.Contains(first.RequestId, snapshot.ConflictingRequestIds);
+        Assert.Single(results, result => result == FinancialRecordDisposition.Added);
+        Assert.Contains(FinancialRecordDisposition.ConflictingDuplicate, results);
+    }
+
+    [Fact]
     public void COST_084_Through_COST_090_OrganizationalDimensionsFilterRecords()
     {
         var first = CreateCost(UsageCostStatus.Calculated, 0.002m) with
@@ -81,11 +100,50 @@ public sealed class UsageCostAggregationTests
         Assert.Equal("reported-model", result.Records.Single().Model);
     }
 
+    [Theory]
+    [InlineData("organization")]
+    [InlineData("employee")]
+    [InlineData("execution")]
+    [InlineData("assignment")]
+    [InlineData("provider")]
+    [InlineData("reported-model")]
+    [InlineData("processing-tier")]
+    public void COST_084_Through_COST_090_EachDimensionFiltersIndependently(string dimension)
+    {
+        var first = CreateCost(UsageCostStatus.Calculated, 0.002m);
+        var second = first with { RequestId = Guid.NewGuid() };
+        var query = dimension switch
+        {
+            "organization" => new UsageCostAggregationQuery(organizationIdentity: first.OrganizationIdentity),
+            "employee" => new UsageCostAggregationQuery(employeeIdentity: first.EmployeeIdentity),
+            "execution" => new UsageCostAggregationQuery(executionId: first.ExecutionId),
+            "assignment" => new UsageCostAggregationQuery(assignmentId: first.AssignmentId),
+            "provider" => new UsageCostAggregationQuery(provider: first.Provider),
+            "reported-model" => new UsageCostAggregationQuery(reportedModel: first.Model),
+            _ => new UsageCostAggregationQuery(processingTier: first.ActualProcessingTier)
+        };
+        second = dimension switch
+        {
+            "organization" => second with { OrganizationIdentity = "other-org" },
+            "employee" => second with { EmployeeIdentity = "other-employee" },
+            "execution" => second with { ExecutionId = Guid.NewGuid() },
+            "assignment" => second with { AssignmentId = Guid.NewGuid() },
+            "provider" => second with { Provider = "Other" },
+            "reported-model" => second with { Model = "other-model" },
+            _ => second with { ActualProcessingTier = "OtherTier" }
+        };
+
+        var result = _aggregator.Aggregate(query, [first, second]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(first.RequestId, Assert.Single(result.Records).RequestId);
+    }
+
     [Fact]
     public void COST_091_DifferentCurrenciesAreKeptInSeparateSubtotals()
     {
         var usd = CreateCost(UsageCostStatus.Calculated, 0.002m, "USD");
-        var eur = CreateCost(UsageCostStatus.Calculated, 0.003m, "EUR");
+        var eur = usd with { RequestId = Guid.NewGuid(), Currency = "EUR", TotalCost = 0.003m, InputCost = 0.003m };
 
         var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [usd, eur]);
 
@@ -114,14 +172,14 @@ public sealed class UsageCostAggregationTests
 
         Assert.Equal(0, result.TotalUniqueRequestCount);
         Assert.Empty(result.CurrencyTotals);
-        Assert.True(result.CompleteFinancialExposureKnown);
+        Assert.False(result.CompleteFinancialExposureKnown);
     }
 
     [Fact]
     public void COST_094_KnownZeroAggregateIsDistinctFromUnknown()
     {
-        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(),
-            [CreateCost(UsageCostStatus.KnownZero, 0m)]);
+        var cost = CreateCost(UsageCostStatus.KnownZero, 0m);
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [CreateUsage(cost)], [cost]);
 
         var currency = Assert.Single(result.CurrencyTotals);
         Assert.Equal(1, result.KnownZeroRequestCount);
@@ -207,15 +265,141 @@ public sealed class UsageCostAggregationTests
     {
         var record = CreateCost(UsageCostStatus.Calculated, 0.001m);
 
-        Assert.Throws<InvalidOperationException>(() => _aggregator.Aggregate(
-            new UsageCostAggregationQuery(), [record, record with { TotalCost = 0.002m }]));
+        var result = _aggregator.Aggregate(
+            new UsageCostAggregationQuery(), [record, record with { TotalCost = 0.002m }]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+    }
+
+    [Fact]
+    public void EquivalentFinancialRecordsWithIndependentDictionariesAreIdenticalDuplicates()
+    {
+        var recorder = new InMemoryUsageRecorder();
+        var first = CreateCost(UsageCostStatus.Unknown, null) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse),
+                [nameof(CacheWriteRetention.TwelveHours)] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var second = first with
+        {
+            CalculatedAt = End,
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.TwelveHours)] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse),
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+
+        Assert.Equal(FinancialRecordDisposition.Added, recorder.RecordFinancial(first));
+        Assert.Equal(FinancialRecordDisposition.IdenticalDuplicate, recorder.RecordFinancial(second));
+        Assert.Single(recorder.GetFinancialRecords());
+    }
+
+    [Fact]
+    public void DifferentAmountPricingSnapshotAndRetentionEvidenceAreConflictingDuplicates()
+    {
+        var recorder = new InMemoryUsageRecorder();
+        var original = CreateCost(UsageCostStatus.Calculated, 0.001m);
+        var conflicts = new[]
+        {
+            original with { InputCost = 0.002m, TotalCost = 0.002m },
+            original with { PricingId = Guid.NewGuid() },
+            original with
+            {
+                CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+                {
+                    [nameof(CacheWriteRetention.ThirtyMinutes)] = new(
+                        0, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+                }
+            }
+        };
+
+        Assert.Equal(FinancialRecordDisposition.Added, recorder.RecordFinancial(original));
+        Assert.All(conflicts, conflict => Assert.Equal(
+            FinancialRecordDisposition.ConflictingDuplicate, recorder.RecordFinancial(conflict)));
+        Assert.Contains(original.RequestId, recorder.GetFinancialSnapshot().ConflictingRequestIds);
+        Assert.Single(recorder.GetFinancialRecords());
+    }
+
+    [Fact]
+    public void COST_R1_CoverageIncludesMissingFinancialRequestWithoutDroppingKnownSubtotal()
+    {
+        var requestA = CreateCost(UsageCostStatus.Calculated, 0.002m);
+        var requestB = CreateCost(UsageCostStatus.Calculated, 0.003m);
+        var requestC = CreateUsage(requestA) with { RequestId = Guid.NewGuid() };
+        var usage = new[] { CreateUsage(requestA), CreateUsage(requestB), requestC };
+        var costs = new[] { requestA, requestB };
+
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), usage, costs);
+
+        Assert.Equal(3, result.TotalUniqueRequestCount);
+        Assert.Equal(2, result.CalculatedRequestCount);
+        Assert.Equal(1, result.UnknownRequestCount);
+        Assert.Equal(0.005m, Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
+    [Fact]
+    public void COST_R1_InconsistentMonetaryCategoriesAreExcludedFromTotals()
+    {
+        var inconsistent = CreateCost(UsageCostStatus.Calculated, 0.002m) with { InputCost = 0.001m };
+
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [inconsistent]);
+
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
+    [Fact]
+    public void COST_R1_CoverageRejectsFinancialIdentityMismatch()
+    {
+        var usageCost = CreateCost(UsageCostStatus.Calculated, 0.002m);
+        var usage = CreateUsage(usageCost);
+        var mismatched = usageCost with { EmployeeIdentity = "OtherEmployee" };
+
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [usage], [mismatched]);
+
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+    }
+
+    [Fact]
+    public void COST_R1_RecordedConflictPreventsCompleteCoverage()
+    {
+        var recorder = new InMemoryUsageRecorder();
+        var cost = CreateCost(UsageCostStatus.Calculated, 0.002m);
+        Assert.Equal(FinancialRecordDisposition.Added, recorder.RecordFinancial(cost));
+        Assert.Equal(FinancialRecordDisposition.ConflictingDuplicate,
+            recorder.RecordFinancial(cost with { Reason = "conflicting result" }));
+        var snapshot = recorder.GetFinancialSnapshot();
+
+        var result = _aggregator.Aggregate(
+            new UsageCostAggregationQuery(), [CreateUsage(cost)], snapshot.Records, snapshot.ConflictingRequestIds);
+
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
     }
 
     private static UsageCostRecord CreateCost(
         UsageCostStatus status,
         decimal? amount,
-        string? currency = "USD") =>
-        new(
+        string? currency = "USD")
+    {
+        var hasAmount = status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero or UsageCostStatus.Estimated;
+        return new UsageCostRecord(
             Guid.NewGuid(),
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -224,10 +408,10 @@ public sealed class UsageCostAggregationTests
             "reported-model",
             Guid.NewGuid(),
             currency,
-            amount,
-            0m,
-            amount,
-            amount,
+            hasAmount ? amount : null,
+            hasAmount ? 0m : null,
+            hasAmount ? 0m : null,
+            hasAmount ? amount : null,
             status,
             status == UsageCostStatus.Unknown ? "Unknown exposure" : null,
             Start,
@@ -241,5 +425,57 @@ public sealed class UsageCostAggregationTests
             "StandardTextTokens",
             "provider-request",
             "provider-completion",
-            Start);
+            Start,
+            hasAmount ? 0m : null,
+            status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero ? CreateEvidence() : null);
+    }
+
+    private static BillingMetadataEvidence CreateEvidence() =>
+        new(
+            new(1000, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(500, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(1500, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(200, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+            new(0, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse),
+            null,
+            BillingEvidenceStatus.Available,
+            BillingEvidenceStatus.Unavailable,
+            null,
+            null,
+            true,
+            BillingEvidenceSource.MicrosoftExtensionsAi);
+
+    private static Organization.Contracts.Usage.TokenUsageRecord CreateUsage(UsageCostRecord cost) =>
+        new(
+            cost.RequestId,
+            cost.ExecutionId,
+            cost.AssignmentId,
+            cost.AgentName,
+            cost.Provider,
+            cost.RequestedModel!,
+            cost.Model,
+            1000,
+            500,
+            1500,
+            200,
+            cost.RequestOccurredAt,
+            cost.RequestOccurredAt.AddSeconds(1),
+            TimeSpan.FromSeconds(1),
+            Organization.Contracts.Usage.UsageExecutionStatus.Completed,
+            null,
+            false,
+            cost.RequestedProcessingTier,
+            cost.ActualProcessingTier,
+            cost.ProviderRequestId,
+            cost.ProviderCompletionId,
+            null,
+            0,
+            cost.BillingEvidence,
+            cost.EmployeeIdentity,
+            cost.PricingRegion,
+            cost.Currency,
+            cost.OrganizationIdentity)
+        {
+            CacheWriteRetentionTokens = cost.CacheWriteRetentionTokens
+        };
 }

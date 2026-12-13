@@ -19,7 +19,6 @@ public static class DevelopmentEndpointExtension
                 Guid executionId,
                 IUsageRecorder recorder,
                 IFinancialUsageRecorder financialRecorder,
-                IActualUsageCostCalculator calculator,
                 IUsageCostAggregator aggregator) =>
             {
                 if (executionId == Guid.Empty)
@@ -36,23 +35,12 @@ public static class DevelopmentEndpointExtension
                     return Results.NotFound();
                 }
 
-                var costs = records
-                    .Select(record => calculator.Calculate(record, DateTimeOffset.UtcNow))
-                    .ToArray();
-
-                foreach (var cost in costs)
-                {
-                    var disposition = financialRecorder.RecordFinancial(cost);
-                    if (disposition == FinancialRecordDisposition.ConflictingDuplicate)
-                    {
-                        throw new InvalidOperationException(
-                            $"Conflicting financial record for request '{cost.RequestId}'.");
-                    }
-                }
-
+                var financialSnapshot = financialRecorder.GetFinancialSnapshot();
                 var summary = aggregator.Aggregate(
                     new UsageCostAggregationQuery(executionId: executionId),
-                    financialRecorder.GetFinancialRecords(executionId));
+                    records,
+                    financialSnapshot.Records,
+                    financialSnapshot.ConflictingRequestIds);
 
                 return Results.Ok(summary);
             });

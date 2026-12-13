@@ -1,3 +1,4 @@
+using AgentEvaluationTests.Delegation;
 using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using Microsoft.AspNetCore.Hosting;
@@ -9,7 +10,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Agents.AI;
 using Organization.Application.Interfaces.Usage;
+using Organization.Contracts.Models.Delegation;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Organization.Contracts.Financial;
+using Organization.Contracts.Models;
 using Organization.Contracts.Usage;
 using Agents.WebAPI.Configuration;
 using Organization.Application.Exceptions;
@@ -20,13 +26,14 @@ namespace AgentEvaluationTests.Financial.PricingMetadata;
 public sealed class BillingMetadataApplicationAcceptanceTests
 {
     private static WebApplicationFactory<Program> CreateFactory(
-        SyntheticOpenAIBillingTransport transport)
+        SyntheticOpenAIBillingTransport transport,
+        string environment = "Production")
     {
         var settings = SyntheticIntegrationTestHost.CreateSettings();
         return new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
-                builder.UseEnvironment("Production");
+                builder.UseEnvironment(environment);
                 builder.ConfigureAppConfiguration((_, configuration) =>
                 {
                     configuration.Sources.Clear();
@@ -41,6 +48,93 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                     SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
                 });
             });
+    }
+
+    [Fact]
+    public async Task R1_RegisteredWorkflowEndpointCorrelatesUsageAndFinancialResults()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        foreach (var role in new[] { "SRE", "SoftwareEngineer", "QAEngineer", "CTO" })
+        {
+            transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture(),
+                requestId: $"req_workflow_{role}");
+        }
+
+        await using var factory = CreateFactory(transport, "Development");
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync(
+            "/test/workflows/incident",
+            new IncidentTestRequest("Synthetic financial workflow"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync(
+            TestContext.Current.CancellationToken));
+        var executionId = payload.RootElement.GetProperty("executionId").GetGuid();
+        var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(executionId);
+        var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(executionId);
+
+        Assert.Equal(4, transport.SendCount);
+        Assert.Equal(4, usage.Count);
+        Assert.Equal(4, financial.Count);
+        Assert.All(usage, record => Assert.Null(record.AssignmentId));
+        foreach (var record in usage)
+        {
+            var cost = Assert.Single(financial, item => item.RequestId == record.RequestId);
+            Assert.Equal(record.ExecutionId, cost.ExecutionId);
+            Assert.Equal(record.AssignmentId, cost.AssignmentId);
+            Assert.Equal(record.EmployeeIdentity, cost.EmployeeIdentity);
+            Assert.Equal(record.ProviderRequestId, cost.ProviderRequestId);
+            Assert.Equal(record.ProviderCompletionId, cost.ProviderCompletionId);
+            Assert.Equal(UsageCostStatus.Unknown, cost.Status);
+            Assert.Null(cost.TotalCost);
+        }
+    }
+
+    [Fact]
+    public async Task R1_DelegationServiceBoundaryCorrelatesFinancialAssignmentAttribution()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var plan = DelegationTestData.CreatePlan(DelegationTestData.CreateAssignment(1, "SRE"));
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: JsonSerializer.Serialize(plan)),
+            requestId: "req_delegation_plan");
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: "Synthetic SRE result"),
+            requestId: "req_delegation_sre");
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: "Synthetic executive assessment"),
+            requestId: "req_delegation_assessment");
+
+        await using var factory = CreateFactory(transport, "Development");
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync(
+            "/test/cto/delegate",
+            new DelegationRequest("Investigate the synthetic website failure."),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<DelegationResult>(
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(result);
+        var assignment = Assert.Single(result.Results);
+        var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(result.ExecutionId);
+        var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(result.ExecutionId);
+
+        Assert.Equal(3, transport.SendCount);
+        Assert.Equal(3, usage.Count);
+        Assert.Equal(3, financial.Count);
+        foreach (var record in usage)
+        {
+            var cost = Assert.Single(financial, item => item.RequestId == record.RequestId);
+            Assert.Equal(record.EmployeeIdentity, cost.EmployeeIdentity);
+            Assert.Equal(record.ExecutionId, cost.ExecutionId);
+            Assert.Equal(record.AssignmentId, cost.AssignmentId);
+            Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, cost.Status);
+            Assert.Null(cost.TotalCost);
+        }
+
+        var sreUsage = Assert.Single(usage, record => record.EmployeeIdentity == "SRE");
+        Assert.Equal(assignment.AssignmentId, sreUsage.AssignmentId);
+        Assert.All(usage.Where(record => record.EmployeeIdentity == "CTO"),
+            record => Assert.Null(record.AssignmentId));
     }
 
     [Theory]

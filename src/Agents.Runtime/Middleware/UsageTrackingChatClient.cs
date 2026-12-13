@@ -443,6 +443,12 @@ public sealed class UsageTrackingChatClient(
             var financialRecord = actualCostCalculator.Calculate(
                 record,
                 timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow);
+            if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+            {
+                throw new InvalidOperationException(
+                    $"The calculated financial result does not match the recorded usage: {reason}");
+            }
+
             var disposition = financialRecorder.RecordFinancial(financialRecord);
             if (disposition == FinancialRecordDisposition.ConflictingDuplicate)
             {

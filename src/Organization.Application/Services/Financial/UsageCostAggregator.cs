@@ -14,72 +14,54 @@ public sealed class UsageCostAggregator
 
         if (executionId == Guid.Empty)
         {
-            throw new ArgumentException(
-                "Execution ID is required.",
-                nameof(executionId));
+            throw new ArgumentException("Execution ID is required.", nameof(executionId));
         }
 
-        var records = costs.ToArray();
-
-        foreach (var record in records)
+        var records = costs.Select(record =>
         {
+            ArgumentNullException.ThrowIfNull(record);
             ValidateRecord(executionId, record);
-        }
+            if (record.ExecutionId != executionId)
+            {
+                throw new InvalidOperationException("Usage record belongs to another execution.");
+            }
 
-        if (records
-            .GroupBy(x => x.RequestId)
-            .Any(group => group.Count() > 1))
-        {
-            throw new InvalidOperationException(
-                "Duplicate usage request IDs detected.");
-        }
+            return NormalizeRecord(record);
+        }).ToArray();
 
-        var calculated = records
-            .Where(x =>
-                x.Status == UsageCostStatus.Calculated)
+        records = records
+            .GroupBy(record => record.RequestId)
+            .Select(group => group.All(group.First().IsFinanciallyEquivalentTo)
+                ? group.First()
+                : AsInvalid(group.First(), "Conflicting financial records share a request identity."))
             .ToArray();
 
-        var estimated = records
-            .Where(x =>
-                x.Status == UsageCostStatus.Estimated)
-            .ToArray();
-
-        var numeric = records
-            .Where(x => x.TotalCost.HasValue)
-            .ToArray();
-
-        var currencies = numeric
-            .Select(x => x.Currency!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var calculated = records.Where(record => record.Status == UsageCostStatus.Calculated).ToArray();
+        var zero = records.Where(record => record.Status == UsageCostStatus.KnownZero).ToArray();
+        var estimated = records.Where(record => record.Status == UsageCostStatus.Estimated).ToArray();
+        var numeric = records.Where(record => record.TotalCost.HasValue).ToArray();
+        var currencies = numeric.Select(record => record.Currency!)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         if (currencies.Length > 1)
         {
-            throw new InvalidOperationException(
-                "Cannot aggregate multiple currencies.");
+            throw new InvalidOperationException("Cannot combine different currencies in the legacy summary.");
         }
 
-        var unknownCount =
-            records.Length - numeric.Length;
-
+        var actual = calculated.Concat(zero).ToArray();
         return new UsageCostSummary(
             ExecutionId: executionId,
             RequestCount: records.Length,
             CalculatedRequestCount: calculated.Length,
             EstimatedRequestCount: estimated.Length,
-            UnknownCostRequestCount: unknownCount,
-            CalculatedSubtotal: SumOrNull(calculated),
+            UnknownCostRequestCount: records.Count(record =>
+                record.Status is not (UsageCostStatus.Calculated or UsageCostStatus.KnownZero or UsageCostStatus.Estimated)),
+            CalculatedSubtotal: SumOrNull(actual),
             EstimatedSubtotal: SumOrNull(estimated),
-            ReportedCostSubtotal: SumOrNull(numeric),
-            AllRequestsPriced:
-                records.Length > 0 &&
-                unknownCount == 0,
-            AllRequestsCalculated:
-                records.Length > 0 &&
-                calculated.Length == records.Length,
-            Currency: currencies.Length == 1
-                ? currencies[0].ToUpperInvariant()
-                : null,
+            ReportedCostSubtotal: SumOrNull(actual),
+            AllRequestsPriced: false,
+            AllRequestsCalculated: false,
+            Currency: currencies.Length == 1 ? currencies[0].ToUpperInvariant() : null,
             Costs: Array.AsReadOnly(records));
     }
 
@@ -89,35 +71,120 @@ public sealed class UsageCostAggregator
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(costs);
+        return AggregateCore(query, null, costs, new HashSet<Guid>());
+    }
 
-        var matching = costs.Where(record => Matches(query, record)).ToArray();
-        foreach (var record in matching)
+    public UsageCostAggregate Aggregate(
+        UsageCostAggregationQuery query,
+        IEnumerable<Organization.Contracts.Usage.TokenUsageRecord> usage,
+        IEnumerable<UsageCostRecord> costs) =>
+        Aggregate(query, usage, costs, new HashSet<Guid>());
+
+    public UsageCostAggregate Aggregate(
+        UsageCostAggregationQuery query,
+        IEnumerable<Organization.Contracts.Usage.TokenUsageRecord> usage,
+        IEnumerable<UsageCostRecord> costs,
+        IReadOnlySet<Guid> conflictingRequestIds)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(usage);
+        ArgumentNullException.ThrowIfNull(costs);
+        ArgumentNullException.ThrowIfNull(conflictingRequestIds);
+        return AggregateCore(query, usage, costs, conflictingRequestIds);
+    }
+
+    private static UsageCostAggregate AggregateCore(
+        UsageCostAggregationQuery query,
+        IEnumerable<Organization.Contracts.Usage.TokenUsageRecord>? usage,
+        IEnumerable<UsageCostRecord> costs,
+        IReadOnlySet<Guid> conflictingRequestIds)
+    {
+        var financialRecords = costs.ToArray();
+        var hasAuthoritativeUsagePopulation = usage is not null;
+        UsageCostRecord[] records;
+
+        if (usage is null)
         {
-            ValidateFinancialRecord(record);
+            records = financialRecords
+                .Where(record => Matches(query, record))
+                .Select(NormalizeRecord)
+                .ToArray();
         }
-
-        var records = new List<UsageCostRecord>();
-        foreach (var group in matching.GroupBy(record => record.RequestId))
+        else
         {
-            var first = group.First();
-            if (group.Skip(1).Any(record => !Equivalent(first, record)))
+            var selectedUsage = usage
+                .Where(record => Matches(query, record))
+                .GroupBy(record => record.RequestId)
+                .OrderBy(group => group.Key)
+                .ToArray();
+            var financialByRequest = financialRecords
+                .GroupBy(record => record.RequestId)
+                .ToDictionary(group => group.Key, group => group.ToArray());
+            var covered = new List<UsageCostRecord>(selectedUsage.Length);
+
+            foreach (var usageGroup in selectedUsage)
             {
-                throw new InvalidOperationException(
-                    $"Conflicting financial records share request identity '{group.Key}'.");
+                var expected = usageGroup.First();
+                if (usageGroup.Count() != 1)
+                {
+                    covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                        "Multiple recorded usage entries share one request identity."));
+                    continue;
+                }
+
+                if (conflictingRequestIds.Contains(expected.RequestId))
+                {
+                    covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                        "The financial recorder observed conflicting results for this request identity."));
+                    continue;
+                }
+
+                if (!financialByRequest.TryGetValue(expected.RequestId, out var matches) || matches.Length == 0)
+                {
+                    covered.Add(CreateUnresolved(expected, UsageCostStatus.Unknown,
+                        "No financial result is recorded for this usage request."));
+                    continue;
+                }
+
+                var candidate = matches[0];
+                if (matches.Skip(1).Any(record => !candidate.IsFinanciallyEquivalentTo(record)))
+                {
+                    covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                        "Conflicting financial results exist for this usage request."));
+                    continue;
+                }
+
+                if (!FinancialUsageCostRecordValidator.MatchesUsage(expected, candidate, out var reason))
+                {
+                    covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                        $"Financial result failed identity or invariant validation: {reason}"));
+                    continue;
+                }
+
+                covered.Add(candidate);
             }
 
-            records.Add(first);
+            records = covered.ToArray();
         }
 
-        records.Sort((left, right) => left.RequestId.CompareTo(right.RequestId));
+        records = records
+            .GroupBy(record => record.RequestId)
+            .Select(group => group.All(group.First().IsFinanciallyEquivalentTo)
+                ? group.First()
+                : AsInvalid(group.First(), "Conflicting financial records share a request identity."))
+            .OrderBy(record => record.RequestId)
+            .ToArray();
+
         var currencyTotals = records
             .GroupBy(record => record.Currency, StringComparer.OrdinalIgnoreCase)
-            .Select(group => CreateCurrencyAggregate(group.Key, group.ToArray()))
+            .Select(group => CreateCurrencyAggregate(
+                group.Key, group.ToArray(), hasAuthoritativeUsagePopulation))
             .OrderBy(group => group.Currency, StringComparer.Ordinal)
             .ToArray();
 
+        var complete = hasAuthoritativeUsagePopulation && records.Length > 0 && records.All(IsComplete);
         return new UsageCostAggregate(
-            TotalUniqueRequestCount: records.Count,
+            TotalUniqueRequestCount: records.Length,
             CalculatedRequestCount: records.Count(record => record.Status == UsageCostStatus.Calculated),
             KnownZeroRequestCount: records.Count(record => record.Status == UsageCostStatus.KnownZero),
             UnknownRequestCount: records.Count(IsUnknown),
@@ -125,9 +192,9 @@ public sealed class UsageCostAggregator
             UnsupportedRequestCount: records.Count(IsUnsupported),
             UnauthorizedRequestCount: records.Count(record => record.Status == UsageCostStatus.UnauthorizedPricing),
             EstimatedRequestCount: records.Count(record => record.Status == UsageCostStatus.Estimated),
-            CompleteFinancialExposureKnown: records.All(IsComplete),
+            CompleteFinancialExposureKnown: complete,
             CurrencyTotals: Array.AsReadOnly(currencyTotals),
-            Records: Array.AsReadOnly(records.ToArray()));
+            Records: Array.AsReadOnly(records));
     }
 
     private static bool Matches(UsageCostAggregationQuery query, UsageCostRecord record)
@@ -144,9 +211,26 @@ public sealed class UsageCostAggregator
                (query.ProcessingTier is null || record.ActualProcessingTier == query.ProcessingTier);
     }
 
+    private static bool Matches(
+        UsageCostAggregationQuery query,
+        Organization.Contracts.Usage.TokenUsageRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return (!query.StartInclusive.HasValue || record.StartedAt >= query.StartInclusive.Value) &&
+               (!query.EndExclusive.HasValue || record.StartedAt < query.EndExclusive.Value) &&
+               (query.OrganizationIdentity is null || record.OrganizationIdentity == query.OrganizationIdentity) &&
+               (query.EmployeeIdentity is null || record.EmployeeIdentity == query.EmployeeIdentity) &&
+               (query.ExecutionId is null || record.ExecutionId == query.ExecutionId) &&
+               (query.AssignmentId is null || record.AssignmentId == query.AssignmentId) &&
+               (query.Provider is null || record.Provider == query.Provider) &&
+               (query.ReportedModel is null || record.ActualModel == query.ReportedModel) &&
+               (query.ProcessingTier is null || record.ActualProcessingTier == query.ProcessingTier);
+    }
+
     private static UsageCostCurrencyAggregate CreateCurrencyAggregate(
         string? currency,
-        UsageCostRecord[] records)
+        UsageCostRecord[] records,
+        bool hasAuthoritativeUsagePopulation)
     {
         var calculated = records.Where(record =>
             record.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero).ToArray();
@@ -169,7 +253,8 @@ public sealed class UsageCostAggregator
             EstimatedRequestCount: estimated.Length,
             CalculatedSubtotal: calculatedSubtotal,
             EstimatedSubtotal: estimatedSubtotal,
-            CompleteFinancialExposureKnown: records.All(IsComplete));
+            CompleteFinancialExposureKnown: hasAuthoritativeUsagePopulation &&
+                                           records.Length > 0 && records.All(IsComplete));
     }
 
     private static decimal SumRequired(UsageCostRecord[] records)
@@ -182,7 +267,7 @@ public sealed class UsageCostAggregator
 
     private static bool IsUnknown(UsageCostRecord record) =>
         record.Status is UsageCostStatus.Unknown or UsageCostStatus.MissingPricing or
-            UsageCostStatus.IncompleteUsage or UsageCostStatus.Estimated;
+            UsageCostStatus.IncompleteUsage;
 
     private static bool IsInvalid(UsageCostRecord record) =>
         record.Status is UsageCostStatus.InvalidUsage or UsageCostStatus.ArithmeticOverflow;
@@ -194,104 +279,74 @@ public sealed class UsageCostAggregator
     private static bool IsComplete(UsageCostRecord record) =>
         record.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero;
 
-    private static bool Equivalent(UsageCostRecord left, UsageCostRecord right)
-    {
-        if (left with { CalculatedAt = default } != right with { CalculatedAt = default } ||
-            left.CacheWriteRetentionTokens.Count != right.CacheWriteRetentionTokens.Count)
+    private static UsageCostRecord NormalizeRecord(UsageCostRecord record) =>
+        FinancialUsageCostRecordValidator.TryValidate(record, out var reason)
+            ? record
+            : AsInvalid(record, reason);
+
+    private static UsageCostRecord AsInvalid(UsageCostRecord record, string reason) =>
+        record with
         {
-            return false;
-        }
+            InputCost = null,
+            CachedInputCost = null,
+            CacheWriteCost = null,
+            OutputCost = null,
+            TotalCost = null,
+            Status = UsageCostStatus.InvalidUsage,
+            Reason = reason
+        };
 
-        return left.CacheWriteRetentionTokens.All(pair =>
-            right.CacheWriteRetentionTokens.TryGetValue(pair.Key, out var value) && pair.Value == value);
-    }
-
-    private static void ValidateFinancialRecord(UsageCostRecord record)
-    {
-        if (record.RequestId == Guid.Empty || !Enum.IsDefined(record.Status))
+    private static UsageCostRecord CreateUnresolved(
+        Organization.Contracts.Usage.TokenUsageRecord usage,
+        UsageCostStatus status,
+        string reason) =>
+        new(
+            usage.RequestId,
+            usage.ExecutionId,
+            usage.AssignmentId,
+            usage.AgentName,
+            usage.Provider,
+            usage.ActualModel,
+            null,
+            usage.Currency,
+            null,
+            null,
+            null,
+            null,
+            status,
+            reason,
+            default,
+            usage.RequestedProcessingTier,
+            usage.ActualProcessingTier,
+            null,
+            usage.RequestedModel,
+            usage.OrganizationIdentity,
+            usage.EmployeeIdentity,
+            usage.PricingRegion,
+            null,
+            usage.ProviderRequestId,
+            usage.ProviderCompletionId,
+            usage.StartedAt,
+            null,
+            usage.MetadataEvidence)
         {
-            throw new InvalidOperationException("Financial record identity or status is invalid.");
-        }
+            CacheWriteRetentionTokens = usage.CacheWriteRetentionTokens
+        };
 
-        if (record.TotalCost is < 0 || record.InputCost is < 0 || record.CachedInputCost is < 0 ||
-            record.CacheWriteCost is < 0 || record.OutputCost is < 0)
-        {
-            throw new InvalidOperationException("Negative financial amounts are unsupported.");
-        }
+    private static decimal? SumOrNull(UsageCostRecord[] records) =>
+        records.Length == 0 ? null : SumRequired(records);
 
-        if (record.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero)
-        {
-            if (!record.TotalCost.HasValue || string.IsNullOrWhiteSpace(record.Currency) ||
-                (record.Status == UsageCostStatus.KnownZero && record.TotalCost.Value != 0m))
-            {
-                throw new InvalidOperationException("Calculated and known-zero records require a consistent amount and currency.");
-            }
-        }
-        else if (record.Status != UsageCostStatus.Estimated && record.TotalCost.HasValue)
-        {
-            throw new InvalidOperationException("Unknown, invalid, unsupported and unauthorized records cannot contain a total amount.");
-        }
-
-        if (record.TotalCost.HasValue && string.IsNullOrWhiteSpace(record.Currency))
-        {
-            throw new InvalidOperationException("A numeric amount requires a currency.");
-        }
-    }
-
-    private static decimal? SumOrNull(
-        UsageCostRecord[] records)
-    {
-        return records.Length == 0
-            ? null
-            : records.Sum(x => x.TotalCost!.Value);
-    }
-
-    private static void ValidateRecord(
-        Guid executionId,
-        UsageCostRecord record)
+    private static void ValidateRecord(Guid executionId, UsageCostRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-
         if (record.RequestId == Guid.Empty)
         {
-            throw new InvalidOperationException(
-                "Usage request ID is missing.");
+            throw new InvalidOperationException("Usage request ID is missing.");
         }
 
         if (record.ExecutionId != executionId)
         {
-            throw new InvalidOperationException(
-                "Usage record belongs to another execution.");
-        }
-
-        if (!Enum.IsDefined(record.Status))
-        {
-            throw new InvalidOperationException(
-                "Unknown usage cost status.");
-        }
-
-        var shouldHaveCost =
-            record.Status is UsageCostStatus.Calculated
-                or UsageCostStatus.Estimated
-                or UsageCostStatus.KnownZero;
-
-        if (shouldHaveCost != record.TotalCost.HasValue)
-        {
-            throw new InvalidOperationException(
-                "Cost amount and status are inconsistent.");
-        }
-
-        if (record.TotalCost is < 0)
-        {
-            throw new InvalidOperationException(
-                "Negative usage costs are unsupported.");
-        }
-
-        if (record.TotalCost.HasValue &&
-            string.IsNullOrWhiteSpace(record.Currency))
-        {
-            throw new InvalidOperationException(
-                "A numeric cost requires a currency.");
+            throw new InvalidOperationException("Usage record belongs to another execution.");
         }
     }
 }

@@ -16,4 +16,6 @@ public interface IFinancialUsageRecorder
     IReadOnlyList<UsageCostRecord> GetFinancialRecords();
 
     IReadOnlyList<UsageCostRecord> GetFinancialRecords(Guid executionId);
+
+    (IReadOnlyList<UsageCostRecord> Records, IReadOnlySet<Guid> ConflictingRequestIds) GetFinancialSnapshot();
 }

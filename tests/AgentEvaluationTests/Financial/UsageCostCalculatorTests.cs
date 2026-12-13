@@ -155,7 +155,8 @@ public sealed class UsageCostCalculatorTests
 
         var result = calculator.Calculate(usage);
 
-        Assert.Equal(UsageCostStatus.Calculated, result.Status);
+        Assert.Equal(UsageCostStatus.Estimated, result.Status);
+        Assert.Contains("Legacy context-free token pricing is an estimate", result.Reason);
         Assert.Equal(0.002m, result.InputCost);
         Assert.Equal(0.0001m, result.CachedInputCost);
         Assert.Equal(0.005m, result.OutputCost);
@@ -196,7 +197,7 @@ public sealed class UsageCostCalculatorTests
 
         var result = CreateCalculator().Calculate(usage);
 
-        Assert.Equal(UsageCostStatus.Calculated, result.Status);
+        Assert.Equal(UsageCostStatus.Estimated, result.Status);
         Assert.Equal(0m, result.TotalCost);
     }
 
@@ -406,7 +407,7 @@ public sealed class UsageCostCalculatorTests
 
         var result = CreateCalculator().Calculate(usage);
 
-        Assert.Equal(UsageCostStatus.Calculated, result.Status);
+        Assert.Equal(UsageCostStatus.Estimated, result.Status);
         Assert.Equal(0.0071m, result.TotalCost);
     }
 

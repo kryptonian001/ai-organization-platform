@@ -184,7 +184,10 @@ public sealed class UsageCostCalculator(
         var totalCost =
             inputCost + cachedCost + outputCost;
 
-        var reasons = new List<string>();
+        var reasons = new List<string>
+        {
+            "Legacy context-free token pricing is an estimate, not evidence-qualified actual cost."
+        };
 
         if (!actualTierKnown)
         {
@@ -235,9 +238,7 @@ public sealed class UsageCostCalculator(
                 "reported usage may be incomplete.");
         }
 
-        var status = reasons.Count == 0
-            ? UsageCostStatus.Calculated
-            : UsageCostStatus.Estimated;
+        const UsageCostStatus status = UsageCostStatus.Estimated;
 
         return new UsageCostRecord(
             RequestId: usage.RequestId,
@@ -253,9 +254,7 @@ public sealed class UsageCostCalculator(
             OutputCost: outputCost,
             TotalCost: totalCost,
             Status: status,
-            Reason: reasons.Count == 0
-                ? null
-                : string.Join(" ", reasons),
+            Reason: string.Join(" ", reasons),
             CalculatedAt: DateTimeOffset.UtcNow,
             RequestedProcessingTier: usage.RequestedProcessingTier,
             ActualProcessingTier: usage.ActualProcessingTier,
