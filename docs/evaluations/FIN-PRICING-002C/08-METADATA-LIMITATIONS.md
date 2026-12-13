@@ -10,7 +10,7 @@
 
 ## Streaming
 
-A successful stream enumeration is not evidence that provider billing is complete. `[DONE]`, finish reason, and usage can be independent. Missing usage is unknown. Early disposal and cancellation remain incomplete/cancelled with unknown exposure unless usage was observed.
+A successful stream enumeration sets `StreamCompletedSuccessfully` to true but is not evidence that provider billing is complete. Failed, cancelled and incomplete streams set it to false; non-streaming requests use null. `StreamingTerminalStatus` remains `Unavailable` in all cases. `[DONE]`, finish reason, and usage can be independent. Missing usage is unknown. Early disposal and cancellation remain incomplete/cancelled with unknown exposure unless usage was observed.
 
 ## Raw metadata
 
@@ -28,4 +28,4 @@ The 30-minute cache-write pricing category is approved, but actual cache-write u
 
 ## Remaining limitations
 
-Controlled concurrent streaming and its interruption variants now have actual-recorder tests; the complete R1 infrastructure cleanup and META mapping still need work. Structured marker routing and its unmatched/ambiguous cases have deterministic tests. Official cache-write/retention support, streaming provider request ID in direct adapter paths, live provider evidence, and durable exactly-once guarantees remain unavailable or outside scope. The registered real-MAF/independent employee overlap also has a deterministic test.
+Controlled concurrent streaming and its interruption variants have actual-recorder tests. Structured marker routing and its unmatched/ambiguous cases have deterministic tests; document 06 maps all 100 requirements with remaining limitations explicitly classified. Official cache-write/retention support, streaming provider request ID in direct adapter paths, live provider evidence, and durable exactly-once guarantees remain unavailable or outside scope. The registered real-MAF/independent employee overlap also has a deterministic test.

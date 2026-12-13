@@ -44,6 +44,10 @@ The original report recorded 895/895 passing. Equivalent local Debug clean build
 
 The 30-minute cache-write pricing category is approved, while actual provider cache-write usage and retention remain unknown. Twelve-hour pricing remains unauthorized.
 
+## R2 correction and verification
+
+BPM-CLOSE-001 is corrected in `UsageTrackingChatClient`: final execution status determines observable stream completion after disposal, independently of usage, while provider terminal evidence remains unavailable. `BillingMetadataStreamCompletionTests` and the extended controlled concurrency tests pass. The reviewed R1 baseline was 953/953; R2 passed 966/966 locally, and the official comparator found no missing baseline passing instances. Equivalent clean builds had 34 warnings and zero errors, with identical warning sets. These local runs were not network-isolated; independent R2 CI and review remain pending. See `12-R2-REMEDIATION-REPORT.md` for the scenario mapping.
+
 ## Outstanding
 
 Official cache-write support, streaming request-ID typed support, and complete terminal streaming evidence remain unavailable or unverified. Controlled interleaved streaming and the combined registered MAF/independent employee checkpoint test passed. All META requirements are individually mapped, with 91 passed, eight partially verified and one blocked. Network-isolated CI and independent architectural review require commit/push and independent execution.

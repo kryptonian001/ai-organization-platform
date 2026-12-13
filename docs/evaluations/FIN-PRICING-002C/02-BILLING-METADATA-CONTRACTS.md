@@ -28,6 +28,8 @@ Nullable token fields remain unknown rather than zero. Explicit zero is represen
 
 `BillingEvidenceStatus` distinguishes available, missing, explicit null, invalid, inconsistent, unsupported, ambiguous, and unavailable evidence. `BillingEvidenceSource` identifies native SDK, MEAI, verified raw response, response header, or unavailable source. `BillingMetadataEvidence` separately records streaming terminal uncertainty and whether usage was observed.
 
+R2 maps `StreamCompletedSuccessfully` to null for non-streaming requests, true for completed streams, and false for failed, cancelled or incomplete streams, including disposal failure. This observable outcome is independent of usage validity. `StreamingTerminalStatus` remains `Unavailable` for streaming and non-streaming requests; it does not assert provider billing completeness. `ProviderFinishObserved` remains unknown.
+
 ## Immutability
 
 Retention evidence is copied at initialization into a read-only dictionary; its values are immutable records. `BillingMetadataImmutabilityTests.R1_IMM_RetentionEvidenceIsAnImmutableSnapshotAcrossRecordCopies` tests source replacement and clearing, attempted mutation through `IDictionary`, record copies, and the existing positional constructor. No SDK object, HTTP response, or raw stream is retained by this contract.

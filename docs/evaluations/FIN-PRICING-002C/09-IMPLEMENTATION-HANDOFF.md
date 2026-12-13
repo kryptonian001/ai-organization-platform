@@ -14,6 +14,8 @@ Use `TokenUsageRecord` and `BillingMetadataEvidence`. Preserve existing nullable
 - Unsupported cache-write = unknown, not zero and not ordinary input.
 - Cancelled/failed/incomplete with no usage = unknown financial exposure.
 
+`HasCompleteTokenCounts` establishes presence of input, output and total counts only; it does not establish validity. Any actual-cost calculation must independently evaluate billing evidence status. Invalid, inconsistent, ambiguous, missing or unsupported required billing evidence must not be interpreted as verified actual cost. Approved pricing categories do not establish that corresponding usage categories were observed.
+
 ## Requested versus reported
 
 Never infer the actual tier/model from the requested value. Unknown, missing, unsupported, or unapproved reported values must remain unknown or unsupported. Fast remains estimation-only.
@@ -24,7 +26,7 @@ Reasoning is not additive to output. Cached input is a subset of input. Cache-wr
 
 ## Streaming
 
-Successful enumeration is not proof of terminal billing completeness. Preserve `StreamingTerminalStatus.Unavailable` unless a verified mechanism establishes terminal evidence. Repeated conflicting usage reports remain ambiguous.
+`StreamCompletedSuccessfully` records the observable execution outcome: true for completed streams, false for failed, cancelled or incomplete streams, and null for non-streaming requests. Successful enumeration is not proof of terminal billing completeness. Preserve `StreamingTerminalStatus.Unavailable` unless a verified mechanism establishes terminal evidence. Repeated conflicting usage reports remain ambiguous.
 
 ## Deferred legacy finding
 

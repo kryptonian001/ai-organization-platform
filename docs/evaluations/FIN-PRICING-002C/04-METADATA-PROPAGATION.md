@@ -6,7 +6,7 @@
 
 ## Streaming lifecycle
 
-The streaming decorator creates one request identity, advances the existing enumerator under the authorization scope, observes usage reports and model/tier properties, aggregates usage through the existing accumulator, disposes the enumerator in `finally`, and records exactly one record. Enumeration completion is tracked as complete, but terminal billing completeness remains `Unavailable` in evidence.
+The streaming decorator creates one request identity, advances the existing enumerator under the authorization scope, observes usage reports and model/tier properties, aggregates usage through the existing accumulator, disposes the enumerator in `finally`, and records exactly one record. R2 maps the final status after disposal to `StreamCompletedSuccessfully`: true for completed streams and false for failed, cancelled or incomplete streams. Non-streaming values are null. Provider terminal billing completeness remains `Unavailable` independently of that outcome and of usage validity.
 
 ## Usage aggregation
 
