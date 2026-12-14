@@ -3,6 +3,7 @@ using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
 using Organization.Infrastructure.Financial;
+using System.Text.Json;
 using Xunit;
 
 namespace AgentEvaluationTests.Financial;
@@ -401,6 +402,277 @@ public sealed class EstimatedUsageCostCalculatorTests
     }
 
     [Fact]
+    public void FIA_EVIDENCE_RejectsContradictoryTokenEvidenceAcrossAllCategories()
+    {
+        var calculator = CreateCalculator(CreateSnapshot());
+        var usage = CreateUsage(reasoning: 100);
+        var categories = new[] { "Input", "Output", "Total", "CachedInput", "CacheWrite", "Reasoning" };
+        var unavailableStates = new[]
+        {
+            BillingEvidenceStatus.Missing,
+            BillingEvidenceStatus.ExplicitNull,
+            BillingEvidenceStatus.Unavailable,
+            BillingEvidenceStatus.Unsupported,
+            BillingEvidenceStatus.Ambiguous,
+            BillingEvidenceStatus.Invalid,
+            BillingEvidenceStatus.Inconsistent
+        };
+
+        foreach (var category in categories)
+        {
+            var recorded = GetRecordedCount(usage, category)!.Value;
+            var currentEvidence = GetTokenEvidence(usage.MetadataEvidence!, category)!;
+            var contradictory = new List<TokenUsageRecord>
+            {
+                WithTokenEvidence(usage, category,
+                    new(recorded + 1, BillingEvidenceStatus.Available, currentEvidence.Source)),
+                WithTokenEvidence(usage, category,
+                    new(null, BillingEvidenceStatus.Available, currentEvidence.Source)),
+                WithTokenEvidence(usage, category,
+                    new(-1, BillingEvidenceStatus.Available, currentEvidence.Source)),
+                WithRecordedCount(usage, category, null)
+            };
+            contradictory.AddRange(unavailableStates.Select(state =>
+                WithTokenEvidence(usage, category,
+                    new(null, state, BillingEvidenceSource.MicrosoftExtensionsAi))));
+            contradictory.Add(WithTokenEvidence(usage, category,
+                new(recorded, (BillingEvidenceStatus)999, currentEvidence.Source)));
+            contradictory.Add(WithTokenEvidence(usage, category,
+                new(recorded, BillingEvidenceStatus.Available, (BillingEvidenceSource)999)));
+
+            Assert.All(contradictory, candidate =>
+            {
+                var result = calculator.Calculate(candidate, CalculationTime);
+                Assert.NotEqual(UsageCostStatus.Estimated, result.Status);
+                Assert.Null(result.TotalCost);
+            });
+        }
+
+        foreach (var category in categories.Where(category => category != "CacheWrite"))
+        {
+            var recordedWithoutItem = WithTokenEvidence(usage, category, null);
+            var result = calculator.Calculate(recordedWithoutItem, CalculationTime);
+            Assert.Equal(UsageCostStatus.Estimated, result.Status);
+            Assert.Null(GetTokenEvidence(result.BillingEvidence!, category));
+            if (category == "CachedInput")
+            {
+                Assert.True(result.EstimationMetadata!.Assumptions.HasFlag(
+                    UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate));
+            }
+        }
+
+        var explicitZero = calculator.Calculate(
+            CreateUsage(input: 0, output: 0, total: 0, cached: 0, cacheWrite: 0, reasoning: 0),
+            CalculationTime);
+        Assert.Equal(UsageCostStatus.Estimated, explicitZero.Status);
+        Assert.Equal(0m, explicitZero.TotalCost);
+
+        var incomplete = CreateUsage(total: null, cached: null, cacheWrite: null) with
+        {
+            MetadataEvidence = CreateUsage().MetadataEvidence! with
+            {
+                Total = new(null, BillingEvidenceStatus.Unavailable, BillingEvidenceSource.MicrosoftExtensionsAi),
+                CachedInput = new(null, BillingEvidenceStatus.Missing, BillingEvidenceSource.MicrosoftExtensionsAi),
+                CacheWrite = new(null, BillingEvidenceStatus.Unsupported, BillingEvidenceSource.Unavailable),
+                Reasoning = new(null, BillingEvidenceStatus.Unavailable, BillingEvidenceSource.MicrosoftExtensionsAi)
+            }
+        };
+        var qualifiedMissing = calculator.Calculate(incomplete, CalculationTime);
+        Assert.Equal(UsageCostStatus.Estimated, qualifiedMissing.Status);
+        Assert.True(qualifiedMissing.EstimationMetadata!.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate));
+        Assert.True(qualifiedMissing.EstimationMetadata.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.CacheWriteUsageUnavailable));
+
+        var noMetadata = calculator.Calculate(
+            CreateUsage(cacheWrite: null) with { MetadataEvidence = null }, CalculationTime);
+        Assert.Equal(UsageCostStatus.Estimated, noMetadata.Status);
+        Assert.Equal(UsageCostEstimationCoverage.LimitedTokenDerived, noMetadata.EstimationMetadata!.Coverage);
+    }
+
+    [Fact]
+    public void FIA_EVIDENCE_ValidatesMetadataSourcesAndStreamingStatusConsistency()
+    {
+        var calculator = CreateCalculator(CreateSnapshot());
+        var usage = CreateUsage();
+        var evidence = usage.MetadataEvidence!;
+        var unavailableMetadataWithRecordedUsage = usage with
+        {
+            MetadataEvidence = evidence with
+            {
+                Input = null,
+                Output = null,
+                Total = null,
+                CachedInput = null,
+                CacheWrite = null,
+                Reasoning = null,
+                MetadataStatus = BillingEvidenceStatus.Unavailable,
+                ProviderUsageObserved = true
+            }
+        };
+        var rejected = new[]
+        {
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Missing } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.ExplicitNull } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Unavailable } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Unsupported } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Invalid } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Inconsistent } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = BillingEvidenceStatus.Ambiguous } },
+            usage with { MetadataEvidence = evidence with { MetadataStatus = (BillingEvidenceStatus)999 } },
+            usage with { MetadataEvidence = evidence with { Source = BillingEvidenceSource.Unavailable } },
+            usage with { MetadataEvidence = evidence with { Source = BillingEvidenceSource.VerifiedResponseHeader } },
+            usage with { MetadataEvidence = evidence with { Source = (BillingEvidenceSource)999 } },
+            usage with { MetadataEvidence = evidence with { ProviderUsageObserved = false } },
+            usage with { MetadataEvidence = evidence with { ProviderUsageObserved = null } },
+            unavailableMetadataWithRecordedUsage,
+            usage with { IsStreaming = true, MetadataEvidence = evidence with { StreamingTerminalStatus = BillingEvidenceStatus.Ambiguous } },
+            usage with { IsStreaming = true, MetadataEvidence = evidence with { StreamingTerminalStatus = BillingEvidenceStatus.Unsupported } },
+            usage with { IsStreaming = true, MetadataEvidence = evidence with { StreamingTerminalStatus = BillingEvidenceStatus.Invalid } },
+            usage with { IsStreaming = true, MetadataEvidence = evidence with { StreamCompletedSuccessfully = false } }
+        };
+
+        Assert.All(rejected, candidate =>
+        {
+            var result = calculator.Calculate(candidate, CalculationTime);
+            Assert.NotEqual(UsageCostStatus.Estimated, result.Status);
+            Assert.Null(result.TotalCost);
+        });
+
+        var unavailableTerminal = calculator.Calculate(usage with
+        {
+            IsStreaming = true,
+            MetadataEvidence = evidence with
+            {
+                StreamingTerminalStatus = BillingEvidenceStatus.Unavailable,
+                StreamCompletedSuccessfully = true
+            }
+        }, CalculationTime);
+        Assert.Equal(UsageCostStatus.Estimated, unavailableTerminal.Status);
+        Assert.Equal(UsageCostEstimationCoverage.LimitedTokenDerived,
+            unavailableTerminal.EstimationMetadata!.Coverage);
+        Assert.True(unavailableTerminal.EstimationMetadata.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.StreamingTerminalBillingUnavailable));
+    }
+
+    [Fact]
+    public void FIA_CACHE_PositiveCacheWriteRequiresQualifyingOverallEvidence()
+    {
+        var calculator = CreateCalculator(CreateSnapshot());
+        var usage = CreateUsage(input: 1000, output: 500, cached: 200, cacheWrite: 100, total: 1500) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(100, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var metadata = usage.MetadataEvidence!;
+        var missingMetadata = usage with { MetadataEvidence = null };
+        var missingCacheWriteItem = usage with
+        {
+            MetadataEvidence = metadata with { CacheWrite = null }
+        };
+        var unavailableCacheWrite = usage with
+        {
+            MetadataEvidence = metadata with
+            {
+                CacheWrite = new(null, BillingEvidenceStatus.Unavailable, BillingEvidenceSource.Unavailable)
+            }
+        };
+        var wrongOverallSource = usage with
+        {
+            MetadataEvidence = metadata with
+            {
+                CacheWrite = new(100, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi)
+            }
+        };
+        var mismatchedOverallCount = usage with
+        {
+            MetadataEvidence = metadata with
+            {
+                CacheWrite = new(99, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var mismatchedRetention = usage with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(99, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var unavailableRetention = usage with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(null, BillingEvidenceStatus.Unavailable,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var unsupportedRetentionName = usage with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                ["OtherRetention"] = new(100, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var noRetention = usage with { CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>() };
+        var missingEvidenceForExplicitZero = CreateUsage(cacheWrite: 0) with
+        {
+            MetadataEvidence = CreateEvidence(1000, 500, 1500, 200, null)
+        };
+        var absentEvidenceItemForRecordedZero = CreateUsage(cacheWrite: 0) with
+        {
+            MetadataEvidence = CreateEvidence(1000, 500, 1500, 200, 0) with { CacheWrite = null }
+        };
+        var zeroWithPositiveRetention = CreateUsage(cacheWrite: 0) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(100, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var unavailableOverallWithPositiveRetention = CreateUsage(cacheWrite: null) with
+        {
+            MetadataEvidence = CreateEvidence(1000, 500, 1500, 200, null),
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(100, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var cases = new[]
+        {
+            missingMetadata, missingCacheWriteItem, unavailableCacheWrite, wrongOverallSource,
+            mismatchedOverallCount, mismatchedRetention, unavailableRetention, unsupportedRetentionName,
+            noRetention, missingEvidenceForExplicitZero, zeroWithPositiveRetention,
+            unavailableOverallWithPositiveRetention
+        };
+
+        Assert.All(cases, candidate =>
+        {
+            var result = calculator.Calculate(candidate, CalculationTime);
+            Assert.NotEqual(UsageCostStatus.Estimated, result.Status);
+            Assert.Null(result.TotalCost);
+        });
+
+        var recordedZero = calculator.Calculate(absentEvidenceItemForRecordedZero, CalculationTime);
+        Assert.Equal(UsageCostStatus.Estimated, recordedZero.Status);
+        Assert.Equal(0m, recordedZero.CacheWriteCost);
+        Assert.Null(recordedZero.BillingEvidence!.CacheWrite);
+
+        var missingRetentionRate = CreateCalculator(CreateSnapshot(
+                cacheWriteRate: null,
+                authorization: PricingAuthorization.EstimationOnly))
+            .Calculate(usage, CalculationTime);
+        Assert.Equal(UsageCostStatus.UnsupportedPricing, missingRetentionRate.Status);
+        Assert.Null(missingRetentionRate.TotalCost);
+    }
+
+    [Fact]
     public void EST_067_Through_EST_090_PreservesAndVerifiesModernEstimateProvenance()
     {
         var usage = CreateUsage() with { OrganizationIdentity = null, EmployeeIdentity = "employee-7" };
@@ -456,6 +728,236 @@ public sealed class EstimatedUsageCostCalculatorTests
         Assert.Equal(UsageCostStatus.Estimated, legacy.Status);
         Assert.Null(legacy.EstimationMetadata);
         Assert.False(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(usage, legacy, calculator));
+    }
+
+    [Fact]
+    public void FIA_PROVENANCE_ReplaysEverySupportedEstimationScenario()
+    {
+        var standardSnapshot = CreateSnapshot();
+        var calculator = CreateCalculator(standardSnapshot);
+        var complete = CreateUsage();
+        var missingCached = CreateUsage(cached: null) with
+        {
+            MetadataEvidence = MissingCachedInputEvidence(CreateUsage(cached: null))
+        };
+        var omittedCachedEvidence = CreateUsage() with
+        {
+            MetadataEvidence = CreateUsage().MetadataEvidence! with { CachedInput = null }
+        };
+        var missingCacheWrite = CreateUsage(cacheWrite: null) with
+        {
+            MetadataEvidence = CreateEvidence(1000, 500, 1500, 200, null)
+        };
+        var unsupportedCacheWrite = missingCacheWrite with
+        {
+            MetadataEvidence = missingCacheWrite.MetadataEvidence! with
+            {
+                CacheWrite = new(null, BillingEvidenceStatus.Unsupported, BillingEvidenceSource.Unavailable)
+            }
+        };
+        var cacheWrite = CreateUsage(input: 1000, output: 500, cached: 200, cacheWrite: 100, total: 1500) with
+        {
+            CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+            {
+                [nameof(CacheWriteRetention.ThirtyMinutes)] = new(100, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse)
+            }
+        };
+        var incompleteStreaming = complete with
+        {
+            IsStreaming = true,
+            MetadataEvidence = complete.MetadataEvidence! with
+            {
+                StreamingTerminalStatus = BillingEvidenceStatus.Unavailable
+            }
+        };
+        var zero = CreateUsage(input: 0, output: 0, total: 0, cached: 0, cacheWrite: 0);
+        var estimationOnlySnapshot = CreateSnapshot(
+            tier: ProcessingTiers.Fast,
+            cacheWriteRate: null,
+            authorization: PricingAuthorization.EstimationOnly);
+        var estimationOnlyCalculator = CreateCalculator(estimationOnlySnapshot);
+        var historicalSnapshot = CreateSnapshot(effectiveFrom: EffectiveFrom.AddDays(-2));
+        var historicalCalculator = CreateCalculator(historicalSnapshot);
+        var scenarios = new (string Name, TokenUsageRecord Usage, EstimatedUsageCostCalculator Calculator)[]
+        {
+            ("complete", complete, calculator),
+            ("no metadata", CreateUsage(cacheWrite: null) with { MetadataEvidence = null }, calculator),
+            ("requested model", CreateUsage(actualModel: null), calculator),
+            ("requested tier", CreateUsage(actualTier: null), calculator),
+            ("unknown cached input", missingCached, calculator),
+            ("omitted cached-input evidence", omittedCachedEvidence, calculator),
+            ("missing cache-write", missingCacheWrite, calculator),
+            ("unsupported absent cache-write", unsupportedCacheWrite, calculator),
+            ("positive cache-write", cacheWrite, calculator),
+            ("failed", complete with { Status = UsageExecutionStatus.Failed }, calculator),
+            ("cancelled", complete with { Status = UsageExecutionStatus.Cancelled }, calculator),
+            ("incomplete stream terminal", incompleteStreaming, calculator),
+            ("zero", zero, calculator),
+            ("estimation-only snapshot", CreateUsage(requestedTier: ProcessingTiers.Fast,
+                actualTier: ProcessingTiers.Fast), estimationOnlyCalculator),
+            ("historical snapshot", complete, historicalCalculator)
+        };
+
+        foreach (var (name, usage, scenarioCalculator) in scenarios)
+        {
+            var estimate = scenarioCalculator.Calculate(usage, CalculationTime);
+            Assert.True(estimate.Status == UsageCostStatus.Estimated, $"{name}: {estimate.Reason}");
+            Assert.True(FinancialUsageCostRecordValidator.TryValidate(estimate, out var reason),
+                $"{name}: {reason}");
+            Assert.True(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+                usage, estimate, scenarioCalculator), name);
+            Assert.Contains("not an invoice charge", estimate.Reason, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void FIA_PROVENANCE_RejectsMaterialEstimateManipulationAndPropagatesReplayErrors()
+    {
+        var usage = CreateUsage();
+        var catalog = CreateCatalog(CreateSnapshot());
+        var calculator = new EstimatedUsageCostCalculator(catalog);
+        var result = calculator.Calculate(usage, CalculationTime);
+
+        var alteredConsistently = result with
+        {
+            InputCost = result.InputCost!.Value + 1m,
+            TotalCost = result.TotalCost!.Value + 1m
+        };
+        Assert.True(FinancialUsageCostRecordValidator.TryValidate(alteredConsistently, out _));
+        var manipulations = new[]
+        {
+            result with { TotalCost = result.TotalCost!.Value + 1m },
+            alteredConsistently,
+            result with { PricingId = Guid.NewGuid() },
+            result with { EstimationMetadata = result.EstimationMetadata! with { PricingModel = "substituted-model" } },
+            result with { PricingProcessingTier = ProcessingTiers.Fast },
+            result with { PricingRegion = "SubstitutedRegion" },
+            result with { Currency = "EUR" },
+            result with { EstimationMetadata = result.EstimationMetadata! with
+                { Assumptions = result.EstimationMetadata.Assumptions | UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate } },
+            result with { EstimationMetadata = result.EstimationMetadata! with
+                { Assumptions = result.EstimationMetadata.Assumptions | (UsageCostEstimationAssumption)512 } },
+            result with { EstimationMetadata = result.EstimationMetadata! with
+                { Assumptions = result.EstimationMetadata.Assumptions & ~UsageCostEstimationAssumption.AdditionalBillingDimensionsUnresolved } },
+            result with { EstimationMetadata = result.EstimationMetadata! with
+                { Coverage = UsageCostEstimationCoverage.LimitedTokenDerived } },
+            result with { RequestId = Guid.NewGuid() },
+            result with { ExecutionId = Guid.NewGuid() },
+            result with { AssignmentId = Guid.NewGuid() },
+            result with { EmployeeIdentity = "other-employee" },
+            result with { OrganizationIdentity = "other-organization" },
+            result with { Model = "other-observed-model" },
+            result with { ActualProcessingTier = ProcessingTiers.Fast },
+            result with { RequestedModel = "other-requested-model" },
+            result with { RequestedProcessingTier = ProcessingTiers.Fast },
+            result with { BillingEvidence = result.BillingEvidence! with
+                { Input = new(999, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi) } },
+            result with { CacheWriteRetentionTokens = new Dictionary<string, BillingTokenEvidence>
+                { [nameof(CacheWriteRetention.ThirtyMinutes)] = new(0, BillingEvidenceStatus.Available,
+                    BillingEvidenceSource.VerifiedRawProviderResponse) } },
+            result with { EstimationMetadata = null },
+            result with { CalculatedAt = default }
+        };
+
+        Assert.All(manipulations, altered =>
+            Assert.False(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+                usage, altered, calculator)));
+
+        var validDifferentCalculationTime = result with { CalculatedAt = CalculationTime.AddHours(1) };
+        Assert.True(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+            usage, validDifferentCalculationTime, calculator));
+
+        var unpricedCalculator = new FixedEstimatedCostCalculator(result with
+        {
+            Status = UsageCostStatus.Unknown,
+            InputCost = null,
+            CachedInputCost = null,
+            CacheWriteCost = null,
+            OutputCost = null,
+            TotalCost = null,
+            EstimationMetadata = null
+        });
+        Assert.False(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+            usage, result, unpricedCalculator));
+
+        var nonEstimatedCalculator = new FixedEstimatedCostCalculator(result with
+        {
+            Status = UsageCostStatus.Calculated
+        });
+        Assert.False(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+            usage, result, nonEstimatedCalculator));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+                usage, result, new ThrowingEstimatedCostCalculator()));
+    }
+
+    [Fact]
+    public void FIA_REPRESENTATION_UnverifiedCachedCountUsesOrdinaryRateWithoutRewritingUsage()
+    {
+        var usage = CreateUsage(cacheWrite: null) with { MetadataEvidence = null };
+        var calculator = CreateCalculator(CreateSnapshot());
+
+        var estimate = calculator.Calculate(usage, CalculationTime);
+
+        Assert.Equal(UsageCostStatus.Estimated, estimate.Status);
+        Assert.Equal(0.0001m, estimate.InputCost);
+        Assert.Equal(0m, estimate.CachedInputCost);
+        Assert.Equal(0.00035m, estimate.TotalCost);
+        Assert.True(estimate.EstimationMetadata!.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate));
+        Assert.Null(estimate.BillingEvidence);
+        Assert.Equal(200, usage.CachedInputTokens);
+    }
+
+    [Fact]
+    public void FIA_REPRESENTATION_PreservesUnknownEvidenceAssumptionsAndEstimateBoundary()
+    {
+        var usage = CreateUsage(cached: null, cacheWrite: null, actualModel: null) with
+        {
+            MetadataEvidence = CreateEvidence(1000, 500, 1500, null, null)
+        };
+        var catalog = CreateCatalog(CreateSnapshot());
+        var estimator = new EstimatedUsageCostCalculator(catalog);
+        var estimate = estimator.Calculate(usage, CalculationTime);
+        var json = JsonSerializer.Serialize(estimate);
+        var roundTripped = JsonSerializer.Deserialize<UsageCostRecord>(json);
+
+        Assert.NotNull(roundTripped);
+        Assert.True(estimate.IsFinanciallyEquivalentTo(roundTripped));
+        Assert.Null(roundTripped.BillingEvidence!.CachedInput!.Value);
+        Assert.Null(roundTripped.BillingEvidence.CacheWrite!.Value);
+        Assert.Null(roundTripped.CacheWriteCost);
+        Assert.True(roundTripped.EstimationMetadata!.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate));
+        Assert.True(roundTripped.EstimationMetadata.Assumptions.HasFlag(
+            UsageCostEstimationAssumption.CacheWriteUsageUnavailable));
+        Assert.Equal(UsageCostEstimationCoverage.LimitedTokenDerived, roundTripped.EstimationMetadata.Coverage);
+        Assert.Equal(UsageCostStatus.Estimated, roundTripped.Status);
+        Assert.Null(roundTripped.Model);
+        Assert.Equal(usage.RequestedModel, roundTripped.EstimationMetadata.PricingModel);
+
+        var aggregate = new UsageCostAggregator(new ActualUsageCostCalculator(catalog)).Aggregate(
+            new UsageCostAggregationQuery(), [usage], [estimate]);
+        Assert.Equal(0, aggregate.CalculatedRequestCount);
+        Assert.Equal(1, aggregate.EstimatedRequestCount);
+        Assert.Null(Assert.Single(aggregate.CurrencyTotals).CalculatedSubtotal);
+        Assert.Equal(estimate.TotalCost, Assert.Single(aggregate.CurrencyTotals).EstimatedSubtotal);
+        Assert.False(aggregate.CompleteFinancialExposureKnown);
+        Assert.True(FinancialUsageCostRecordValidator.IsModernEstimateProvenanceVerified(
+            usage, estimate, estimator));
+    }
+
+    private sealed class FixedEstimatedCostCalculator(UsageCostRecord result) : IEstimatedUsageCostCalculator
+    {
+        public UsageCostRecord Calculate(TokenUsageRecord usage, DateTimeOffset calculatedAt) => result;
+    }
+
+    private sealed class ThrowingEstimatedCostCalculator : IEstimatedUsageCostCalculator
+    {
+        public UsageCostRecord Calculate(TokenUsageRecord usage, DateTimeOffset calculatedAt) =>
+            throw new InvalidOperationException("synthetic replay failure");
     }
 
     private sealed class AmbiguousPricingCatalog(IModelPricingCatalog inner) : IModelPricingCatalog
@@ -592,6 +1094,61 @@ public sealed class EstimatedUsageCostCalculatorTests
             true,
             true,
             BillingEvidenceSource.MicrosoftExtensionsAi);
+
+    private static long? GetRecordedCount(TokenUsageRecord usage, string category) =>
+        category switch
+        {
+            "Input" => usage.InputTokens,
+            "Output" => usage.OutputTokens,
+            "Total" => usage.TotalTokens,
+            "CachedInput" => usage.CachedInputTokens,
+            "CacheWrite" => usage.CacheWriteTokens,
+            "Reasoning" => usage.ReasoningTokens,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+
+    private static BillingTokenEvidence? GetTokenEvidence(BillingMetadataEvidence evidence, string category) =>
+        category switch
+        {
+            "Input" => evidence.Input,
+            "Output" => evidence.Output,
+            "Total" => evidence.Total,
+            "CachedInput" => evidence.CachedInput,
+            "CacheWrite" => evidence.CacheWrite,
+            "Reasoning" => evidence.Reasoning,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+
+    private static TokenUsageRecord WithTokenEvidence(
+        TokenUsageRecord usage,
+        string category,
+        BillingTokenEvidence? tokenEvidence)
+    {
+        var metadata = usage.MetadataEvidence!;
+        var updated = category switch
+        {
+            "Input" => metadata with { Input = tokenEvidence },
+            "Output" => metadata with { Output = tokenEvidence },
+            "Total" => metadata with { Total = tokenEvidence },
+            "CachedInput" => metadata with { CachedInput = tokenEvidence },
+            "CacheWrite" => metadata with { CacheWrite = tokenEvidence },
+            "Reasoning" => metadata with { Reasoning = tokenEvidence },
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+        return usage with { MetadataEvidence = updated };
+    }
+
+    private static TokenUsageRecord WithRecordedCount(TokenUsageRecord usage, string category, long? count) =>
+        category switch
+        {
+            "Input" => usage with { InputTokens = count },
+            "Output" => usage with { OutputTokens = count },
+            "Total" => usage with { TotalTokens = count },
+            "CachedInput" => usage with { CachedInputTokens = count },
+            "CacheWrite" => usage with { CacheWriteTokens = count },
+            "Reasoning" => usage with { ReasoningTokens = count },
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
 
     private static BillingTokenEvidence EvidenceFor(long? value, bool cacheWriteEvidence = false) =>
         value.HasValue

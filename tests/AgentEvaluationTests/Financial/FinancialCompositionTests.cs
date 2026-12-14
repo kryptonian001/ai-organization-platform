@@ -86,6 +86,19 @@ public sealed class FinancialCompositionTests
             RequestedProcessingTier: ProcessingTiers.Standard,
             ActualProcessingTier: ProcessingTiers.Standard,
             CacheWriteTokens: 0,
+            MetadataEvidence: new BillingMetadataEvidence(
+                new(100, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(10, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(110, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(0, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(0, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse),
+                new(null, BillingEvidenceStatus.Missing, BillingEvidenceSource.MicrosoftExtensionsAi),
+                BillingEvidenceStatus.Available,
+                BillingEvidenceStatus.Available,
+                true,
+                true,
+                true,
+                BillingEvidenceSource.MicrosoftExtensionsAi),
             PricingRegion: "Global",
             Currency: "USD");
 

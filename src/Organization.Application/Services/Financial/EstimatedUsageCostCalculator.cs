@@ -176,7 +176,9 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
                 snapshot);
         }
 
-        var cachedTokens = usage.CachedInputTokens ?? 0;
+        var cachedInputEvidenceAvailable = usage.MetadataEvidence?.CachedInput?.Status ==
+            BillingEvidenceStatus.Available;
+        var cachedTokens = cachedInputEvidenceAvailable ? usage.CachedInputTokens!.Value : 0;
         var cacheWriteTokens = usage.CacheWriteTokens ?? 0;
         if (cachedTokens > 0 && snapshot.CachedInputPricePerMillionTokens is null)
         {
@@ -215,7 +217,7 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
             assumptions |= UsageCostEstimationAssumption.RequestedProcessingTierUsed;
         }
 
-        if (usage.CachedInputTokens is null)
+        if (!cachedInputEvidenceAvailable)
         {
             assumptions |= UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate;
         }
@@ -298,17 +300,43 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
             return false;
         }
 
-        var items = new (BillingTokenEvidence? Evidence, long? Recorded)[]
+        var items = new (BillingTokenEvidence? Evidence, long? Recorded, bool OptionalDimension)[]
         {
-            (evidence.Input, usage.InputTokens),
-            (evidence.Output, usage.OutputTokens),
-            (evidence.Total, usage.TotalTokens),
-            (evidence.CachedInput, usage.CachedInputTokens),
-            (evidence.CacheWrite, usage.CacheWriteTokens),
-            (evidence.Reasoning, usage.ReasoningTokens)
+            (evidence.Input, usage.InputTokens, false),
+            (evidence.Output, usage.OutputTokens, false),
+            (evidence.Total, usage.TotalTokens, false),
+            (evidence.CachedInput, usage.CachedInputTokens, true),
+            (evidence.CacheWrite, usage.CacheWriteTokens, true),
+            (evidence.Reasoning, usage.ReasoningTokens, false)
         };
 
-        foreach (var (item, recorded) in items)
+        if (evidence.MetadataStatus is BillingEvidenceStatus.Unsupported or BillingEvidenceStatus.Ambiguous ||
+            evidence.StreamingTerminalStatus is BillingEvidenceStatus.Unsupported or BillingEvidenceStatus.Ambiguous)
+        {
+            status = UsageCostStatus.UnsupportedBillingEvidence;
+            reason = "Billing metadata or streaming evidence is unsupported or ambiguous.";
+            return false;
+        }
+
+        if (evidence.MetadataStatus == BillingEvidenceStatus.Available &&
+            evidence.Source is BillingEvidenceSource.Unavailable or BillingEvidenceSource.VerifiedResponseHeader)
+        {
+            status = UsageCostStatus.UnsupportedBillingEvidence;
+            reason = "Available billing metadata has an unsupported source.";
+            return false;
+        }
+
+        if ((evidence.MetadataStatus is BillingEvidenceStatus.Missing or BillingEvidenceStatus.ExplicitNull or
+                BillingEvidenceStatus.Unavailable) &&
+            (items.Any(item => item.Evidence?.Status == BillingEvidenceStatus.Available) ||
+             items.Any(item => item.Recorded.HasValue)))
+        {
+            status = UsageCostStatus.InvalidUsage;
+            reason = "Available token evidence or recorded usage contradicts the unavailable metadata status.";
+            return false;
+        }
+
+        foreach (var (item, recorded, optionalDimension) in items)
         {
             if (item is null)
             {
@@ -320,7 +348,8 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
                 item.Value is < 0 ||
                 (item.Status == BillingEvidenceStatus.Available && item.Value is null) ||
                 (item.Status != BillingEvidenceStatus.Available && item.Value.HasValue) ||
-                (item.Status == BillingEvidenceStatus.Available && item.Value != recorded))
+                (item.Status == BillingEvidenceStatus.Available && item.Value != recorded) ||
+                (item.Status != BillingEvidenceStatus.Available && recorded.HasValue))
             {
                 return false;
             }
@@ -333,25 +362,25 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
                 return false;
             }
 
-            if (item.Status == BillingEvidenceStatus.Unsupported &&
-                !(recorded is null &&
-                  (ReferenceEquals(item, evidence.CachedInput) ||
-                   ReferenceEquals(item, evidence.CacheWrite))))
+            if (item.Status == BillingEvidenceStatus.Ambiguous ||
+                (item.Status == BillingEvidenceStatus.Unsupported &&
+                 !(optionalDimension && recorded is null)))
             {
                 status = UsageCostStatus.UnsupportedBillingEvidence;
-                reason = "A recorded billing dimension is explicitly unsupported.";
+                reason = "A recorded billing dimension is explicitly unsupported or ambiguous.";
                 return false;
             }
         }
 
-        if (evidence.MetadataStatus == BillingEvidenceStatus.Unsupported)
+        if (usage.IsStreaming && evidence.StreamCompletedSuccessfully.HasValue &&
+            evidence.StreamCompletedSuccessfully.Value != (usage.Status == UsageExecutionStatus.Completed))
         {
-            status = UsageCostStatus.UnsupportedBillingEvidence;
-            reason = "Billing metadata is explicitly unsupported.";
+            status = UsageCostStatus.InvalidUsage;
+            reason = "Streaming completion evidence contradicts the recorded execution status.";
             return false;
         }
 
-        if (evidence.ProviderUsageObserved == false && items.Any(item => item.Recorded.HasValue))
+        if (evidence.ProviderUsageObserved != true && items.Any(item => item.Recorded.HasValue))
         {
             return false;
         }
@@ -411,10 +440,10 @@ public sealed class EstimatedUsageCostCalculator : IEstimatedUsageCostCalculator
             return true;
         }
 
-        if (usage.MetadataEvidence?.CacheWrite is { } cacheWriteEvidence &&
-            (cacheWriteEvidence.Status != BillingEvidenceStatus.Available ||
-             cacheWriteEvidence.Value != cacheWriteTokens ||
-             cacheWriteEvidence.Source != BillingEvidenceSource.VerifiedRawProviderResponse))
+        if (usage.MetadataEvidence?.CacheWrite is not { } cacheWriteEvidence ||
+            cacheWriteEvidence.Status != BillingEvidenceStatus.Available ||
+            cacheWriteEvidence.Value != cacheWriteTokens ||
+            cacheWriteEvidence.Source != BillingEvidenceSource.VerifiedRawProviderResponse)
         {
             status = UsageCostStatus.UnsupportedBillingEvidence;
             reason = "Positive cache-write usage requires matching verified raw-provider evidence.";
