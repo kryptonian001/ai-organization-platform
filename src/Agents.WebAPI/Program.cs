@@ -185,6 +185,9 @@ builder.Services.AddSingleton<
     IUsageCostCalculator,
     UsageCostCalculator>();
 builder.Services.AddSingleton<
+    IEstimatedUsageCostCalculator,
+    EstimatedUsageCostCalculator>();
+builder.Services.AddSingleton<
     IActualUsageCostCalculator,
     ActualUsageCostCalculator>();
 

@@ -1,3 +1,4 @@
+using Organization.Application.Interfaces.Financial;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
 
@@ -49,6 +50,38 @@ public static class FinancialUsageCostRecordValidator
 
         reason = string.Empty;
         return true;
+    }
+
+    public static bool IsModernEstimateProvenanceVerified(
+        TokenUsageRecord usage,
+        UsageCostRecord cost,
+        IEstimatedUsageCostCalculator calculator)
+    {
+        ArgumentNullException.ThrowIfNull(usage);
+        ArgumentNullException.ThrowIfNull(cost);
+        ArgumentNullException.ThrowIfNull(calculator);
+
+        if (cost.Status != UsageCostStatus.Estimated || cost.EstimationMetadata is null ||
+            cost.CalculatedAt == default || !TryValidate(cost, out _) ||
+            usage.RequestId != cost.RequestId || usage.ExecutionId != cost.ExecutionId ||
+            usage.AssignmentId != cost.AssignmentId || usage.AgentName != cost.AgentName ||
+            usage.Provider != cost.Provider || usage.ActualModel != cost.Model ||
+            usage.RequestedModel != cost.RequestedModel ||
+            usage.RequestedProcessingTier != cost.RequestedProcessingTier ||
+            usage.ActualProcessingTier != cost.ActualProcessingTier ||
+            usage.OrganizationIdentity != cost.OrganizationIdentity ||
+            usage.EmployeeIdentity != cost.EmployeeIdentity || usage.StartedAt != cost.RequestOccurredAt ||
+            usage.MetadataEvidence != cost.BillingEvidence || usage.PricingRegion != cost.PricingRegion ||
+            usage.Currency != cost.Currency || usage.ProviderRequestId != cost.ProviderRequestId ||
+            usage.ProviderCompletionId != cost.ProviderCompletionId ||
+            !RetentionEvidenceMatches(usage.CacheWriteRetentionTokens, cost.CacheWriteRetentionTokens))
+        {
+            return false;
+        }
+
+        var authoritative = calculator.Calculate(usage, cost.CalculatedAt);
+        return authoritative.Status == UsageCostStatus.Estimated &&
+               cost.IsFinanciallyEquivalentTo(authoritative);
     }
 
     public static bool TryValidate(UsageCostRecord cost, out string reason)
@@ -117,6 +150,11 @@ public static class FinancialUsageCostRecordValidator
                 return false;
             }
 
+            if (cost.EstimationMetadata is not null && !HasValidEstimationMetadata(cost, out reason))
+            {
+                return false;
+            }
+
             try
             {
                 checked
@@ -140,6 +178,70 @@ public static class FinancialUsageCostRecordValidator
                  cost.CacheWriteCost.HasValue || cost.OutputCost.HasValue)
         {
             reason = "Unpriced financial statuses cannot contain monetary amounts.";
+            return false;
+        }
+        else if (cost.EstimationMetadata is not null)
+        {
+            reason = "Unpriced financial statuses cannot contain estimation provenance.";
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    private static bool HasValidEstimationMetadata(UsageCostRecord cost, out string reason)
+    {
+        const UsageCostEstimationAssumption allowedAssumptions =
+            UsageCostEstimationAssumption.RequestedModelUsed |
+            UsageCostEstimationAssumption.RequestedProcessingTierUsed |
+            UsageCostEstimationAssumption.CachedInputPricedAtOrdinaryRate |
+            UsageCostEstimationAssumption.RecordedUsageMayBeIncomplete |
+            UsageCostEstimationAssumption.CacheWriteUsageUnavailable |
+            UsageCostEstimationAssumption.AdditionalBillingDimensionsUnresolved |
+            UsageCostEstimationAssumption.StreamingTerminalBillingUnavailable;
+
+        var metadata = cost.EstimationMetadata!;
+        var requiresLimitedCoverage = metadata.Assumptions.HasFlag(
+                UsageCostEstimationAssumption.CacheWriteUsageUnavailable) ||
+            metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.RecordedUsageMayBeIncomplete) ||
+            metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.StreamingTerminalBillingUnavailable);
+        if (string.IsNullOrWhiteSpace(metadata.PricingModel) ||
+            (metadata.Assumptions & ~allowedAssumptions) != 0 ||
+            !metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.AdditionalBillingDimensionsUnresolved) ||
+            metadata.Coverage is not (UsageCostEstimationCoverage.SupportedTokenCategories or
+                UsageCostEstimationCoverage.LimitedTokenDerived) ||
+            (requiresLimitedCoverage && metadata.Coverage != UsageCostEstimationCoverage.LimitedTokenDerived) ||
+            (metadata.Coverage == UsageCostEstimationCoverage.SupportedTokenCategories && cost.CacheWriteCost is null) ||
+            (metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.CacheWriteUsageUnavailable) &&
+                cost.CacheWriteCost is not null) ||
+            (cost.PricingId is null || cost.PricingId == Guid.Empty) ||
+            cost.CalculatedAt == default || cost.RequestOccurredAt == default ||
+            !HasValidCurrency(cost.Currency) || cost.Currency != "USD" ||
+            string.IsNullOrWhiteSpace(cost.Provider) || string.IsNullOrWhiteSpace(cost.PricingRegion) ||
+            string.IsNullOrWhiteSpace(cost.BillingProfile) ||
+            string.IsNullOrWhiteSpace(cost.PricingProcessingTier) ||
+            !ProcessingTiers.IsSupported(cost.PricingProcessingTier))
+        {
+            reason = "Modern estimate provenance is missing required pricing, time, coverage, or assumption data.";
+            return false;
+        }
+
+        var modelAssumed = metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.RequestedModelUsed);
+        if (string.IsNullOrWhiteSpace(cost.Model)
+                ? !modelAssumed || metadata.PricingModel != cost.RequestedModel
+                : modelAssumed || metadata.PricingModel != cost.Model)
+        {
+            reason = "Pricing model provenance contradicts observed and requested model identity.";
+            return false;
+        }
+
+        var tierAssumed = metadata.Assumptions.HasFlag(UsageCostEstimationAssumption.RequestedProcessingTierUsed);
+        if (string.IsNullOrWhiteSpace(cost.ActualProcessingTier)
+                ? !tierAssumed || cost.PricingProcessingTier != cost.RequestedProcessingTier
+                : tierAssumed || cost.PricingProcessingTier != cost.ActualProcessingTier)
+        {
+            reason = "Pricing tier provenance contradicts observed and requested processing-tier identity.";
             return false;
         }
 

@@ -56,6 +56,8 @@ public sealed record UsageCostRecord(
         }
     }
 
+    public UsageCostEstimationMetadata? EstimationMetadata { get; init; }
+
     public bool IsFinanciallyEquivalentTo(UsageCostRecord? other)
     {
         if (other is null ||
@@ -86,6 +88,7 @@ public sealed record UsageCostRecord(
             RequestOccurredAt != other.RequestOccurredAt ||
             CacheWriteCost != other.CacheWriteCost ||
             BillingEvidence != other.BillingEvidence ||
+            EstimationMetadata != other.EstimationMetadata ||
             ReconciliationStatus != other.ReconciliationStatus ||
             CacheWriteRetentionTokens.Count != other.CacheWriteRetentionTokens.Count)
         {
