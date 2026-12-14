@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organization.Application.Exceptions;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Security;
 
@@ -28,7 +29,12 @@ public sealed class UsageTrackingChatClient(
     OutputTokenLimitPolicy? outputTokenLimitPolicy = null,
     TimeProvider? timeProvider = null,
     ProviderRequestPolicy? requestPolicy = null,
-    IProviderRequestPolicyEvaluator? policyEvaluator = null)
+    IProviderRequestPolicyEvaluator? policyEvaluator = null,
+    IActualUsageCostCalculator? actualCostCalculator = null,
+    IFinancialUsageRecorder? financialRecorder = null,
+    string? pricingRegion = null,
+    string? currency = null,
+    string? organizationIdentity = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -391,7 +397,10 @@ public sealed class UsageTrackingChatClient(
                 usage,
                 isStreaming,
                 usageAmbiguous,
-                status));
+                status),
+            PricingRegion: pricingRegion,
+            Currency: currency,
+            OrganizationIdentity: organizationIdentity);
 
         try
         {
@@ -421,6 +430,51 @@ public sealed class UsageTrackingChatClient(
 
             // An existing provider failure or cancellation
             // must remain the primary exception.
+            return;
+        }
+
+        if (actualCostCalculator is null || financialRecorder is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var financialRecord = actualCostCalculator.Calculate(
+                record,
+                timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow);
+            if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+            {
+                throw new InvalidOperationException(
+                    $"The calculated financial result does not match the recorded usage: {reason}");
+            }
+
+            var disposition = financialRecorder.RecordFinancial(financialRecord);
+            if (disposition == FinancialRecordDisposition.ConflictingDuplicate)
+            {
+                throw new InvalidOperationException(
+                    "A conflicting financial record already exists for this provider request.");
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                "Financial calculation or recording failed. " +
+                "RequestId: {RequestId}, ExecutionId: {ExecutionId}, " +
+                "Agent: {AgentName}, ErrorType: {ErrorType}",
+                record.RequestId,
+                record.ExecutionId,
+                record.AgentName,
+                exception.GetType().Name);
+
+            if (status is UsageExecutionStatus.Completed or UsageExecutionStatus.Incomplete)
+            {
+                throw new UsageRecordingException(
+                    "The AI request usage was recorded, but its financial result could not be recorded.",
+                    exception);
+            }
+
+            // Preserve a provider failure or cancellation as the primary exception.
         }
     }
 

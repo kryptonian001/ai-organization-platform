@@ -1,0 +1,375 @@
+using AgentEvaluationTests.Financial.PricingMetadata;
+using AgentEvaluationTests.Infrastructure;
+using Agents.Runtime.Context;
+using Agents.Runtime.Middleware;
+using Microsoft.Agents.AI;
+using Microsoft.AspNetCore.Hosting;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
+using Organization.Application.Exceptions;
+using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Usage;
+using Organization.Application.Services.Financial;
+using Organization.Contracts.Financial;
+using Organization.Contracts.Usage;
+using Organization.Infrastructure.Usage;
+using Xunit;
+
+namespace AgentEvaluationTests.Financial;
+
+public sealed class ActualFinancialApplicationTests
+{
+    private static WebApplicationFactory<Program> CreateFactory(
+        SyntheticOpenAIBillingTransport transport,
+        string environment = "Production",
+        bool rejectLegacyCalculator = false)
+    {
+        var settings = SyntheticIntegrationTestHost.CreateSettings();
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment(environment);
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                {
+                    configuration.Sources.Clear();
+                    configuration.AddInMemoryCollection(settings);
+                });
+                builder.ConfigureTestServices(services =>
+                {
+                    SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
+                    services.RemoveAll<HttpMessageHandler>();
+                    services.AddSingleton<HttpMessageHandler>(transport);
+                    SyntheticIntegrationTestHost.RegisterTerminalHandler(services, transport);
+                    SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
+                    if (rejectLegacyCalculator)
+                    {
+                        services.RemoveAll<IUsageCostCalculator>();
+                        services.AddSingleton<IUsageCostCalculator, ThrowingLegacyCalculator>();
+                    }
+                });
+            });
+    }
+
+    [Fact]
+    public async Task COST_101_ActualApplicationCompositionSharesFinancialRecorderAndCalculator()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        await using var factory = CreateFactory(transport);
+
+        var actualCalculator = factory.Services.GetRequiredService<IActualUsageCostCalculator>();
+        var usageRecorder = factory.Services.GetRequiredService<IUsageRecorder>();
+        var financialRecorder = factory.Services.GetRequiredService<IFinancialUsageRecorder>();
+
+        Assert.IsType<ActualUsageCostCalculator>(actualCalculator);
+        Assert.Same(usageRecorder, financialRecorder);
+        Assert.Equal(0, transport.SendCount);
+    }
+
+    [Theory]
+    [InlineData("CTO")]
+    [InlineData("SRE")]
+    [InlineData("SoftwareEngineer")]
+    [InlineData("QAEngineer")]
+    public async Task COST_102_Through_COST_105_RegisteredEmployeeCallsRecordFinancialAttribution(string role)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture(), requestId: "req_financial_role");
+        await using var factory = CreateFactory(transport);
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+
+        using (context.BeginScope(executionId, assignmentId))
+        {
+            await factory.Services.GetRequiredKeyedService<IChatClient>(role).GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic financial attribution")],
+                cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        var usage = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        var financial = Assert.Single(factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords());
+        Assert.Equal(1, transport.SendCount);
+        Assert.Equal(usage.RequestId, financial.RequestId);
+        Assert.Equal(role, financial.EmployeeIdentity);
+        Assert.Equal(executionId, financial.ExecutionId);
+        Assert.Equal(assignmentId, financial.AssignmentId);
+        Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, financial.Status);
+        Assert.Null(financial.TotalCost);
+    }
+
+    [Fact]
+    public async Task COST_106_MafToolLoopRecordsOneUnknownFinancialResultPerProviderCall()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(SyntheticOpenAIResponses.ToolCall(), requestId: "req_financial_tool_1");
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(), requestId: "req_financial_tool_2");
+        await using var factory = CreateFactory(transport);
+        var calls = 0;
+        var tool = AIFunctionFactory.Create(() =>
+        {
+            calls++;
+            return "Synthetic tool result";
+        }, "synthetic_tool");
+        var agent = new ChatClientAgent(
+            factory.Services.GetRequiredKeyedService<IChatClient>("CTO"),
+            new ChatClientAgentOptions
+            {
+                Name = "CTO",
+                ChatOptions = new ChatOptions { Tools = [tool] }
+            });
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+        var context = factory.Services.GetRequiredService<UsageExecutionContext>();
+
+        using (context.BeginScope(executionId, assignmentId))
+        {
+            await agent.RunAsync("Use the synthetic tool", cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords();
+        var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords();
+        Assert.Equal(1, calls);
+        Assert.Equal(2, transport.SendCount);
+        Assert.Equal(2, usage.Count);
+        Assert.Equal(2, financial.Count);
+        Assert.Equal(2, financial.Select(record => record.RequestId).Distinct().Count());
+        Assert.All(financial, record =>
+        {
+            Assert.Equal("CTO", record.EmployeeIdentity);
+            Assert.Equal(executionId, record.ExecutionId);
+            Assert.Equal(assignmentId, record.AssignmentId);
+            Assert.Null(record.TotalCost);
+            Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, record.Status);
+        });
+    }
+
+    [Fact]
+    public async Task COST_058_DevelopmentEndpointCannotUseLegacyContextFreeCostCalculator()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        await using var factory = CreateFactory(transport, "Development", rejectLegacyCalculator: true);
+        var executionId = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        factory.Services.GetRequiredService<IUsageRecorder>().Record(new TokenUsageRecord(
+            requestId, executionId, null, "CTO", "OpenAI", "requested-model", "reported-model",
+            100, 10, 110, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            TimeSpan.Zero, UsageExecutionStatus.Completed, null, false,
+            "Standard", "Standard", null, null, null, null,
+            BillingMetadataEvidence.Unknown(BillingEvidenceSource.MicrosoftExtensionsAi), "CTO",
+            "Global", "USD"));
+
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync(
+            $"/test/usage/{executionId}/cost",
+            TestContext.Current.CancellationToken);
+        var result = await response.Content.ReadFromJsonAsync<UsageCostAggregate>(
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(result);
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.UnknownRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+        Assert.Equal(0, transport.SendCount);
+    }
+
+    [Fact]
+    public async Task COST_113_FinancialRecordingFailureIsExplicitAfterSuccessfulProviderCall()
+    {
+        var inner = new Mock<IChatClient>(MockBehavior.Strict);
+        inner.Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Synthetic success")));
+        inner.Setup(client => client.Dispose());
+        var financialRecorder = new Mock<IFinancialUsageRecorder>(MockBehavior.Strict);
+        financialRecorder.Setup(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()))
+            .Throws(new InvalidOperationException("Synthetic financial store failure"));
+        var calculator = new Mock<IActualUsageCostCalculator>(MockBehavior.Strict);
+        calculator.Setup(value => value.Calculate(It.IsAny<TokenUsageRecord>(), It.IsAny<DateTimeOffset>()))
+            .Returns((TokenUsageRecord usage, DateTimeOffset calculatedAt) => CreateUnknownCost(usage, calculatedAt));
+        var usageRecorder = new InMemoryUsageRecorder();
+        using var client = new UsageTrackingChatClient(
+            inner.Object, usageRecorder, new UsageExecutionContext(), "CTO", "OpenAI", "test-model",
+            actualCostCalculator: calculator.Object, financialRecorder: financialRecorder.Object);
+
+        var exception = await Assert.ThrowsAsync<UsageRecordingException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic request")],
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("financial result could not be recorded", exception.Message, StringComparison.Ordinal);
+        Assert.Single(usageRecorder.GetRecords());
+        financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task COST_R1_MismatchedFinancialIdentityLeavesUsageUnresolved()
+    {
+        var inner = new Mock<IChatClient>(MockBehavior.Strict);
+        inner.Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Synthetic success")));
+        inner.Setup(client => client.Dispose());
+        var calculator = new Mock<IActualUsageCostCalculator>(MockBehavior.Strict);
+        calculator.Setup(value => value.Calculate(It.IsAny<TokenUsageRecord>(), It.IsAny<DateTimeOffset>()))
+            .Returns((TokenUsageRecord usage, DateTimeOffset calculatedAt) =>
+                CreateUnknownCost(usage, calculatedAt) with { RequestId = Guid.NewGuid() });
+        var financialRecorder = new Mock<IFinancialUsageRecorder>(MockBehavior.Strict);
+        var usageRecorder = new InMemoryUsageRecorder();
+        using var client = new UsageTrackingChatClient(
+            inner.Object, usageRecorder, new UsageExecutionContext(), "CTO", "OpenAI", "test-model",
+            actualCostCalculator: calculator.Object, financialRecorder: financialRecorder.Object);
+
+        await Assert.ThrowsAsync<UsageRecordingException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic request")],
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        var usage = Assert.Single(usageRecorder.GetRecords());
+        financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Never);
+        var aggregate = new UsageCostAggregator(calculator.Object).Aggregate(
+            new UsageCostAggregationQuery(), usageRecorder.GetRecords(), usageRecorder.GetFinancialRecords());
+        Assert.Equal(usage.RequestId, Assert.Single(aggregate.Records).RequestId);
+        Assert.Equal(1, aggregate.UnknownRequestCount);
+        Assert.False(aggregate.CompleteFinancialExposureKnown);
+    }
+
+    [Fact]
+    public async Task COST_R1_ProviderCancellationRemainsPrimaryWhenFinancialWriteFails()
+    {
+        var cancellation = new OperationCanceledException("Synthetic provider cancellation");
+        var inner = new Mock<IChatClient>(MockBehavior.Strict);
+        inner.Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(cancellation);
+        inner.Setup(client => client.Dispose());
+        var calculator = new Mock<IActualUsageCostCalculator>(MockBehavior.Strict);
+        calculator.Setup(value => value.Calculate(It.IsAny<TokenUsageRecord>(), It.IsAny<DateTimeOffset>()))
+            .Returns((TokenUsageRecord usage, DateTimeOffset calculatedAt) => CreateUnknownCost(usage, calculatedAt));
+        var financialRecorder = new Mock<IFinancialUsageRecorder>(MockBehavior.Strict);
+        financialRecorder.Setup(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()))
+            .Throws(new InvalidOperationException("Synthetic financial store failure"));
+        var usageRecorder = new InMemoryUsageRecorder();
+        using var client = new UsageTrackingChatClient(
+            inner.Object, usageRecorder, new UsageExecutionContext(), "CTO", "OpenAI", "test-model",
+            actualCostCalculator: calculator.Object, financialRecorder: financialRecorder.Object);
+
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic request")],
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Same(cancellation, exception);
+        Assert.Equal(UsageExecutionStatus.Cancelled, Assert.Single(usageRecorder.GetRecords()).Status);
+        financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task COST_113_FinancialCalculationFailureIsExplicitAfterSuccessfulProviderCall()
+    {
+        var inner = new Mock<IChatClient>(MockBehavior.Strict);
+        inner.Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Synthetic success")));
+        inner.Setup(client => client.Dispose());
+        var calculator = new Mock<IActualUsageCostCalculator>(MockBehavior.Strict);
+        calculator.Setup(value => value.Calculate(It.IsAny<TokenUsageRecord>(), It.IsAny<DateTimeOffset>()))
+            .Throws(new InvalidOperationException("Synthetic calculation failure"));
+        var financialRecorder = new Mock<IFinancialUsageRecorder>(MockBehavior.Strict);
+        var usageRecorder = new InMemoryUsageRecorder();
+        using var client = new UsageTrackingChatClient(
+            inner.Object, usageRecorder, new UsageExecutionContext(), "CTO", "OpenAI", "test-model",
+            actualCostCalculator: calculator.Object, financialRecorder: financialRecorder.Object);
+
+        var exception = await Assert.ThrowsAsync<UsageRecordingException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic request")],
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("financial result could not be recorded", exception.Message, StringComparison.Ordinal);
+        Assert.Single(usageRecorder.GetRecords());
+        financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task COST_114_FinancialFailureDoesNotMaskPrimaryProviderException()
+    {
+        var providerException = new TimeoutException("Synthetic provider failure");
+        var inner = new Mock<IChatClient>(MockBehavior.Strict);
+        inner.Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(providerException);
+        inner.Setup(client => client.Dispose());
+        var financialRecorder = new Mock<IFinancialUsageRecorder>(MockBehavior.Strict);
+        financialRecorder.Setup(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()))
+            .Throws(new InvalidOperationException("Synthetic financial store failure"));
+        var calculator = new Mock<IActualUsageCostCalculator>(MockBehavior.Strict);
+        calculator.Setup(value => value.Calculate(It.IsAny<TokenUsageRecord>(), It.IsAny<DateTimeOffset>()))
+            .Returns((TokenUsageRecord usage, DateTimeOffset calculatedAt) => CreateUnknownCost(usage, calculatedAt));
+        var usageRecorder = new InMemoryUsageRecorder();
+        using var client = new UsageTrackingChatClient(
+            inner.Object, usageRecorder, new UsageExecutionContext(), "CTO", "OpenAI", "test-model",
+            actualCostCalculator: calculator.Object, financialRecorder: financialRecorder.Object);
+
+        var exception = await Assert.ThrowsAsync<TimeoutException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Synthetic request")],
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Same(providerException, exception);
+        Assert.Equal(UsageExecutionStatus.Failed, Assert.Single(usageRecorder.GetRecords()).Status);
+        financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Once);
+    }
+
+    private static UsageCostRecord CreateUnknownCost(TokenUsageRecord usage, DateTimeOffset calculatedAt) =>
+        new(
+            usage.RequestId,
+            usage.ExecutionId,
+            usage.AssignmentId,
+            usage.AgentName,
+            usage.Provider,
+            usage.ActualModel,
+            null,
+            usage.Currency,
+            null,
+            null,
+            null,
+            null,
+            UsageCostStatus.Unknown,
+            "Synthetic unknown",
+            calculatedAt,
+            usage.RequestedProcessingTier,
+            usage.ActualProcessingTier,
+            null,
+            usage.RequestedModel,
+            usage.OrganizationIdentity,
+            usage.EmployeeIdentity,
+            usage.PricingRegion,
+            null,
+            usage.ProviderRequestId,
+            usage.ProviderCompletionId,
+            usage.StartedAt,
+            null,
+            usage.MetadataEvidence)
+        {
+            CacheWriteRetentionTokens = usage.CacheWriteRetentionTokens
+        };
+
+    private sealed class ThrowingLegacyCalculator : IUsageCostCalculator
+    {
+        public UsageCostRecord Calculate(TokenUsageRecord usage) =>
+            throw new InvalidOperationException("The legacy financial consumer must not be used.");
+    }
+}

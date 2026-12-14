@@ -37,7 +37,9 @@ public sealed class ProcessingTierFinancialTests
         Assert.Equal(actual, result.PricingProcessingTier);
         Assert.Equal(requested, result.RequestedProcessingTier);
         Assert.Equal(actual, result.ActualProcessingTier);
-        Assert.Equal(estimated ? UsageCostStatus.Estimated : UsageCostStatus.Calculated, result.Status);
+        Assert.Equal(estimated, result.Reason!.Contains(
+            "Actual processing tier differs from the requested processing tier.", StringComparison.Ordinal));
+        Assert.Equal(UsageCostStatus.Estimated, result.Status);
     }
 
     [Fact]
