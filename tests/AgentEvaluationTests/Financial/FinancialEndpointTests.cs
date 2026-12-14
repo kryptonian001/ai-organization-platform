@@ -238,6 +238,69 @@ public sealed class FinancialEndpointTests
             response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task R3_SRC_006_CrossExecutionDuplicateUsageIsInvalid(bool requestedExecutionFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = new FinancialWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var executionA = Guid.NewGuid();
+        var executionB = Guid.NewGuid();
+        var template = CreateEndpointUsage(actualModel: FinancialWebApplicationFactory.TestModel);
+        TokenUsageRecord selected;
+        if (requestedExecutionFirst)
+        {
+            selected = RecordUsage(factory, executionA, template);
+            RecordUsage(factory, executionB, template);
+        }
+        else
+        {
+            RecordUsage(factory, executionB, template);
+            selected = RecordUsage(factory, executionA, template);
+        }
+        var cost = CreateFinancialResult(factory, selected, UsageCostStatus.Calculated, 0.0071m);
+        Assert.Equal(UsageCostStatus.Calculated, cost.Status);
+        RecordFinancial(factory, cost);
+
+        using var response = await client.GetAsync(GetCostUrl(executionA), ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<UsageCostAggregate>(ct);
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(0, result.KnownZeroRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        var record = Assert.Single(result.Records);
+        Assert.Equal(UsageCostStatus.InvalidUsage, record.Status);
+        Assert.Equal(executionA, record.ExecutionId);
+        Assert.Null(record.InputCost);
+        Assert.Null(record.CachedInputCost);
+        Assert.Null(record.CacheWriteCost);
+        Assert.Null(record.OutputCost);
+        Assert.Null(record.TotalCost);
+        var currency = Assert.Single(result.CurrencyTotals);
+        Assert.Null(currency.CalculatedSubtotal);
+        Assert.Null(currency.EstimatedSubtotal);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
+    [Fact]
+    public async Task R3_SRC_006_UnknownExecutionReturns404WithUnrelatedUsage()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = new FinancialWebApplicationFactory();
+        using var client = factory.CreateClient();
+        RecordUsage(factory, Guid.NewGuid(), CreateEndpointUsage(actualModel: FinancialWebApplicationFactory.TestModel));
+
+        using var response = await client.GetAsync(GetCostUrl(Guid.NewGuid()), ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     private static string GetCostUrl(
         Guid executionId)
     {

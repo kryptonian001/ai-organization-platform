@@ -142,8 +142,8 @@ public sealed class UsageCostAggregator(
         else
         {
             var selectedUsage = usage
-                .Where(record => Matches(query, record))
                 .GroupBy(record => record.RequestId)
+                .Where(group => group.Any(record => Matches(query, record)))
                 .OrderBy(group => group.Key)
                 .ToArray();
             var financialByRequest = financialRecords
@@ -153,7 +153,7 @@ public sealed class UsageCostAggregator(
 
             foreach (var usageGroup in selectedUsage)
             {
-                var expected = usageGroup.First();
+                var expected = usageGroup.First(record => Matches(query, record));
                 if (usageGroup.Count() != 1)
                 {
                     covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,

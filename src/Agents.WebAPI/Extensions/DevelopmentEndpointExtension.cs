@@ -27,10 +27,9 @@ public static class DevelopmentEndpointExtension
                         "Execution ID is required.");
                 }
 
-                var records =
-                    recorder.GetRecords(executionId);
+                var records = recorder.GetRecords();
 
-                if (records.Count == 0)
+                if (!records.Any(record => record.ExecutionId == executionId))
                 {
                     return Results.NotFound();
                 }

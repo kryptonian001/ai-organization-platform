@@ -514,6 +514,140 @@ public sealed class FinancialCalculationProvenanceTests
         Assert.False(result.CompleteFinancialExposureKnown);
     }
 
+    [Theory]
+    [InlineData("employee", true)]
+    [InlineData("employee", false)]
+    [InlineData("execution", true)]
+    [InlineData("execution", false)]
+    [InlineData("assignment", true)]
+    [InlineData("assignment", false)]
+    [InlineData("time", true)]
+    [InlineData("time", false)]
+    public void R3_SRC_006_AttributionFiltersCannotConcealDuplicateUsage(string dimension, bool matchingFirst)
+    {
+        var realCalculator = FinancialCostTestData.CreateCalculator();
+        var countingCalculator = new CountingCalculator(realCalculator);
+        var matching = FinancialCostTestData.CreateUsage();
+        var other = dimension switch
+        {
+            "employee" => matching with { EmployeeIdentity = "SRE" },
+            "execution" => matching with { ExecutionId = Guid.NewGuid() },
+            "assignment" => matching with { AssignmentId = Guid.NewGuid() },
+            "time" => matching with { StartedAt = matching.StartedAt.AddDays(-1) },
+            _ => throw new ArgumentOutOfRangeException(nameof(dimension))
+        };
+        var query = dimension switch
+        {
+            "employee" => new UsageCostAggregationQuery(employeeIdentity: matching.EmployeeIdentity),
+            "execution" => new UsageCostAggregationQuery(executionId: matching.ExecutionId),
+            "assignment" => new UsageCostAggregationQuery(assignmentId: matching.AssignmentId),
+            "time" => new UsageCostAggregationQuery(startInclusive: matching.StartedAt, endExclusive: matching.StartedAt.AddHours(1)),
+            _ => throw new ArgumentOutOfRangeException(nameof(dimension))
+        };
+        var cost = realCalculator.Calculate(matching, CalculationTime);
+        Assert.Equal(UsageCostStatus.Calculated, cost.Status);
+        var originalMatching = matching with { };
+        var originalOther = other with { };
+        var originalCost = cost with { };
+        var originalRetention = cost.CacheWriteRetentionTokens.ToArray();
+        var usages = matchingFirst ? new[] { matching, other } : new[] { other, matching };
+
+        var result = new UsageCostAggregator(countingCalculator).Aggregate(query, usages, [cost]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        AssertUnverified(result, UsageCostStatus.InvalidUsage);
+        var selected = Assert.Single(result.Records);
+        Assert.Equal(matching.EmployeeIdentity, selected.EmployeeIdentity);
+        Assert.Equal(matching.ExecutionId, selected.ExecutionId);
+        Assert.Equal(matching.AssignmentId, selected.AssignmentId);
+        Assert.Equal(matching.StartedAt, selected.RequestOccurredAt);
+        Assert.Null(Assert.Single(result.CurrencyTotals).EstimatedSubtotal);
+        Assert.Equal(0, countingCalculator.CallCount);
+        Assert.Equal(originalMatching, matching);
+        Assert.Equal(originalOther, other);
+        Assert.True(originalCost.IsFinanciallyEquivalentTo(cost));
+        Assert.Equal(originalRetention, cost.CacheWriteRetentionTokens.ToArray());
+    }
+
+    [Theory]
+    [InlineData(UsageCostStatus.Calculated, true)]
+    [InlineData(UsageCostStatus.Calculated, false)]
+    [InlineData(UsageCostStatus.KnownZero, true)]
+    [InlineData(UsageCostStatus.KnownZero, false)]
+    [InlineData(UsageCostStatus.Estimated, true)]
+    [InlineData(UsageCostStatus.Estimated, false)]
+    public void R3_SRC_006_DuplicateUsageCannotContributeAnyMonetaryStatus(UsageCostStatus status, bool matchingFirst)
+    {
+        var realCalculator = FinancialCostTestData.CreateCalculator();
+        var countingCalculator = new CountingCalculator(realCalculator);
+        var matching = status == UsageCostStatus.KnownZero
+            ? FinancialCostTestData.CreateUsage(input: 0, output: 0, cached: 0)
+            : FinancialCostTestData.CreateUsage();
+        var cost = realCalculator.Calculate(matching, CalculationTime);
+        Assert.Equal(status == UsageCostStatus.KnownZero ? UsageCostStatus.KnownZero : UsageCostStatus.Calculated, cost.Status);
+        if (status == UsageCostStatus.Estimated)
+        {
+            cost = cost with { Status = status, Reason = "Synthetic estimate" };
+        }
+        var other = matching with { EmployeeIdentity = "SRE" };
+        var usages = matchingFirst ? new[] { matching, other } : new[] { other, matching };
+
+        var result = new UsageCostAggregator(countingCalculator).Aggregate(
+            new UsageCostAggregationQuery(employeeIdentity: matching.EmployeeIdentity), usages, [cost]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        AssertUnverified(result, UsageCostStatus.InvalidUsage);
+        Assert.Equal(matching.EmployeeIdentity, Assert.Single(result.Records).EmployeeIdentity);
+        Assert.Null(Assert.Single(result.CurrencyTotals).EstimatedSubtotal);
+        Assert.Equal(0, countingCalculator.CallCount);
+    }
+
+    [Fact]
+    public void R3_SRC_006_IdenticalDuplicateUsageIsInvalidWithoutRecalculation()
+    {
+        var realCalculator = FinancialCostTestData.CreateCalculator();
+        var countingCalculator = new CountingCalculator(realCalculator);
+        var usage = FinancialCostTestData.CreateUsage();
+        var cost = realCalculator.Calculate(usage, CalculationTime);
+
+        var result = new UsageCostAggregator(countingCalculator).Aggregate(
+            new UsageCostAggregationQuery(employeeIdentity: usage.EmployeeIdentity), [usage, usage], [cost]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        AssertUnverified(result, UsageCostStatus.InvalidUsage);
+        Assert.Null(Assert.Single(result.CurrencyTotals).EstimatedSubtotal);
+        Assert.Equal(0, countingCalculator.CallCount);
+    }
+
+    [Fact]
+    public void R3_SRC_006_UnrelatedDuplicateGroupsAreExcludedAndUniqueUsageIsVerified()
+    {
+        var realCalculator = FinancialCostTestData.CreateCalculator();
+        var countingCalculator = new CountingCalculator(realCalculator);
+        var selected = FinancialCostTestData.CreateUsage();
+        var unrelated = FinancialCostTestData.CreateUsage() with { EmployeeIdentity = "SRE" };
+        var selectedCost = realCalculator.Calculate(selected, CalculationTime);
+        var unrelatedCost = realCalculator.Calculate(unrelated, CalculationTime);
+
+        var result = new UsageCostAggregator(countingCalculator).Aggregate(
+            new UsageCostAggregationQuery(employeeIdentity: selected.EmployeeIdentity),
+            [unrelated, selected, unrelated], [unrelatedCost, selectedCost]);
+
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.CalculatedRequestCount);
+        Assert.Equal(0, result.InvalidRequestCount);
+        Assert.Equal(selected.RequestId, Assert.Single(result.Records).RequestId);
+        Assert.Equal(selectedCost.TotalCost, Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.True(result.CompleteFinancialExposureKnown);
+        Assert.Equal(1, countingCalculator.CallCount);
+    }
+
     [Fact]
     public void R3_028_MixedValidAndInvalidResultsIncludeOnlyVerifiedAmounts()
     {
