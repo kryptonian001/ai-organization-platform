@@ -39,4 +39,25 @@ For N attempts, precompute identical trusted policy and unique request identity 
 
 B–E must retain command, SDK, target framework, test discovery count, pass/fail/skip, warning count, network-isolation method, synthetic send count and changed-test-name comparison. If a failure indicates baseline environmental issue, preserve raw output and distinguish it from regressions; do not normalize test identities. E must validate actual WebAPI DI composition in addition to isolated service unit tests. F performs independent review and is not delegated to an implementation author.
 
+## R1 deterministic acceptance extensions
+
+| Scenario | Required observable assertions |
+|---|---|
+| Repeated dispatch marking by original owner | First atomic transition alone returns `AuthorizedFirstDispatch` and `MayTransmit=true`; every repeat returns a disposition with `MayTransmit=false`. |
+| Concurrent same-owner dispatch | Deterministic barrier: exactly one first-dispatch result; at most one terminal send. |
+| Conflicting dispatch owner | Wrong owner gets `InvalidOwnership`, cannot change state or send. |
+| Duplicate after completed call | Already-dispatched result denies; duplicate accounting success never replays terminal transmission. |
+| Duplicate after transport failure | Still denies; unresolved exposure remains protected and no resend occurs. |
+| Invalid/suspended authorization scope | Wrong reservation/request, expired or unconsumed auth, org/employee suspension each denies dispatch and sends zero. |
+| Authorization consumption failure windows | Duplicate consumption, cancellation between consume and dispatch, audit failure after consume and dispatch operational failure all deny send; reservation remains protected unless proven no-send release succeeds. |
+| Settlement authority isolation | Request-correlated trusted settlement succeeds without owner handle; cannot send, bind, reauthorize, release an undispatched hold, or accept a caller amount. |
+| Conflicting settlement retention | First accepted actual remains byte/value-identical; conflict retained separately; one deduplicated dispute hold, incident and org+employee suspension. Equivalent conflict replay adds no exposure. |
+| Rollover with all lifecycle states | Reserved, Dispatched and Unresolved prior-period reservations plus disputes carry once; failed cleanup/recording/stream finalization cannot erase exposure. Settled past expenditure is not carried as outstanding. |
+| Missing monthly policy | New reservation denied at exact UTC boundary; prior carry and suspension persist; qualifying settlement of existing dispatched request remains available. |
+| Carry greater than new limit | Availability negative, reservation denied, no false over-bound incident. Settlement removes carry and posts actual to original period atomically. |
+| Policy set validation | Duplicate policy identity, duplicate org-period, overlapping effective intervals, absent policy, unapproved allocation and unknown/duplicate mapping fail closed. |
+| BudgetPeriod edge cases | `default` rejected at each trust boundary; invalid constructor arguments rejected; UTC conversion, equality, exact boundary and `9999-12` nullable exclusive end are deterministic. |
+| CEO approval provenance | An arbitrary approver string/config field cannot establish approval; synthetic policy cannot become production-authorized; no spend-enabled defaults. |
+| Test discovery | Add budget tests only under `tests/AgentEvaluationTests/Financial/`; assert discovered and executed test names/counts, with no `Budget/**` inclusion changes. |
+
 The strategy is a proposed test plan, not evidence that any budget behavior currently exists or has passed.

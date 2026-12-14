@@ -1,5 +1,7 @@
 # FIN-BUDGET-001A final design assessment
 
+**R1 status:** This document's original snapshot is historical. The current remediation disposition is recorded in `R1/06-FINAL-REMEDIATION-REPORT.md`; the original status text below is not a statement of the current branch or current verification.
+
 ## Disposition
 
 **DESIGN PACKAGE COMPLETE; NOT READY TO IMPLEMENT B OR ACTIVATE PROVIDER SPENDING UNTIL OWNER DECISIONS AND INDEPENDENT ACCEPTANCE.** Repository evidence confirms the existing gate is the right mandatory boundary and the current architecture supplies reusable pure monetary-bound and actual-cost calculators. It does not currently implement budget reservations, runtime trusted cost-policy resolution, verified real-request input bounds, durable identity attribution or settlement ownership. The design specifies a process-local atomic reservation authority, but no runtime behavior was changed or accepted.

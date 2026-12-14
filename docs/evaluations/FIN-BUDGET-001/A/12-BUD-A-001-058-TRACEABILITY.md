@@ -1,6 +1,8 @@
 # BUD-A-001–058 design traceability
 
-Dispositions apply to **design specification only**. PASS does not mean implemented, compiled, tested, independently accepted, or production-ready. Evidence location refers to the authoritative document in this package; repository facts are cited in documents 01–02.
+**Historical original-design register:** This was the initial design author’s per-ID disposition as of the original execution snapshot. R1 did not rewrite history. The independent pre-R1 review later reported 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED/BLOCKED/DEFERRED; it did not provide a per-ID classification. Current R1 requirement-by-requirement reconciliation is in `R1/04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md`.
+
+Dispositions below apply to **the original design specification only**. PASS does not mean implemented, compiled, tested, independently accepted, or production-ready. Evidence location refers to the authoritative document in this package; repository facts are cited in documents 01–02.
 
 | ID | Requirement | Disposition | Evidence |
 |---|---|---|---|

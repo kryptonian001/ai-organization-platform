@@ -1,6 +1,6 @@
 # FIN-BUDGET-001 implementation roadmap
 
-This roadmap follows GitHub issues #120–#124 as read on 2026-12-13. They remain open/Todo. No later task is authorized by this design; each depends on prior acceptance and human approval. This task does not close #119 or parent #20.
+This roadmap follows GitHub issues #120–#124 as recorded in the original design. No later task is authorized by this remediation; each depends on prior acceptance and human approval. This task does not close #119 or parent #20. R1 adds binding ADR-015–019 without expanding this task into B–F implementation.
 
 | Sequence / issue | Scope and artifact | Entry condition / exit evidence |
 |---|---|---|
@@ -22,3 +22,12 @@ This roadmap follows GitHub issues #120–#124 as read on 2026-12-13. They remai
 ## Deferred scope
 
 Durability, cross-instance coordination, invoice reconciliation, restart recovery, employee/authentication foundation, production provider activation, live token calibration, payment or pricing policy changes, and new dependencies are excluded. Completing A–F alone does not authorize them.
+
+## R1 mandatory gates for any later task
+
+- Policies are immutable, finite and explicitly CEO-approved per UTC month; no auto-renewal, default allocation or runtime mutation. Missing next-period policy denies new reservation while preserving prior exposure and allowing qualifying settlement of existing dispatches.
+- Carry Reserved, Dispatched and Unresolved exposure, plus distinct deduplicated dispute exposure, across periods. Apply eventual actual to original period and remove carry atomically.
+- Dispatch authorization is a one-shot result; only the atomic first Reserved→Dispatched transition permits one terminal send. Authorization consumption is required store state, not audit-only evidence.
+- Settlement is request-correlated and independent of dispatch ownership/AsyncLocal lifetime. Keep accepted actual, conflicting evidence, dispute protection, incident and suspension orthogonal.
+- CEO-authorized incident resolution requires qualifying evidence, correlated identities, accounting adjustments where needed and explicit suspension disposition. Until that is implemented, suspension remains safely active.
+- Keep execution synthetic-only; real allocations are unapproved and production inference remains prohibited.

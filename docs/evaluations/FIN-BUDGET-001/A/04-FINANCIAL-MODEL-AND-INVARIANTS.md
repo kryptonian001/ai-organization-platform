@@ -1,45 +1,43 @@
 # Financial model and invariants
 
-## Scope
+## Policy and accounting scope
 
-One explicitly configured organization, existing trusted employee identities, USD, and UTC calendar-month limits. No spending amounts are approved. `BudgetPolicy` contains the host-supplied organization cap and one explicit per-employee allocation per recognized employee and period. Missing/duplicate/unknown mappings, negative or unrepresentable amounts, unsupported currency, expiry, or allocation sum above organization cap reject the entire policy at startup. No implicit default or illustrative dollar amount is spendable.
+One configured organization, a one-to-one trusted agent-key/employee mapping, USD and UTC calendar months. Actual limits are not approved. Only immutable policies approved through the CEO-controlled change/review process are host-approved; synthetic policies are test-only, and production-authorized policy status is absent. Startup loads a finite collection of explicit monthly policies. No current-month policy means deny new reservations; no automatic renewal, hot reload or invented allocation. Existing dispatched reservations remain eligible for trusted settlement independently of current policy availability.
 
-## Accounting state
+Each policy explicitly binds one organization, one `BudgetPeriod`, an organization limit and one employee allocation for each mapped employee. Reject missing or extra allocations, duplicate policy IDs/months, overlapping effective intervals, non-USD/negative/overflowing amounts, incomplete identity mapping, malformed dates and invalid approval provenance. No `$10` or other sample amount is authorized.
 
-For account `a` and period `p`, persisted authoritative components are the policy limit, cumulative evidence-qualified settled actual amount, and reservation states/amounts. There is no independently mutable `AvailableBalance` field.
+## Authoritative authorization components
+
+For organization or employee account `a`, admission period `p`, define disjoint amounts from unique reservation/incident identities:
 
 ```text
-OutstandingReserved(a,p) = sum(reservation.BoundAmount
-  where reservation covers a,p and state in {Reserved, Dispatched, Unresolved})
-Available(a,p) = BudgetLimit(a,p) - SettledAmount(a,p) - OutstandingReserved(a,p)
+SettledAmount(a,p)     = sum(accepted actual charges whose reservation period is p)
+CurrentOutstanding(a,p)= sum(bound amount for active non-disputed reservations with reservation period p)
+PriorPeriodCarry(a,p)  = sum(active non-disputed reserved exposure with reservation period < p)
+DisputeExposure(a,p)   = sum(one open dispute-protection amount per reservation, any origin period)
+Available(a,p)         = Limit(a,p) - SettledAmount(a,p)
+                         - CurrentOutstanding(a,p) - PriorPeriodCarry(a,p)
+                         - DisputeExposure(a,p)
 ```
 
-A request must have `BoundAmount <= Available(organization,p)` **and** `BoundAmount <= Available(employee,p)`. Both conditions and both state changes are one atomic transition. Calculations are checked `decimal`; overflow is a rejected operation with no partial mutation. Negative available balance can occur only after a fully authoritative over-bound actual settlement; the affected accounts are immediately suspended and no further reservation is permitted.
+The bucket selector is mutually exclusive for each exposure unit: active ordinary hold for a reservation is in CurrentOutstanding **or** PriorPeriodCarry, never both. When a material conflict promotes that hold to dispute protection, remove the hold from its ordinary bucket and add a single DisputeExposure for the reservation. A previously accepted actual remains in SettledAmount while its separate dispute protection coexists. Dispute protection for one underlying request is deduplicated and is the maximum of the original reservation bound and any competing evidence-qualified actual candidate, not a sum of repeated copies. An invalid/unqualified candidate never authorizes settlement; preserve at least the original bound as dispute protection.
 
-`SettledAmount` includes only completed authoritative actual amounts, including known zero (zero contributes zero). Unknown, estimated, incomplete, unpriced, unsupported, invalid or conflicting cost records do not become zero and do not reduce the hold. Periodic totals are reconstructed from immutable policy + settled entries + live reservation entries, with incident and audit overlays.
+All four components are recomputed from immutable policy, reservation lifecycle, accepted actual and incident/dispute records; do not maintain a separately mutable balance. Use checked `decimal` for every sum/subtraction. Any overflow aborts without partial org/employee/audit mutation. A negative available amount caused by carried exposure or a dispute is a capacity denial, **not automatically an over-bound provider incident**. A fully authoritative over-bound actual is settled in full, creates an incident and suspends the organization and affected employee.
 
-## State and exposure effects
+Every request must fit both organization and employee Available in the selected current policy. One store lock/atomic publication changes both accounts and audit together or neither. Sufficient capacity never overrides a suspension. Suspensions are cross-period overlays and survive until CEO-approved explicit resolution.
 
-- `Reserved`, `Dispatched`, `Unresolved`: full conservative bound contributes to outstanding exposure.
-- `Released`: no exposure; legal only after affirmative proof of no possible provider transmission while still Reserved and owner-held.
-- `Settled`: bound removed from outstanding reservation; full evidence-qualified actual amount added to settled. Preserve the original bound, calculation and policy snapshot as immutable history.
-- Actual above bound: settle the full amount, classify incident and suspend organization plus employee (recommended). Do not cap the amount at the hold.
-- Repeated equivalent operations are monetary no-ops; conflict must not reduce protection. After conflicting settlement evidence follows a prior settlement, preserve prior evidence, restore at least the original bound as unresolved exposure and suspend until authoritative resolution.
+## Lifecycle and dispute representation
 
-Audit events for each accepted state change are committed with the same store mutation. A missing audit write means the monetary mutation does not commit. Rejection events are appended under the store lock; if audit cannot be committed, report operational failure and do not grant reservation. Snapshots are immutable copies, never live mutable collections.
+Reservation lifecycle is Reserved, Dispatched, Settled, Released or Unresolved. Accepted actual settlement, its source/evidence, dispute protection, financial incident and account suspension are orthogonal immutable state, not encoded by overwriting the lifecycle status. Ordinary exposure: Reserved/Dispatched/Unresolved non-disputed reservations retain their full bound. A qualifying settlement replaces that ordinary hold with full actual in the original reservation period (known zero settles to zero). An open dispute moves the applicable ordinary hold to DisputeExposure; when it follows an accepted settlement, preserve the accepted actual and add separate protection. One conflict record/incident per reservation is extended with distinct evidence; repeat-identical evidence cannot add protection again.
 
-## Period definition and rollover
+`Released` is only evidence-qualified pre-dispatch no-transmission. Unknown, estimated, incomplete, unsupported, failed, cancelled or invalid usage never becomes zero and never releases a possible-dispatch hold. Store/audit failures leave the prior exposure and suspension effective. See documents 05, 06 and 08 for contracts, transition protocol and conflict resolution.
 
-A period key is `(year, month, "USD", organizationId)` and covers `[00:00:00 UTC on day 1, 00:00:00 UTC first day of next month)`. Use injected `TimeProvider.GetUtcNow()` once at admission; convert that instant to UTC, and assign the period containing the instant. At the exact exclusive end boundary, the next month applies. Reservation retains the original period for settlement even if completion occurs in another month. Settlement and historical pricing use request occurrence/effective context, not the current month or current pricing.
+## Period boundary, policy availability and carry-forward
 
-Unresolved prior-period reservations remain protected and cannot be erased by month creation. The owner has not chosen if/how they reduce a new-month allowance. Choices:
+`BudgetPeriod` keys year/month in UTC. For every month except the final representable `9999-12`, interval is `[start of month UTC, start of next month UTC)`. At the exact end, assign the next month. `9999-12` has no representable exclusive DateTimeOffset end; represent this boundary with `EndExclusiveUtc = null` and test membership by converted UTC year/month, never by overflowing `AddMonths`. `default(BudgetPeriod)` is invalid and rejected at every policy, request, store and snapshot entry.
 
-| Option | Behavior | Risk |
-|---|---|---|
-| Period-local only | Old reservation remains in its old ledger period; new month gets full limit. | New month can spend again while prior unknown exposure may still be billed: double-exposure risk. |
-| Carry unresolved encumbrance (recommended) | For authorization, unresolved prior-period bound also encumbers current period (and subsequent periods until authoritative resolution); settle to original period, release carry atomically only on resolution. | Conservative temporary double encumbrance and reduced new-month availability; requires explicit rules against counting the same carry twice within one current snapshot. |
-| Suspend affected account until resolved | Preserve prior hold and deny new-period requests for affected scope. | Safe but may indefinitely block useful work; needs operational owner resolution. |
+Reservation retains its original period, approved budget policy snapshot and monetary bound policy/calculation evidence. At new-period admission, carry all still-outstanding Reserved, Dispatched and Unresolved exposures from every earlier period; carry active disputes once in DisputeExposure. A cleanup, settlement, stream or audit failure cannot erase the source reservation and therefore cannot erase its deduplicated carry. Do not carry settled historical expenditure as outstanding. When a qualifying actual resolves an older reservation, atomically add actual to SettledAmount in the original period, remove its ordinary carry/dispute protection from current authorization as appropriate, preserve immutable history, and leave unrelated incidents/suspensions open.
 
-Recommendation: carry only unresolved exposure, not already settled historic spend; apply one deduplicated carry liability per reservation to current authorization, and keep original settlement attribution. If calculation conflict exists, keep the same exposure suspended; never roll it off by time. **BUD-A-042 remains PARTIAL pending explicit owner approval.**
+At exact month change, select only that month’s one pre-approved immutable policy. Duplicate IDs/months, overlapping effective policy windows, or ambiguous resolution fail startup; absent/expired/out-of-window policy denies new reservations. It does not prevent lookup/finalization of an already-dispatched reservation. Carry greater than the next limit yields negative Available and denies new reservations; it does not fabricate a new over-bound incident. Provider invoice month/currency attribution is separate and not established by this internal reservation ledger.
 
-Internal reservation periods are budget-control periods, not provider invoice periods. Provider invoice attribution remains outside this model; exact request/usage dates and provider billing evidence are separately recorded.
+BUD-ADR-015 and BUD-ADR-019 are CEO-approved; the former BUD-A-042 ambiguity is resolved. No automatic suspension clearing or budget/policy mutation is permitted; resolution requirements are in 03 and 08.

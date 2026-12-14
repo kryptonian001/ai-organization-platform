@@ -1,35 +1,35 @@
-# Approved architectural decisions and unresolved approvals
+# Approved architectural decisions and remaining approvals
 
-The following BUD-ADR decisions were approved by the human project owner and are binding for this design and B–F. They are preserved without reinterpretation.
+BUD-ADR-001–014 remain binding and unchanged from the original owner-approved table. The human CEO subsequently approved BUD-ADR-015–019 for this design remediation. All nineteen are binding; none grants production inference or authorizes actual financial allocations.
 
 | ADR | Binding decision | Design consequence |
 |---|---|---|
-| BUD-ADR-001 | Dedicated process-local budget reservation store | Separate from `IFinancialUsageRecorder`; one singleton authority per host process. |
-| BUD-ADR-002 | Atomic organization and employee budget enforcement | One store operation atomically changes both account exposures or neither. |
-| BUD-ADR-003 | Mandatory reservations within existing provider request gate | Gate denies before terminal transport if any policy, identity, bound or reservation dependency is missing. |
-| BUD-ADR-004 | Authoritative conservative request cost bounds | Call existing `IRequestCostBoundCalculator` with trusted verified facts and approved policy only. |
-| BUD-ADR-005 | Verified-input requirement and real-provider execution blocker | Estimates and safety multipliers are not bounds. No live path until independently verified billable input and cost coverage are established. |
-| BUD-ADR-006 | Trusted temporary organization and employee identity mapping | Startup-controlled single organization and explicit key-to-employee map; no caller/model identity trust. |
-| BUD-ADR-007 | USD and UTC calendar-month periods | One `yyyy-MM` UTC period per reservation; exact `[month start, next month start)` semantics. |
-| BUD-ADR-008 | Retain reservations after uncertain provider dispatch | Do not release after dispatch marker for missing usage, failures, cancellation, incomplete stream, disposal or financial failures. |
-| BUD-ADR-009 | Authoritative actual calculation for settlement | Recalculate original correlated usage through `IActualUsageCostCalculator`; only Calculated/KnownZero qualifies. |
-| BUD-ADR-010 | Actual cost above bound is a financial incident | Record full actual amount, retain immutable reservation facts, create incident and suspend affected spending; never clamp. |
-| BUD-ADR-011 | Preserve financial recorder and aggregation responsibilities | Existing recorder remains usage-cost evidence store; aggregator remains reporting. Neither becomes budget authority. |
-| BUD-ADR-012 | Defer durability and cross-instance enforcement | No SQL/EF/distributed state or restart guarantee in this initiative. |
-| BUD-ADR-013 | Synthetic-only execution and $0.00 provider expenditure | Tests use deterministic synthetic handlers; no actual provider calls or paid evaluation. |
-| BUD-ADR-014 | Prohibit production inference activation on completion | Completion of A–F does not activate inference, authorize deployment or live billing. Separate explicit authorization required. |
+| BUD-ADR-001 | Dedicated process-local budget reservation store | Separate from `IFinancialUsageRecorder`; one singleton authority per process. |
+| BUD-ADR-002 | Atomic organization and employee enforcement | Both account components mutate atomically or neither does. |
+| BUD-ADR-003 | Mandatory reservation at existing provider gate | Missing policy, identity, verified bound, budget authority or store fails closed before transport. |
+| BUD-ADR-004 | Reuse authoritative conservative cost bounds | Existing `IRequestCostBoundCalculator` only; host-trusted verified facts and approval evidence required. |
+| BUD-ADR-005 | Preserve verified-input restriction and real-provider blocker | Estimate/safety multiplier is never a bound; real provider remains disabled pending verification. |
+| BUD-ADR-006 | Trusted temporary organization/employee mapping | Host-controlled exact mapping; no model, tool or caller identity authority. |
+| BUD-ADR-007 | USD and UTC calendar-month periods | Explicit UTC period key, `[start,end)` boundaries. |
+| BUD-ADR-008 | Retain exposure after uncertain dispatch | No post-dispatch release from missing usage, failure, cancellation, stream incompletion or accounting failure. |
+| BUD-ADR-009 | Existing authoritative actual calculator settles | Recalculate original correlated usage via `IActualUsageCostCalculator`; accept only qualifying actual/known-zero. |
+| BUD-ADR-010 | Over-bound actual is a financial incident | Preserve full actual, original bound, incident and suspension; no clamping. |
+| BUD-ADR-011 | Preserve recorder and aggregation roles | Financial recorder remains evidence store; aggregator remains reporting, neither is budget authority. |
+| BUD-ADR-012 | Defer durability and cross-instance coordination | No SQL/EF/distributed store, restart or multi-instance guarantee. |
+| BUD-ADR-013 | Synthetic-only evaluation; $0.00 external spend | No live provider requests or billable tests. |
+| BUD-ADR-014 | No production inference activation upon completion | A–F completion is not deployment or live-spend permission. |
+| BUD-ADR-015 | Carry all outstanding prior-period exposure into current authorization | Carry Reserved, Dispatched, Unresolved and disputed exposure; never carry already settled historical spend; deduplicate each exposure per account. |
+| BUD-ADR-016 | Human CEO is sole initial organization budget approval authority | Host configuration is trusted only through CEO-controlled human change/review; strings, agent policies and arbitrary config do not prove approval. Amounts remain unapproved. |
+| BUD-ADR-017 | Over-bound results and material settlement conflicts suspend organization and affected employee | Suspension is cross-period and blocks new reservations/dispatch authorization until resolved. |
+| BUD-ADR-018 | Incident resolution requires CEO approval and authoritative evidence | Correlate incident/reservation, document any accounting adjustment and explicit suspension disposition; no automatic clearing, budget increase or permission escalation. UI/workflow may be deferred while safe suspension persists. |
+| BUD-ADR-019 | New reservations require an explicit pre-approved immutable monthly policy | Host loads a finite multi-period policy set; no renewal/default allocation. Missing current-period policy denies new holds, while qualifying settlement of existing dispatched reservations remains allowed. |
 
-## Not approved
+## Authority and policy limits
 
-No organization limit, employee allocation, production amount, policy approval evidence source, incident-resolution workflow, cross-period carry-forward rule, durable persistence, multi-instance deployment, production inference, input-bound mechanism, or provider invoice reconciliation is approved by these ADRs. Historical illustrative `$10` amounts are expressly **not** authorized policies. Configuration must reject absent or placeholder amounts and cannot default to a spend-enabled policy.
+No actual organization limit or employee allocation is approved. Historical illustrative `$10` amounts are not policies. Human CEO approval is evidenced by the controlled source/configuration change and review record for the initial prototype; an arbitrary `ApprovalReference`, configuration field, or structurally valid policy alone is not proof. Do not add a cryptographic signing service or new authentication platform. Host trust is an operational boundary and does not claim cryptographic non-repudiation.
 
-## Additional owner decisions required before their affected implementation
+The complete monthly policy set is immutable for process lifetime, keyed to one organization and UTC month. Reject duplicate month/policy identities, overlapping effective policies and unrecognized employee allocations. Do not hot-reload. Preserve the verified-input, complete-billing-coverage and no-live-provider blockers; a CEO-approved budget policy does not by itself authorize a provider call.
 
-1. **Rollover:** decide whether unresolved prior-period exposure reduces new-period authorization. Recommendation and options are in document 04. Until approved, no rollover implementation may permit old unknown exposure to disappear.
-2. **Over-bound resolution:** approve exact human authority and evidence for clearing organization/employee suspension, incidents and disputed amounts; no automatic recovery or limit increase.
-3. **Suspension scope:** approve whether an organization-level incident blocks all employee calls (recommended) and whether affected employees also remain individually suspended across periods (recommended).
-4. **Budget values/configuration owner:** nominate an authorized administrator/change-control reference and actual initial USD caps/allocations before the host may reserve any positive cost.
-5. **Policy evidence:** approve evidence that establishes comprehensive billing coverage and verifies each policy approval (including provider/model/tier/endpoint/modality/retry/tool/charges/effective dates), not just an approval-reference string or catalog availability.
-6. **Real provider gate:** provide independently verified request-specific input upper-bound evidence and billable semantics, plus separate authorization to run production inference; the current OpenAI path cannot meet this.
+## Remaining explicit restrictions
 
-No item above is silently resolved by this document. Design PASS values do not imply owner approval or runtime implementation.
+Actual budget values, monetary-bound approval/coverage evidence, a verified request-specific input-token bound, production authorization and provider billing semantics remain unavailable or unauthorized. Incident clearing remains a design-only path requiring CEO authority, qualifying financial evidence, reservation/incident correlation, explicit accounting adjustments, and explicit suspension disposition. No design classification means runtime implementation or financial allocation approval.
