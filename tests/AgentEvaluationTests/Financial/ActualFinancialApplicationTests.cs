@@ -236,7 +236,7 @@ public sealed class ActualFinancialApplicationTests
 
         var usage = Assert.Single(usageRecorder.GetRecords());
         financialRecorder.Verify(recorder => recorder.RecordFinancial(It.IsAny<UsageCostRecord>()), Times.Never);
-        var aggregate = new UsageCostAggregator().Aggregate(
+        var aggregate = new UsageCostAggregator(calculator.Object).Aggregate(
             new UsageCostAggregationQuery(), usageRecorder.GetRecords(), usageRecorder.GetFinancialRecords());
         Assert.Equal(usage.RequestId, Assert.Single(aggregate.Records).RequestId);
         Assert.Equal(1, aggregate.UnknownRequestCount);

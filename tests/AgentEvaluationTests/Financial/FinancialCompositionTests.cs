@@ -26,6 +26,9 @@ public sealed class FinancialCompositionTests
         var calculator = services
             .GetRequiredService<IUsageCostCalculator>();
 
+        var actualCalculator = services
+            .GetRequiredService<IActualUsageCostCalculator>();
+
         var aggregator = services
             .GetRequiredService<IUsageCostAggregator>();
 
@@ -35,6 +38,10 @@ public sealed class FinancialCompositionTests
         Assert.IsType<UsageCostCalculator>(
             calculator);
 
+        Assert.IsType<ActualUsageCostCalculator>(
+            actualCalculator);
+
+        Assert.Same(actualCalculator, services.GetRequiredService<IActualUsageCostCalculator>());
         Assert.IsType<UsageCostAggregator>(
             aggregator);
     }

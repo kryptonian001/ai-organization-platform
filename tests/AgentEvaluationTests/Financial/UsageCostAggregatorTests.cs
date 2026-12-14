@@ -7,7 +7,7 @@ namespace AgentEvaluationTests.Financial;
 public sealed class UsageCostAggregatorTests
 {
     private readonly UsageCostAggregator _aggregator =
-        new();
+        new(FinancialCostTestData.CreateCalculator());
 
     private readonly Guid _executionId =
         Guid.NewGuid();
@@ -75,9 +75,10 @@ public sealed class UsageCostAggregatorTests
             [CreateCost(0.002m), CreateCost(0.003m)]);
 
         Assert.Equal(2, result.RequestCount);
-        Assert.Equal(2, result.CalculatedRequestCount);
-        Assert.Equal(0.005m, result.CalculatedSubtotal);
-        Assert.Equal(0.005m, result.ReportedCostSubtotal);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(2, result.UnknownCostRequestCount);
+        Assert.Null(result.CalculatedSubtotal);
+        Assert.Null(result.ReportedCostSubtotal);
         Assert.Null(result.EstimatedSubtotal);
         Assert.False(result.AllRequestsPriced);
         Assert.False(result.AllRequestsCalculated);
@@ -96,9 +97,10 @@ public sealed class UsageCostAggregatorTests
                     UsageCostStatus.Estimated)
             ]);
 
-        Assert.Equal(0.002m, result.CalculatedSubtotal);
+        Assert.Null(result.CalculatedSubtotal);
         Assert.Equal(0.004m, result.EstimatedSubtotal);
-        Assert.Equal(0.002m, result.ReportedCostSubtotal);
+        Assert.Null(result.ReportedCostSubtotal);
+        Assert.Equal(1, result.UnknownCostRequestCount);
         Assert.Equal(1, result.EstimatedRequestCount);
         Assert.False(result.AllRequestsPriced);
         Assert.False(result.AllRequestsCalculated);
@@ -117,8 +119,8 @@ public sealed class UsageCostAggregatorTests
                     null)
             ]);
 
-        Assert.Equal(1, result.UnknownCostRequestCount);
-        Assert.Equal(0.002m, result.ReportedCostSubtotal);
+        Assert.Equal(2, result.UnknownCostRequestCount);
+        Assert.Null(result.ReportedCostSubtotal);
         Assert.False(result.AllRequestsPriced);
         Assert.False(result.AllRequestsCalculated);
     }
@@ -154,8 +156,10 @@ public sealed class UsageCostAggregatorTests
             _executionId,
             [CreateCost(0m, UsageCostStatus.KnownZero)]);
 
-        Assert.Equal(0m, result.ReportedCostSubtotal);
-        Assert.Equal(0m, result.CalculatedSubtotal);
+        Assert.Null(result.ReportedCostSubtotal);
+        Assert.Null(result.CalculatedSubtotal);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(1, result.UnknownCostRequestCount);
         Assert.False(result.AllRequestsCalculated);
         Assert.Equal("USD", result.Currency);
     }
@@ -168,7 +172,8 @@ public sealed class UsageCostAggregatorTests
         var result = _aggregator.Aggregate(_executionId, [record, record]);
 
         Assert.Equal(1, result.RequestCount);
-        Assert.Equal(0.002m, result.ReportedCostSubtotal);
+        Assert.Equal(1, result.UnknownCostRequestCount);
+        Assert.Null(result.ReportedCostSubtotal);
     }
 
     [Fact]
@@ -262,6 +267,7 @@ public sealed class UsageCostAggregatorTests
             ]);
 
         Assert.Equal("USD", result.Currency);
-        Assert.Equal(0.005m, result.ReportedCostSubtotal);
+        Assert.Equal(2, result.UnknownCostRequestCount);
+        Assert.Null(result.ReportedCostSubtotal);
     }
 }

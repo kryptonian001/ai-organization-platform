@@ -3,6 +3,11 @@ using Organization.Contracts.Usage;
 
 namespace Organization.Application.Services.Financial;
 
+/// <summary>
+/// Validates financial record structure and usage correlation. These checks do not independently
+/// establish monetary calculation provenance or pricing authorization; the aggregator verifies
+/// actual results by recalculating them through the authoritative calculator.
+/// </summary>
 public static class FinancialUsageCostRecordValidator
 {
     public static bool MatchesUsage(

@@ -3,9 +3,13 @@ using Organization.Contracts.Financial;
 
 namespace Organization.Application.Services.Financial;
 
-public sealed class UsageCostAggregator
+public sealed class UsageCostAggregator(
+    IActualUsageCostCalculator actualCostCalculator)
     : IUsageCostAggregator
 {
+    private readonly IActualUsageCostCalculator _actualCostCalculator =
+        actualCostCalculator ?? throw new ArgumentNullException(nameof(actualCostCalculator));
+
     public UsageCostSummary Aggregate(
         Guid executionId,
         IEnumerable<UsageCostRecord> costs)
@@ -17,7 +21,8 @@ public sealed class UsageCostAggregator
             throw new ArgumentException("Execution ID is required.", nameof(executionId));
         }
 
-        var records = costs.Select(record =>
+        var supplied = costs.ToArray();
+        foreach (var record in supplied)
         {
             ArgumentNullException.ThrowIfNull(record);
             ValidateRecord(executionId, record);
@@ -25,23 +30,28 @@ public sealed class UsageCostAggregator
             {
                 throw new InvalidOperationException("Usage record belongs to another execution.");
             }
+        }
 
-            return NormalizeRecord(record);
-        }).ToArray();
-
-        records = records
+        var structurallyNormalized = supplied
             .GroupBy(record => record.RequestId)
-            .Select(group => group.All(group.First().IsFinanciallyEquivalentTo)
-                ? group.First()
-                : AsInvalid(group.First(), "Conflicting financial records share a request identity."))
+            .Select(group =>
+            {
+                var candidates = group.ToArray();
+                var first = candidates[0];
+                return candidates.Skip(1).Any(record => !first.IsFinanciallyEquivalentTo(record))
+                    ? AsInvalid(first, "Conflicting financial records share a request identity.")
+                    : NormalizeRecord(first);
+            })
             .ToArray();
+        var currencies = structurallyNormalized.Where(record => record.TotalCost.HasValue)
+            .Select(record => record.Currency!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var records = structurallyNormalized.Select(WithoutUsageProvenance).ToArray();
 
         var calculated = records.Where(record => record.Status == UsageCostStatus.Calculated).ToArray();
         var zero = records.Where(record => record.Status == UsageCostStatus.KnownZero).ToArray();
         var estimated = records.Where(record => record.Status == UsageCostStatus.Estimated).ToArray();
-        var numeric = records.Where(record => record.TotalCost.HasValue).ToArray();
-        var currencies = numeric.Select(record => record.Currency!)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         if (currencies.Length > 1)
         {
@@ -93,21 +103,40 @@ public sealed class UsageCostAggregator
         return AggregateCore(query, usage, costs, conflictingRequestIds);
     }
 
-    private static UsageCostAggregate AggregateCore(
+    private UsageCostAggregate AggregateCore(
         UsageCostAggregationQuery query,
         IEnumerable<Organization.Contracts.Usage.TokenUsageRecord>? usage,
         IEnumerable<UsageCostRecord> costs,
         IReadOnlySet<Guid> conflictingRequestIds)
     {
         var financialRecords = costs.ToArray();
+        foreach (var record in financialRecords)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+        }
+
         var hasAuthoritativeUsagePopulation = usage is not null;
         UsageCostRecord[] records;
 
         if (usage is null)
         {
             records = financialRecords
-                .Where(record => Matches(query, record))
-                .Select(NormalizeRecord)
+                .GroupBy(record => record.RequestId)
+                .Select(group =>
+                {
+                    var candidates = group.ToArray();
+                    var selected = candidates.FirstOrDefault(record => Matches(query, record));
+                    if (selected is null)
+                    {
+                        return null;
+                    }
+
+                    return candidates.Skip(1).Any(record => !selected.IsFinanciallyEquivalentTo(record))
+                        ? AsInvalid(selected, "Conflicting financial records share a request identity.")
+                        : NormalizeWithoutUsageEvidence(selected);
+                })
+                .Where(record => record is not null)
+                .Select(record => record!)
                 .ToArray();
         }
         else
@@ -159,6 +188,39 @@ public sealed class UsageCostAggregator
                     covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
                         $"Financial result failed identity or invariant validation: {reason}"));
                     continue;
+                }
+
+                if (candidate.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero)
+                {
+                    if (candidate.CalculatedAt == default)
+                    {
+                        covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                            "A recorded actual result requires a non-default calculation timestamp."));
+                        continue;
+                    }
+
+                    var authoritativeResult = _actualCostCalculator.Calculate(
+                        expected,
+                        candidate.CalculatedAt);
+
+                    if (authoritativeResult.Status is not (UsageCostStatus.Calculated or UsageCostStatus.KnownZero))
+                    {
+                        var status = authoritativeResult.Status is UsageCostStatus.Estimated ||
+                                     !Enum.IsDefined(authoritativeResult.Status)
+                            ? UsageCostStatus.InvalidUsage
+                            : authoritativeResult.Status;
+                        covered.Add(CreateUnresolved(expected, status,
+                            $"Authoritative calculation did not verify the recorded actual result: " +
+                            $"{authoritativeResult.Reason ?? authoritativeResult.Status.ToString()}"));
+                        continue;
+                    }
+
+                    if (!candidate.IsFinanciallyEquivalentTo(authoritativeResult))
+                    {
+                        covered.Add(CreateUnresolved(expected, UsageCostStatus.InvalidUsage,
+                            "Recorded actual cost differs from the authoritative calculation."));
+                        continue;
+                    }
                 }
 
                 covered.Add(candidate);
@@ -279,10 +341,30 @@ public sealed class UsageCostAggregator
     private static bool IsComplete(UsageCostRecord record) =>
         record.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero;
 
+    private static UsageCostRecord NormalizeWithoutUsageEvidence(UsageCostRecord record) =>
+        WithoutUsageProvenance(NormalizeRecord(record));
+
     private static UsageCostRecord NormalizeRecord(UsageCostRecord record) =>
         FinancialUsageCostRecordValidator.TryValidate(record, out var reason)
             ? record
             : AsInvalid(record, reason);
+
+    private static UsageCostRecord WithoutUsageProvenance(UsageCostRecord record) =>
+        record.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero
+            ? AsUnverifiedActual(record)
+            : record;
+
+    private static UsageCostRecord AsUnverifiedActual(UsageCostRecord record) =>
+        record with
+        {
+            InputCost = null,
+            CachedInputCost = null,
+            CacheWriteCost = null,
+            OutputCost = null,
+            TotalCost = null,
+            Status = UsageCostStatus.Unknown,
+            Reason = "Original recorded usage evidence is required to verify actual monetary provenance."
+        };
 
     private static UsageCostRecord AsInvalid(UsageCostRecord record, string reason) =>
         record with

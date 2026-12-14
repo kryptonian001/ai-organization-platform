@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AgentEvaluationTests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
@@ -23,7 +24,7 @@ public sealed class FinancialEndpointTests
 
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
             actualModel: FinancialWebApplicationFactory.TestModel));
-        RecordFinancial(factory, CreateFinancialResult(usage, UsageCostStatus.Calculated, 0.0071m));
+        RecordFinancial(factory, CreateFinancialResult(factory, usage, UsageCostStatus.Calculated, 0.0071m));
 
         var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
@@ -57,7 +58,7 @@ public sealed class FinancialEndpointTests
 
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
             actualModel: FinancialWebApplicationFactory.TestModel));
-        RecordFinancial(factory, CreateFinancialResult(usage, UsageCostStatus.Estimated, 0.0075m));
+        RecordFinancial(factory, CreateFinancialResult(factory, usage, UsageCostStatus.Estimated, 0.0075m));
 
         var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
@@ -79,8 +80,8 @@ public sealed class FinancialEndpointTests
         using var client = factory.CreateClient();
         var executionId = Guid.NewGuid();
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
-            actualModel: FinancialWebApplicationFactory.TestModel));
-        RecordFinancial(factory, CreateFinancialResult(usage, UsageCostStatus.KnownZero, 0m));
+            actualModel: FinancialWebApplicationFactory.TestModel, input: 0, output: 0, cached: 0));
+        RecordFinancial(factory, CreateFinancialResult(factory, usage, UsageCostStatus.KnownZero, 0m));
 
         var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
@@ -125,8 +126,8 @@ public sealed class FinancialEndpointTests
         var estimated = RecordUsage(factory, executionId, CreateEndpointUsage(
             actualModel: FinancialWebApplicationFactory.TestModel));
         RecordUsage(factory, executionId, CreateEndpointUsage(actualModel: "unknown-model"));
-        RecordFinancial(factory, CreateFinancialResult(calculated, UsageCostStatus.Calculated, 0.0071m));
-        RecordFinancial(factory, CreateFinancialResult(estimated, UsageCostStatus.Estimated, 0.0075m));
+        RecordFinancial(factory, CreateFinancialResult(factory, calculated, UsageCostStatus.Calculated, 0.0071m));
+        RecordFinancial(factory, CreateFinancialResult(factory, estimated, UsageCostStatus.Estimated, 0.0075m));
 
         var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
 
@@ -266,25 +267,29 @@ public sealed class FinancialEndpointTests
             factory.Services.GetRequiredService<IFinancialUsageRecorder>().RecordFinancial(cost));
     }
 
-    private static TokenUsageRecord CreateEndpointUsage(string? actualModel) =>
+    private static TokenUsageRecord CreateEndpointUsage(
+        string? actualModel,
+        long input = 1000,
+        long output = 500,
+        long cached = 200) =>
         FinancialTestData.CreateUsage(
-            input: 1000,
-            output: 500,
-            total: 1500,
-            cached: 200,
+            input: input,
+            output: output,
+            total: input + output,
+            cached: cached,
             actualModel: actualModel,
             requestedModel: FinancialWebApplicationFactory.TestModel) with
         {
-            InputTokens = 1000,
-            OutputTokens = 500,
-            TotalTokens = 1500,
-            CachedInputTokens = 200,
+            InputTokens = input,
+            OutputTokens = output,
+            TotalTokens = input + output,
+            CachedInputTokens = cached,
             CacheWriteTokens = 0,
             MetadataEvidence = new BillingMetadataEvidence(
-                new(1000, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
-                new(500, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
-                new(1500, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
-                new(200, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(input, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(output, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(input + output, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
+                new(cached, BillingEvidenceStatus.Available, BillingEvidenceSource.MicrosoftExtensionsAi),
                 new(0, BillingEvidenceStatus.Available, BillingEvidenceSource.VerifiedRawProviderResponse),
                 null,
                 BillingEvidenceStatus.Available,
@@ -296,10 +301,18 @@ public sealed class FinancialEndpointTests
         };
 
     private static UsageCostRecord CreateFinancialResult(
+        FinancialWebApplicationFactory factory,
         TokenUsageRecord usage,
         UsageCostStatus status,
-        decimal amount) =>
-        new(
+        decimal amount)
+    {
+        if (status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero)
+        {
+            return factory.Services.GetRequiredService<IActualUsageCostCalculator>()
+                .Calculate(usage, usage.CompletedAt);
+        }
+
+        return new UsageCostRecord(
             RequestId: usage.RequestId,
             ExecutionId: usage.ExecutionId,
             AssignmentId: usage.AssignmentId,
@@ -331,4 +344,33 @@ public sealed class FinancialEndpointTests
         {
             CacheWriteRetentionTokens = usage.CacheWriteRetentionTokens
         };
+    }
+
+    [Fact]
+    public async Task R3_032_FabricatedRecordedFinancialResultCannotContributeToEndpointSubtotal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = new FinancialWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var executionId = Guid.NewGuid();
+        var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
+            actualModel: FinancialWebApplicationFactory.TestModel));
+        var calculator = factory.Services.GetRequiredService<IActualUsageCostCalculator>();
+        var authentic = calculator.Calculate(usage, usage.CompletedAt);
+        var fabricated = authentic with
+        {
+            InputCost = authentic.InputCost + 0.001m,
+            TotalCost = authentic.TotalCost + 0.001m
+        };
+        RecordFinancial(factory, fabricated);
+
+        var result = await client.GetFromJsonAsync<UsageCostAggregate>(GetCostUrl(executionId), ct);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.False(result.CompleteFinancialExposureKnown);
+        Assert.Null(Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.Null(Assert.Single(result.Records).TotalCost);
+    }
 }

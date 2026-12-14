@@ -16,7 +16,14 @@ public sealed class UsageCostAggregationTests
 
     private static readonly DateTimeOffset End = Start.AddDays(2);
 
-    private readonly IUsageCostAggregator _aggregator = new UsageCostAggregator();
+    private readonly IActualUsageCostCalculator _actualCostCalculator;
+    private readonly IUsageCostAggregator _aggregator;
+
+    public UsageCostAggregationTests()
+    {
+        _actualCostCalculator = FinancialCostTestData.CreateCalculator();
+        _aggregator = new UsageCostAggregator(_actualCostCalculator);
+    }
 
     [Fact]
     public void COST_079_Through_COST_083_FinancialRecorderUsesOneIdentityAndRetainsUnknownRecords()
@@ -148,8 +155,10 @@ public sealed class UsageCostAggregationTests
         var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [usd, eur]);
 
         Assert.Equal(2, result.CurrencyTotals.Count);
-        Assert.Equal(0.002m, Assert.Single(result.CurrencyTotals, x => x.Currency == "USD").CalculatedSubtotal);
-        Assert.Equal(0.003m, Assert.Single(result.CurrencyTotals, x => x.Currency == "EUR").CalculatedSubtotal);
+        Assert.Equal(1, Assert.Single(result.CurrencyTotals, x => x.Currency == "USD").UnknownRequestCount);
+        Assert.Equal(1, Assert.Single(result.CurrencyTotals, x => x.Currency == "EUR").UnknownRequestCount);
+        Assert.Null(Assert.Single(result.CurrencyTotals, x => x.Currency == "USD").CalculatedSubtotal);
+        Assert.Null(Assert.Single(result.CurrencyTotals, x => x.Currency == "EUR").CalculatedSubtotal);
     }
 
     [Fact]
@@ -162,7 +171,8 @@ public sealed class UsageCostAggregationTests
         var result = _aggregator.Aggregate(new UsageCostAggregationQuery(Start, End), [atStart, beforeEnd, atEnd]);
 
         Assert.Equal(2, result.TotalUniqueRequestCount);
-        Assert.Equal(0.003m, Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.Equal(2, Assert.Single(result.CurrencyTotals).UnknownRequestCount);
+        Assert.Null(Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
     }
 
     [Fact]
@@ -178,8 +188,9 @@ public sealed class UsageCostAggregationTests
     [Fact]
     public void COST_094_KnownZeroAggregateIsDistinctFromUnknown()
     {
-        var cost = CreateCost(UsageCostStatus.KnownZero, 0m);
-        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [CreateUsage(cost)], [cost]);
+        var usage = FinancialCostTestData.CreateUsage(input: 0, output: 0, cached: 0);
+        var cost = _actualCostCalculator.Calculate(usage, usage.CompletedAt);
+        var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), [usage], [cost]);
 
         var currency = Assert.Single(result.CurrencyTotals);
         Assert.Equal(1, result.KnownZeroRequestCount);
@@ -200,9 +211,9 @@ public sealed class UsageCostAggregationTests
         var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), costs);
 
         Assert.Equal(3, result.TotalUniqueRequestCount);
-        Assert.Equal(2, result.CalculatedRequestCount);
-        Assert.Equal(1, result.UnknownRequestCount);
-        Assert.Equal(0.073565m, Assert.Single(result.CurrencyTotals, x => x.Currency == "USD").CalculatedSubtotal);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal(3, result.UnknownRequestCount);
+        Assert.Null(Assert.Single(result.CurrencyTotals, x => x.Currency == "USD").CalculatedSubtotal);
         Assert.False(result.CompleteFinancialExposureKnown);
     }
 
@@ -235,8 +246,9 @@ public sealed class UsageCostAggregationTests
         ]);
 
         var currency = Assert.Single(result.CurrencyTotals);
-        Assert.Equal(0.002m, currency.CalculatedSubtotal);
+        Assert.Null(currency.CalculatedSubtotal);
         Assert.Equal(0.01m, currency.EstimatedSubtotal);
+        Assert.Equal(1, result.UnknownRequestCount);
         Assert.Equal(1, result.EstimatedRequestCount);
         Assert.False(result.CompleteFinancialExposureKnown);
     }
@@ -334,10 +346,12 @@ public sealed class UsageCostAggregationTests
     [Fact]
     public void COST_R1_CoverageIncludesMissingFinancialRequestWithoutDroppingKnownSubtotal()
     {
-        var requestA = CreateCost(UsageCostStatus.Calculated, 0.002m);
-        var requestB = CreateCost(UsageCostStatus.Calculated, 0.003m);
-        var requestC = CreateUsage(requestA) with { RequestId = Guid.NewGuid() };
-        var usage = new[] { CreateUsage(requestA), CreateUsage(requestB), requestC };
+        var usageA = FinancialCostTestData.CreateUsage(input: 800, output: 0, cached: 0);
+        var usageB = FinancialCostTestData.CreateUsage(input: 1200, output: 0, cached: 0);
+        var usageC = FinancialCostTestData.CreateUsage(input: 1500, output: 0, cached: 0);
+        var requestA = _actualCostCalculator.Calculate(usageA, usageA.CompletedAt);
+        var requestB = _actualCostCalculator.Calculate(usageB, usageB.CompletedAt);
+        var usage = new[] { usageA, usageB, usageC };
         var costs = new[] { requestA, requestB };
 
         var result = _aggregator.Aggregate(new UsageCostAggregationQuery(), usage, costs);
