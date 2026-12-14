@@ -435,6 +435,85 @@ public sealed class FinancialCalculationProvenanceTests
         Assert.Null(Assert.Single(result.Records).TotalCost);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void R3_SRC_005_ConflictingCalculatedCandidatesAreInvalidInEitherOrder(bool matchingCandidateFirst)
+    {
+        var calculator = FinancialCostTestData.CreateCalculator();
+        var usage = FinancialCostTestData.CreateUsage();
+        var matching = calculator.Calculate(usage, CalculationTime) with { EmployeeIdentity = "CTO" };
+        var conflicting = matching with
+        {
+            EmployeeIdentity = "SRE",
+            InputCost = matching.InputCost + 0.000001m,
+            TotalCost = matching.TotalCost + 0.000001m
+        };
+        var candidates = matchingCandidateFirst
+            ? new[] { matching, conflicting }
+            : new[] { conflicting, matching };
+
+        var result = new UsageCostAggregator(calculator).Aggregate(
+            new UsageCostAggregationQuery(employeeIdentity: "CTO"), candidates);
+
+        var record = Assert.Single(result.Records);
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.CalculatedRequestCount);
+        Assert.Equal("CTO", record.EmployeeIdentity);
+        Assert.Equal(UsageCostStatus.InvalidUsage, record.Status);
+        Assert.Null(record.InputCost);
+        Assert.Null(record.CachedInputCost);
+        Assert.Null(record.CacheWriteCost);
+        Assert.Null(record.OutputCost);
+        Assert.Null(record.TotalCost);
+        Assert.Null(Assert.Single(result.CurrencyTotals).CalculatedSubtotal);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void R3_SRC_005_ConflictingEstimatedCandidatesAreInvalidInEitherOrder(bool matchingCandidateFirst)
+    {
+        var calculator = FinancialCostTestData.CreateCalculator();
+        var usage = FinancialCostTestData.CreateUsage();
+        var matching = calculator.Calculate(usage, CalculationTime) with
+        {
+            EmployeeIdentity = "CTO",
+            Status = UsageCostStatus.Estimated,
+            Reason = "Synthetic estimate"
+        };
+        var conflicting = matching with
+        {
+            EmployeeIdentity = "SRE",
+            InputCost = matching.InputCost + 0.000001m,
+            TotalCost = matching.TotalCost + 0.000001m
+        };
+        var candidates = matchingCandidateFirst
+            ? new[] { matching, conflicting }
+            : new[] { conflicting, matching };
+
+        var result = new UsageCostAggregator(calculator).Aggregate(
+            new UsageCostAggregationQuery(employeeIdentity: "CTO"), candidates);
+
+        var record = Assert.Single(result.Records);
+        var currency = Assert.Single(result.CurrencyTotals);
+        Assert.Equal(1, result.TotalUniqueRequestCount);
+        Assert.Equal(1, result.InvalidRequestCount);
+        Assert.Equal(0, result.EstimatedRequestCount);
+        Assert.Equal("CTO", record.EmployeeIdentity);
+        Assert.Equal(UsageCostStatus.InvalidUsage, record.Status);
+        Assert.Null(record.InputCost);
+        Assert.Null(record.CachedInputCost);
+        Assert.Null(record.CacheWriteCost);
+        Assert.Null(record.OutputCost);
+        Assert.Null(record.TotalCost);
+        Assert.Null(currency.EstimatedSubtotal);
+        Assert.Null(currency.CalculatedSubtotal);
+        Assert.False(result.CompleteFinancialExposureKnown);
+    }
+
     [Fact]
     public void R3_028_MixedValidAndInvalidResultsIncludeOnlyVerifiedAmounts()
     {

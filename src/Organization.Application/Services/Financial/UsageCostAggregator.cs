@@ -131,7 +131,7 @@ public sealed class UsageCostAggregator(
                         return null;
                     }
 
-                    return candidates.Skip(1).Any(record => !selected.IsFinanciallyEquivalentTo(record))
+                    return candidates.Any(record => !selected.IsFinanciallyEquivalentTo(record))
                         ? AsInvalid(selected, "Conflicting financial records share a request identity.")
                         : NormalizeWithoutUsageEvidence(selected);
                 })
