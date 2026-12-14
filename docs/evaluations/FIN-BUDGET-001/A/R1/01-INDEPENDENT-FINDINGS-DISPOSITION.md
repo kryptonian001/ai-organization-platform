@@ -2,7 +2,7 @@
 
 ## Scope and evidence boundary
 
-This remediation changes proposed architecture/contracts in Markdown only. “Remediated” below means that the design contract now states a resolution; it is not runtime implementation, behavioral verification, or production acceptance. The independent review baseline is the pre-remediation commit `5fcc120723c699b153c604bd931262fecd697ca0`, with 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED, 0 BLOCKED, 0 DEFERRED across 58 design checks. That aggregate is preserved as historical evidence; the reviewer did not provide an item-by-item mapping, so this record does not fabricate one. R1’s per-ID reconciliation is in `04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md`.
+This remediation changes proposed architecture/contracts in Markdown only. ?Remediated? below means that the design contract now states a resolution; it is not runtime implementation, behavioral verification, or production acceptance. The independent review baseline is the pre-remediation commit `5fcc120723c699b153c604bd931262fecd697ca0`, with 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED, 0 BLOCKED, 0 DEFERRED across 58 design checks. That aggregate is preserved as historical evidence. The reviewer explicitly classified all 58 IDs; R1 incorrectly stated otherwise. The corrected original and R1 classifications are reconciled in R2 `03-FINAL-ACCEPTANCE-TRACEABILITY.md`, while the R1 design-text notes in `04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md` remain historical.
 
 ## Findings
 

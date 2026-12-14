@@ -1,6 +1,6 @@
 # FIN-BUDGET-001A final design assessment
 
-**R1 status:** This document's original snapshot is historical. The current remediation disposition is recorded in `R1/06-FINAL-REMEDIATION-REPORT.md`; the original status text below is not a statement of the current branch or current verification.
+**Historical initial-design assessment:** This snapshot predates approved ADR-015 through ADR-019 and R1/R2 remediations. The former BUD-A-042 ambiguity is resolved by ADR-015; current R2 contract and regression status is in `R2/04-FINAL-REMEDIATION-REPORT.md` and `R2/03-FINAL-ACCEPTANCE-TRACEABILITY.md`. The original recommendation and baseline below are historical and are not current branch or verification evidence.
 
 ## Disposition
 

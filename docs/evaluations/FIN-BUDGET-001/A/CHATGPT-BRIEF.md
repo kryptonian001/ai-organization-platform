@@ -1,5 +1,7 @@
 # Independent review handoff — FIN-BUDGET-001A
 
+**Historical initial-design handoff:** Baseline, inventory and Copilot dispositions below describe the initial design snapshot and are not current R2 status. For current branch/verification and normative consolidated contracts, use `R2/CHATGPT-BRIEF.md`, `R2/04-FINAL-REMEDIATION-REPORT.md`, `R2/03-FINAL-ACCEPTANCE-TRACEABILITY.md`, and `05-BUDGET-CONTRACT-SPECIFICATION.md`. BUD-ADR-001 through BUD-ADR-019 are binding; the R2 reconciliation preserves historical classifications rather than rewriting them.
+
 ## Assignment and authority
 
 Repository: `kryptonian001/ai-organization-platform`. Subtask #119, parent #20, initiative FIN-BUDGET-001. This is a repository-grounded design package only. No production implementation, tests, configuration or dependencies are changed. Do not treat this brief as authorization to create a branch, implement B–F, close an issue, execute provider requests or enable production inference.
@@ -40,15 +42,15 @@ See package docs 04–09. One process-local, singleton `InMemoryBudgetReservatio
 
 Only trusted settlement service retrieves original recorded usage by request ID and calls existing `IActualUsageCostCalculator`. Accept only fully qualifying Calculated or KnownZero. Unknown, Estimated, failure, cancellation, incomplete stream, disposal or financial operational error keeps full hold unresolved. Identical replay no-ops; conflicting evidence never reduces protection. Over-bound actual records full amount without clamp, preserves original bound, suspends organization and employee and needs explicit owner resolution.
 
-Financial invariants: `Available = Limit - SettledAmount - OutstandingReservedAmount`; Outstanding includes Reserved, Dispatched and Unresolved. Both accounts mutate atomically; checked decimals and immutable snapshots; audit commits with state. USD/UTC calendar month `[start, next start)`, settle to original reservation period. Historical invoice attribution is not established.
+Financial invariants: `Available = Limit - SettledAmount - CurrentOutstanding - PriorPeriodCarry - DisputeExposure`. Current outstanding and carry are mutually exclusive per ordinary exposure; disputes do not duplicate ordinary holds. Both accounts mutate atomically; checked decimals and immutable snapshots; audit commits with state. USD/UTC calendar month `[start, next start)`, preserve unresolved exposure across rollover, and settle to the original reservation period. Historical invoice attribution is not established.
 
 ## Contract inventory
 
-Proposed types in `Organization.Contracts/Financial`: `BudgetPolicy`, `EmployeeBudgetAllocation`, `BudgetPeriod`, `BudgetReservation`, `BudgetReservationStatus`, `BudgetReservationHandle`, `BudgetReservationRequest`, `BudgetReservationResult`, `BudgetSettlementResult`, `BudgetAccountSnapshot`, audit event, trusted request-bound policy provenance. Proposed Application ports: `IBudgetReservationStore`, `IBudgetReservationService`, `IRequestCostBoundPolicyResolver`; singleton `BudgetReservationService`; Infrastructure singleton `InMemoryBudgetReservationStore`; strict WebAPI budget/bound policy configuration loaders. No new dependency and no duplicate cost engine. Full proposed C# API specifications are in `05-BUDGET-CONTRACT-SPECIFICATION.md`; not compiled or implemented.
+Current normative proposed types and ports are defined exactly once in `05-BUDGET-CONTRACT-SPECIFICATION.md`; the complete 38-type set compiled against the real Contracts and Application projects in R2 (`R2/02-COMPLETE-CONTRACT-COMPILATION.md`). The R2 compile is contract-level evidence only; none of these types is implemented. No new dependency, second cost engine, or durable persistence is authorized.
 
 ## Remaining decisions and limitations
 
-- BUD-A-042: owner must choose prior-period unresolved exposure policy. Alternatives in doc 04; recommended carry forward unresolved holds only, deduplicated and never erased by rollover.
+- BUD-A-042: the prior-period unresolved exposure decision is resolved by binding BUD-ADR-015; carry outstanding Reserved, Dispatched and Unresolved exposure and active disputes forward without duplicating ordinary/dispute holds. Runtime verification remains B/E.
 - Actual organization/employee budget limits and configuration approver are unapproved; do not use illustrative `$10`.
 - Owner must approve incident resolution and suspension-clearing authority/scope.
 - Complete provider billing coverage/approval evidence is missing. `BillingCoverageVerified` cannot be inferred from pricing catalog availability.
@@ -58,7 +60,7 @@ Proposed types in `Organization.Contracts/Financial`: `BudgetPolicy`, `EmployeeB
 
 ## Acceptance summary
 
-BUD-A-001–058: **57 PASS, 1 PARTIAL (A-042), 0 FAILED, 0 BLOCKED, 0 DEFERRED**, design-only. See `12-BUD-A-001-058-TRACEABILITY.md`. This is not implementation or runtime acceptance.
+Historical original Copilot disposition: **57 PASS, 1 PARTIAL (A-042)**, design-only; this is not the independent acceptance result. The corrected original and R1 classifications and R2 recommendation appear in `R2/03-FINAL-ACCEPTANCE-TRACEABILITY.md`. Current R2 recommendation is **55 PASS, 3 PASS with qualification**, still design/contract-level and not runtime acceptance.
 
 ## Exact artifact paths
 
@@ -83,4 +85,4 @@ Changes performed: these 14 requested Markdown design artifacts only. No product
 
 ## Recommendation
 
-**No-Go for #120 until independent architectural review accepts this package and the owner resolves BUD-A-042 plus budget/policy and incident approvals required for the selected scope.** Even then, B/C/D remain synthetic-only and real provider execution remains blocked; #20 and #119 remain open.
+**Do not treat this historical handoff as authorization to begin #120.** Independent review should first assess the R2 contract evidence and the next subtask must remain within the approved synthetic-only scope; actual budget allocations and real-provider execution remain unapproved/prohibited. #20 and #119 remain open.

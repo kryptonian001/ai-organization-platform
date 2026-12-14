@@ -25,7 +25,7 @@ BUD-ADR-001–014 remain binding. CEO-approved ADR-015–019 are in `02-APPROVED
 
 ## Baseline and historical claims
 
-The original design snapshot and later branch/push/CI operations are deliberately distinguished. The independent pre-R1 review reported 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED/BLOCKED/DEFERRED; its per-ID mapping was not provided. The old register's 57/1 aggregate is not silently treated as that review. The remediation evidence file records actual current validation without claiming R1 commit/push or provider activity.
+The original design snapshot and later branch/push/CI operations are deliberately distinguished. The independent pre-R1 review reported 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED/BLOCKED/DEFERRED and explicitly mapped all 58 IDs. The R1 independent disposition was 50 PASS, 3 PASS with qualification and 5 PARTIAL; the complete per-ID reconciliation is now provided in R2 `03-FINAL-ACCEPTANCE-TRACEABILITY.md`. The R1 assertion that no per-ID mapping was supplied was incorrect and is corrected by that record. The original Copilot 57/1 register remains historical, not equivalent to independent acceptance. R1 evidence records R1-time validation only.
 
 ## Review requests
 

@@ -1,6 +1,6 @@
 # BUD-A-001–058 design traceability
 
-**Historical original-design register:** This was the initial design author’s per-ID disposition as of the original execution snapshot. R1 did not rewrite history. The independent pre-R1 review later reported 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED/BLOCKED/DEFERRED; it did not provide a per-ID classification. Current R1 requirement-by-requirement reconciliation is in `R1/04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md`.
+**Historical original-design register:** This was the initial design author’s per-ID disposition as of the original execution snapshot. R1 did not rewrite history. The independent pre-R1 review later reported 39 PASS, 2 PASS with qualification, 17 PARTIAL, 0 FAILED/BLOCKED/DEFERRED and explicitly classified all 58 IDs. The historical R1 reconciliation in `R1/04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md` incorrectly stated that no mapping was supplied; the complete corrected reconciliation appears in R2 `03-FINAL-ACCEPTANCE-TRACEABILITY.md`.
 
 Dispositions below apply to **the original design specification only**. PASS does not mean implemented, compiled, tested, independently accepted, or production-ready. Evidence location refers to the authoritative document in this package; repository facts are cited in documents 01–02.
 
@@ -55,7 +55,7 @@ Dispositions below apply to **the original design specification only**. PASS doe
 | BUD-A-047 | Service lifetime and shared authority specified | PASS | 09 |
 | BUD-A-048 | Missing dependency fail-closed behavior specified | PASS | 09 |
 | BUD-A-049 | Deterministic concurrency evaluation specified | PASS | 10 |
-| BUD-A-050 | Complete proposed C# contract specifications | PASS | 05 (proposed, uncompiled; requires independent contract review) |
+| BUD-A-050 | Complete proposed C# contract specifications | PASS | 05 (original snapshot was uncompiled; R2 compilation evidence: R2/02) |
 | BUD-A-051 | Minimal abstraction and dependency footprint justified | PASS | 05; 09 |
 | BUD-A-052 | All subsequent implementation subtasks mapped | PASS | 11 |
 | BUD-A-053 | Durable persistence explicitly deferred | PASS | 03; 11; 13 |

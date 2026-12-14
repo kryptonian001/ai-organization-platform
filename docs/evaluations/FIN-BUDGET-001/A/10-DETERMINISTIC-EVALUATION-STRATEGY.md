@@ -2,6 +2,12 @@
 
 All future tests are synthetic and deterministic. No provider API calls or credentials are needed. Preserve the 1,146 currently passing test identities exactly; add assertions rather than replace/rename. xUnit v3 4.0.4 is installed; use `TestContext.Current.CancellationToken` where supported. Concurrency tests use `Barrier`, `CountdownEvent`, `ManualResetEventSlim`, `TaskCompletionSource` with `RunContinuationsAsynchronously`, or controlled schedules—never arbitrary sleeps.
 
+## R2 proposed-contract verification boundary
+
+R2 compiled all 38 proposed public types extracted from normative document 05 against the repository `Organization.Contracts` and `Organization.Application` projects under `net10.0`; there were no proposed-domain stubs, excluded declarations, or implementation doubles. The isolated executable passed 50 deterministic value-contract assertions covering `BudgetPeriod`, single-organization policy selection/approval timing, dispatch-result shape, financial components, audit rejection identity, immutable account/reservation snapshots, and no owner-token exposure. The exact source hashes, command, and output are recorded in `R2/02-COMPLETE-CONTRACT-COMPILATION.md`.
+
+This is syntax/type consistency and in-process value behavior only. It does not test or prove atomic store behavior, provider gate enforcement, authorization race safety, terminal-send ownership, settlement integration, suspension/incident mutations, real composition, external delivery exactly-once behavior, or concurrency. Those require implementation and tests in B-E; do not treat this R2 harness as acceptance evidence for them.
+
 ## Requirement-level assertion matrix
 
 | Scenario | Future task | Required observable assertions |
@@ -38,6 +44,18 @@ For N attempts, precompute identical trusted policy and unique request identity 
 ## Evidence and reporting
 
 B–E must retain command, SDK, target framework, test discovery count, pass/fail/skip, warning count, network-isolation method, synthetic send count and changed-test-name comparison. If a failure indicates baseline environmental issue, preserve raw output and distinguish it from regressions; do not normalize test identities. E must validate actual WebAPI DI composition in addition to isolated service unit tests. F performs independent review and is not delegated to an implementation author.
+
+## R2 deterministic acceptance extensions for B-E
+
+| Scenario | Future task | Required observable assertions |
+|---|---|---|
+| Admission approval instant | B/C | Fake `TimeProvider`: admission before `ApprovedAtUtc` denied; exact approval instant accepted only when effective interval and UTC month also permit. A structurally valid policy string never substitutes for CEO-controlled approval. |
+| Policy identity and organization isolation | B/C | Wrong trusted org, duplicate policy/evidence/approval identity, duplicate month, wrong employee set, ambiguous policy evidence and production-authorized policy fail closed. No auto-renewal or defaults. |
+| Request-ID reservation lookup | B/D | `FindByRequestId` rejects empty ID, returns defensive active/terminal tombstones, never returns owner capability, preserves original scope/period/policy/bound/accepted-actual/dispute/incident evidence, and supports post-AsyncLocal stream settlement with no current-month policy. |
+| Authorization issuance and consumption | C | Existing `RequestId` is the issuance identity; fake `TimeProvider` tests issue/expiry/consume boundaries, one-time consumption, exact request/reservation/scope match, and consumption persistence before dispatch. No caller-supplied timestamp. |
+| Immediate dispatch authorization | C | Only the immediate trusted first-transition return during the current gate invocation can lead to one send. Cached, reconstructed, caller-supplied, replayed and post-failure results each yield zero additional sends; transport is never retried under consumed authorization. |
+| Audit event validity | B | Table-driven event-kind checks cover nullable pre-reservation identity, required reservation/policy/incident references, period/currency/scope, lifecycle state transitions, nonnegative amounts, and trusted evidence/timestamps. Audit failure yields no send. |
+| Snapshot accounting and copying | B | Snapshot period is explicit; exact four-bucket availability, negative availability, checked overflow, current/carry exclusivity, dispute dedupe, and collection defensive-copy behavior are asserted. Snapshot exposes no capability or mutable authority. |
 
 ## R1 deterministic acceptance extensions
 
