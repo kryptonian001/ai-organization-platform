@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
+using Organization.Contracts.Usage;
 using Organization.Infrastructure.Financial;
 using Xunit;
 
@@ -26,6 +27,9 @@ public sealed class FinancialCompositionTests
         var calculator = services
             .GetRequiredService<IUsageCostCalculator>();
 
+        var estimatedCalculator = services
+            .GetRequiredService<IEstimatedUsageCostCalculator>();
+
         var actualCalculator = services
             .GetRequiredService<IActualUsageCostCalculator>();
 
@@ -38,12 +42,68 @@ public sealed class FinancialCompositionTests
         Assert.IsType<UsageCostCalculator>(
             calculator);
 
+        Assert.IsType<EstimatedUsageCostCalculator>(
+            estimatedCalculator);
+
         Assert.IsType<ActualUsageCostCalculator>(
             actualCalculator);
 
         Assert.Same(actualCalculator, services.GetRequiredService<IActualUsageCostCalculator>());
         Assert.IsType<UsageCostAggregator>(
             aggregator);
+    }
+
+    [Fact]
+    public async Task EST_DI_006_EstimatorUsesComposedCatalogWithoutProviderCalls()
+    {
+        var guard = new ExternalProviderRequestGuard();
+        await using var factory = new FinancialWebApplicationFactory
+        {
+            RequestGuard = guard
+        };
+        var services = factory.Services;
+        var catalog = services.GetRequiredService<IModelPricingCatalog>();
+        var calculator = services.GetRequiredService<IEstimatedUsageCostCalculator>();
+        var occurredAt = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        var usage = new TokenUsageRecord(
+            RequestId: Guid.NewGuid(),
+            ExecutionId: null,
+            AssignmentId: null,
+            AgentName: "CTO",
+            Provider: "OpenAI",
+            RequestedModel: FinancialWebApplicationFactory.TestModel,
+            ActualModel: FinancialWebApplicationFactory.TestModel,
+            InputTokens: 100,
+            OutputTokens: 10,
+            TotalTokens: 110,
+            CachedInputTokens: 0,
+            StartedAt: occurredAt,
+            CompletedAt: occurredAt.AddSeconds(1),
+            Duration: TimeSpan.FromSeconds(1),
+            Status: UsageExecutionStatus.Completed,
+            ErrorType: null,
+            IsStreaming: false,
+            RequestedProcessingTier: ProcessingTiers.Standard,
+            ActualProcessingTier: ProcessingTiers.Standard,
+            CacheWriteTokens: 0,
+            PricingRegion: "Global",
+            Currency: "USD");
+
+        var estimate = calculator.Calculate(usage, occurredAt.AddMinutes(1));
+        var resolved = catalog.Resolve(new ModelPricingQuery(
+            "OpenAI",
+            FinancialWebApplicationFactory.TestModel,
+            ProcessingTiers.Standard,
+            "Global",
+            "USD",
+            100,
+            occurredAt,
+            PricingPurpose.Estimation));
+
+        Assert.Equal(UsageCostStatus.Estimated, estimate.Status);
+        Assert.Equal(PricingResolutionStatus.Found, resolved.Status);
+        Assert.Equal(resolved.Snapshot!.PricingId, estimate.PricingId);
+        Assert.Equal(0, guard.RequestCount);
     }
 
     [Fact]
