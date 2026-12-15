@@ -336,13 +336,19 @@ public sealed record BudgetSettlementEvidence(Guid ReservationId, Guid RequestId
     TokenUsageRecord OriginalUsageRecord, UsageCostRecord ActualRecord, string PricingSnapshotIdentity,
     string ValidatedFinancialStatus, string Currency, decimal AuthoritativeTotal,
     DateTimeOffset CalculatedAtUtc, string EvidenceReference, string Limitations);
-public enum BudgetSettlementDisposition { Settled = 1, KnownZero = 2, Unresolved = 3, OverBoundIncident = 4, IdenticalDuplicate = 5, ConflictingEvidence = 6, Rejected = 7, SuspendedScope = 8, OperationalFailure = 9 }
+public enum BudgetSettlementDisposition
+{
+    Settled = 1, KnownZero = 2, Unresolved = 3, OverBoundIncident = 4, IdenticalDuplicate = 5,
+    ConflictingEvidence = 6, Rejected = 7, SuspendedScope = 8, OperationalFailure = 9,
+    EquivalentConflictReplay = 10
+}
 public sealed record BudgetSettlementResult(BudgetSettlementDisposition Disposition,
     Guid RequestId, Guid? ReservationId, decimal? AcceptedActualAmount,
     decimal DisputeProtectionAmount, Guid? IncidentId, string Reason)
 {
-    public bool Settled => Disposition is BudgetSettlementDisposition.Settled or BudgetSettlementDisposition.KnownZero or
-        BudgetSettlementDisposition.OverBoundIncident or BudgetSettlementDisposition.IdenticalDuplicate;
+    public bool Settled => AcceptedActualAmount is not null &&
+        Disposition is BudgetSettlementDisposition.Settled or BudgetSettlementDisposition.KnownZero or
+            BudgetSettlementDisposition.OverBoundIncident or BudgetSettlementDisposition.IdenticalDuplicate;
 }
 
 public sealed record SettlementConflictEvidence(Guid ConflictId, Guid ReservationId, Guid RequestId,
@@ -377,7 +383,9 @@ public sealed class BudgetReservationSnapshot
         IEnumerable<ProviderDispatchObservation> observations, BudgetSettlementEvidence? acceptedActual,
         decimal currentOutstanding, decimal priorPeriodCarry, decimal disputeExposure,
         IEnumerable<SettlementConflictEvidence> conflicts, IEnumerable<BudgetFinancialIncident> incidents,
-        IEnumerable<IncidentResolutionEvidence> resolutions)
+        IEnumerable<IncidentResolutionEvidence> resolutions,
+        IEnumerable<BudgetSettlementEvidence>? unacceptedSettlementEvidence = null,
+        DateTimeOffset? wallClockObservedAtUtc = null, DateTimeOffset? financialTimeWatermarkUtc = null)
     {
         ArgumentNullException.ThrowIfNull(correlation);
         ArgumentNullException.ThrowIfNull(budgetPolicy);
@@ -392,6 +400,7 @@ public sealed class BudgetReservationSnapshot
         var conflictItems = conflicts.ToArray();
         var incidentItems = incidents.ToArray();
         var resolutionItems = resolutions.ToArray();
+        var unacceptedItems = (unacceptedSettlementEvidence ?? Array.Empty<BudgetSettlementEvidence>()).ToArray();
         if (reservationId == Guid.Empty || correlation.RequestId == Guid.Empty || !Enum.IsDefined(status) ||
             correlation.AdmittedAtUtc == default || correlation.RequestOccurredAtUtc == default ||
             correlation.RequestOccurredAtUtc > correlation.AdmittedAtUtc ||
@@ -426,14 +435,22 @@ public sealed class BudgetReservationSnapshot
             throw new ArgumentException("Settlement conflict provenance or protection is inconsistent.");
         var hasDispute = conflictItems.Length > 0;
         var active = status is BudgetReservationStatus.Reserved or BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved;
+        var exposureApplies = originalPeriod.CompareTo(exposureEvaluationPeriod) <= 0;
         var expectedCurrent = active && !hasDispute && originalPeriod == exposureEvaluationPeriod ? monetaryBound.ConservativeBoundAmount : 0m;
         var expectedCarry = active && !hasDispute && originalPeriod.CompareTo(exposureEvaluationPeriod) < 0 ? monetaryBound.ConservativeBoundAmount : 0m;
-        var expectedDispute = hasDispute ? conflictItems.Max(x => x.DisputedProtectionAmount) : 0m;
+        var expectedDispute = hasDispute && exposureApplies ? conflictItems.Max(x => x.DisputedProtectionAmount) : 0m;
         if (currentOutstanding != expectedCurrent || priorPeriodCarry != expectedCarry || disputeExposure != expectedDispute ||
             status == BudgetReservationStatus.Released && (acceptedActual is not null || hasDispute) ||
             incidentItems.Any(x => x.IncidentId == Guid.Empty || x.ReservationId != reservationId ||
                 x.RequestId != correlation.RequestId || x.OrganizationId != correlation.OrganizationId || x.EmployeeId != correlation.EmployeeId) ||
-            resolutionItems.Any(x => x.IncidentId == Guid.Empty || x.ReservationId != reservationId || x.RequestId != correlation.RequestId))
+            resolutionItems.Any(x => x.IncidentId == Guid.Empty || x.ReservationId != reservationId || x.RequestId != correlation.RequestId) ||
+            unacceptedItems.Any(x => x.ReservationId != reservationId || x.RequestId != correlation.RequestId ||
+                x.ActualRecord is null || x.OriginalUsageRecord is null || x.AuthoritativeTotal < 0m) ||
+            unacceptedItems.Select(x => x.ActualRecord).Distinct().Count() != unacceptedItems.Length ||
+            wallClockObservedAtUtc.HasValue != financialTimeWatermarkUtc.HasValue ||
+            (wallClockObservedAtUtc.HasValue && financialTimeWatermarkUtc.HasValue &&
+                (wallClockObservedAtUtc.Value == default || financialTimeWatermarkUtc.Value == default ||
+                 wallClockObservedAtUtc.Value.ToUniversalTime() > financialTimeWatermarkUtc.Value.ToUniversalTime())))
             throw new ArgumentException("Reservation lifecycle, exposure, or incident evidence is inconsistent.");
         ReservationId = reservationId;
         Correlation = correlation;
@@ -451,6 +468,9 @@ public sealed class BudgetReservationSnapshot
         Conflicts = Array.AsReadOnly(conflictItems);
         Incidents = Array.AsReadOnly(incidentItems);
         Resolutions = Array.AsReadOnly(resolutionItems);
+        UnacceptedSettlementEvidence = Array.AsReadOnly(unacceptedItems);
+        WallClockObservedAtUtc = wallClockObservedAtUtc?.ToUniversalTime();
+        FinancialTimeWatermarkUtc = financialTimeWatermarkUtc?.ToUniversalTime();
     }
     public Guid ReservationId { get; }
     public PreDispatchCorrelation Correlation { get; }
@@ -468,9 +488,19 @@ public sealed class BudgetReservationSnapshot
     public IReadOnlyList<SettlementConflictEvidence> Conflicts { get; }
     public IReadOnlyList<BudgetFinancialIncident> Incidents { get; }
     public IReadOnlyList<IncidentResolutionEvidence> Resolutions { get; }
+    public IReadOnlyList<BudgetSettlementEvidence> UnacceptedSettlementEvidence { get; }
+    public DateTimeOffset? WallClockObservedAtUtc { get; }
+    public DateTimeOffset? FinancialTimeWatermarkUtc { get; }
 }
 
-public enum BudgetAuditEventKind { PreReservationRejected = 1, ReservationApproved = 2, AuthorizationConsumed = 3, AuthorizationConsumptionRejected = 4, DispatchAuthorized = 5, DispatchRejected = 6, ConfirmedPreDispatchRelease = 7, UnresolvedExposure = 8, ActualSettlement = 9, DuplicateOperation = 10, SettlementConflict = 11, FinancialIncident = 12, SpendingSuspended = 13, IncidentResolved = 14 }
+public enum BudgetAuditEventKind
+{
+    PreReservationRejected = 1, ReservationApproved = 2, AuthorizationConsumed = 3,
+    AuthorizationConsumptionRejected = 4, DispatchAuthorized = 5, DispatchRejected = 6,
+    ConfirmedPreDispatchRelease = 7, UnresolvedExposure = 8, ActualSettlement = 9,
+    DuplicateOperation = 10, SettlementConflict = 11, FinancialIncident = 12,
+    SpendingSuspended = 13, IncidentResolved = 14, OperationRejected = 15
+}
 public sealed record BudgetAuditEvent(Guid EventId, BudgetAuditEventKind Kind, Guid RequestId,
     Guid? ReservationId, Guid? ExecutionId, Guid? AssignmentId, string? OrganizationId,
     string? EmployeeId, string? RegisteredAgentKey, string? Provider, string? RequestedModel,
@@ -490,7 +520,8 @@ public sealed record BudgetAuditEvent(Guid EventId, BudgetAuditEventKind Kind, G
         if (ReservationId == Guid.Empty || BudgetPolicyId == Guid.Empty || MonetaryBoundPolicyId == Guid.Empty || IncidentId == Guid.Empty)
             throw new InvalidOperationException("Absent audit identities must be null, not empty GUIDs.");
         var preReservation = Kind == BudgetAuditEventKind.PreReservationRejected;
-        if (!preReservation && (ReservationId is null || OriginalPeriod is null || !StringComparer.Ordinal.Equals(Currency, "USD") ||
+        var uncorrelatedRejection = Kind == BudgetAuditEventKind.OperationRejected && ReservationId is null;
+        if (!preReservation && !uncorrelatedRejection && (ReservationId is null || OriginalPeriod is null || !StringComparer.Ordinal.Equals(Currency, "USD") ||
             string.IsNullOrWhiteSpace(OrganizationId) || string.IsNullOrWhiteSpace(EmployeeId) ||
             string.IsNullOrWhiteSpace(RegisteredAgentKey) || string.IsNullOrWhiteSpace(Provider) ||
             string.IsNullOrWhiteSpace(RequestedModel) || string.IsNullOrWhiteSpace(RequestedProcessingTier) ||
@@ -506,9 +537,12 @@ public sealed record BudgetAuditEvent(Guid EventId, BudgetAuditEventKind Kind, G
                 Require(PreviousState is null && ResultingState == BudgetReservationStatus.Reserved, "Invalid initial reservation state.");
                 break;
             case BudgetAuditEventKind.AuthorizationConsumed:
-            case BudgetAuditEventKind.AuthorizationConsumptionRejected:
                 Require(PreviousState == BudgetReservationStatus.Reserved && ResultingState == BudgetReservationStatus.Reserved &&
                     !string.IsNullOrWhiteSpace(EvidenceReference), "Consumption event requires unchanged reserved state and evidence.");
+                break;
+            case BudgetAuditEventKind.AuthorizationConsumptionRejected:
+                Require(PreviousState.HasValue && Enum.IsDefined(PreviousState.Value) && ResultingState == PreviousState &&
+                    !string.IsNullOrWhiteSpace(EvidenceReference), "Rejected consumption must preserve the actual lifecycle state.");
                 break;
             case BudgetAuditEventKind.DispatchAuthorized:
                 Require(PreviousState == BudgetReservationStatus.Reserved && ResultingState == BudgetReservationStatus.Dispatched &&
@@ -531,22 +565,34 @@ public sealed record BudgetAuditEvent(Guid EventId, BudgetAuditEventKind Kind, G
                     !string.IsNullOrWhiteSpace(EvidenceReference), "Settlement requires accepted actual evidence.");
                 break;
             case BudgetAuditEventKind.SettlementConflict:
-                Require(IncidentId is not null && DisputeExposure is not null &&
-                    !string.IsNullOrWhiteSpace(EvidenceReference), "Conflict requires dispute and incident evidence.");
+                Require(PreviousState.HasValue && ResultingState == PreviousState && IncidentId is not null &&
+                    DisputeExposure is not null && !string.IsNullOrWhiteSpace(EvidenceReference),
+                    "Conflict evidence must preserve lifecycle state and identify dispute protection.");
                 break;
             case BudgetAuditEventKind.FinancialIncident:
             case BudgetAuditEventKind.SpendingSuspended:
-                Require(IncidentId is not null && !string.IsNullOrWhiteSpace(EvidenceReference), "Incident requires correlated evidence.");
+                Require(PreviousState.HasValue && ResultingState == PreviousState && IncidentId is not null &&
+                    !string.IsNullOrWhiteSpace(EvidenceReference), "Incident evidence must preserve lifecycle state.");
                 break;
             case BudgetAuditEventKind.IncidentResolved:
-                Require(IncidentId is not null && !string.IsNullOrWhiteSpace(BudgetApprovalReference) &&
-                    !string.IsNullOrWhiteSpace(EvidenceReference), "Resolution requires approval and evidence.");
+                Require(PreviousState.HasValue && ResultingState == PreviousState && IncidentId is not null &&
+                    !string.IsNullOrWhiteSpace(BudgetApprovalReference) && !string.IsNullOrWhiteSpace(EvidenceReference),
+                    "Resolution requires unchanged lifecycle state, approval, and evidence.");
                 break;
             case BudgetAuditEventKind.PreReservationRejected:
                 Require(ReservationId is null && PreviousState is null && ResultingState is null, "Pre-reservation rejection has no reservation state.");
                 break;
             case BudgetAuditEventKind.DuplicateOperation:
-                Require(!string.IsNullOrWhiteSpace(EvidenceReference), "Duplicate operation requires original evidence.");
+                Require(PreviousState.HasValue && Enum.IsDefined(PreviousState.Value) && ResultingState == PreviousState &&
+                    !string.IsNullOrWhiteSpace(EvidenceReference),
+                    "Duplicate operation must preserve lifecycle state and identify the original operation.");
+                break;
+            case BudgetAuditEventKind.OperationRejected:
+                Require(uncorrelatedRejection
+                    ? PreviousState is null && ResultingState is null && !string.IsNullOrWhiteSpace(EvidenceReference)
+                    : PreviousState.HasValue && Enum.IsDefined(PreviousState.Value) && ResultingState == PreviousState &&
+                      !string.IsNullOrWhiteSpace(EvidenceReference),
+                    "Rejected operation must be uncorrelated or preserve the actual lifecycle state.");
                 break;
             default:
                 throw new InvalidOperationException("Unsupported audit event kind.");
@@ -568,7 +614,9 @@ public sealed class BudgetAccountSnapshot
         decimal employeeLimit, FinancialExposureComponents employeeExposure, bool employeeSuspended,
         IEnumerable<BudgetReservationSnapshot> reservations, IEnumerable<SettlementConflictEvidence> disputes,
         IEnumerable<BudgetFinancialIncident> incidents, IEnumerable<BudgetAuditEvent> audit,
-        IEnumerable<IncidentResolutionEvidence> incidentResolutions)
+        IEnumerable<IncidentResolutionEvidence> incidentResolutions,
+        DateTimeOffset? wallClockObservedAtUtc = null, DateTimeOffset? financialTimeWatermarkUtc = null,
+        bool failClosed = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(employeeId);
@@ -594,6 +642,11 @@ public sealed class BudgetAccountSnapshot
             incidentItems.Any(x => x.IncidentId == Guid.Empty) || auditItems.Any(x => x.RequestId == Guid.Empty) ||
             resolutionItems.Any(x => x.IncidentId == Guid.Empty))
             throw new ArgumentException("Account snapshot contains evidence outside its declared accounting context.");
+        if (wallClockObservedAtUtc.HasValue != financialTimeWatermarkUtc.HasValue ||
+            (wallClockObservedAtUtc.HasValue && financialTimeWatermarkUtc.HasValue &&
+                (wallClockObservedAtUtc.Value == default || financialTimeWatermarkUtc.Value == default ||
+                 wallClockObservedAtUtc.Value.ToUniversalTime() > financialTimeWatermarkUtc.Value.ToUniversalTime())))
+            throw new ArgumentException("Trusted clock evidence is inconsistent.");
         OrganizationId = organizationId;
         EmployeeId = employeeId;
         Period = period;
@@ -611,6 +664,9 @@ public sealed class BudgetAccountSnapshot
         Incidents = Array.AsReadOnly(incidentItems);
         Audit = Array.AsReadOnly(auditItems);
         IncidentResolutions = Array.AsReadOnly(resolutionItems);
+        WallClockObservedAtUtc = wallClockObservedAtUtc?.ToUniversalTime();
+        FinancialTimeWatermarkUtc = financialTimeWatermarkUtc?.ToUniversalTime();
+        FailClosed = failClosed;
     }
 
     public string OrganizationId { get; }
@@ -630,4 +686,7 @@ public sealed class BudgetAccountSnapshot
     public IReadOnlyList<BudgetFinancialIncident> Incidents { get; }
     public IReadOnlyList<BudgetAuditEvent> Audit { get; }
     public IReadOnlyList<IncidentResolutionEvidence> IncidentResolutions { get; }
+    public DateTimeOffset? WallClockObservedAtUtc { get; }
+    public DateTimeOffset? FinancialTimeWatermarkUtc { get; }
+    public bool FailClosed { get; }
 }

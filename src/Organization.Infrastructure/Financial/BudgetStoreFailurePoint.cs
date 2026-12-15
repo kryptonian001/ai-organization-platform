@@ -9,5 +9,16 @@ internal enum BudgetStoreFailurePoint
     BeforeDispatchPublication,
     BeforeSettlementPublication,
     DuringConflictPreparation,
-    BeforeSnapshotConstruction
+    BeforeSnapshotConstruction,
+    BeforeConsumptionAuditPreparation,
+    BeforeDispatchAuditPreparation,
+    BeforeReleasePreparation,
+    BeforeReleaseAuditPreparation,
+    BeforeUnresolvedAuditPreparation,
+    BeforeSettlementAuditPreparation,
+    BeforeCriticalProtectionPreparation,
+    BeforeCriticalProtectionPublication,
+    BeforeConflictAuditPreparation,
+    DuringReservationAccountPreparation,
+    BeforeReservationAuditPreparation
 }

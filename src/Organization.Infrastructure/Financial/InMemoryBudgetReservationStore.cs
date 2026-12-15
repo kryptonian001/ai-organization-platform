@@ -13,6 +13,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     private readonly TimeProvider _timeProvider;
     private readonly HashSet<BudgetStoreFailurePoint> _failurePoints;
     private StoreState _state = new();
+    private DateTimeOffset? _financialTimeWatermarkUtc;
+    private bool _failClosed;
 
     public InMemoryBudgetReservationStore(ImmutableBudgetPolicyCollection policies, TimeProvider? timeProvider = null)
         : this(policies, timeProvider, new HashSet<BudgetStoreFailurePoint>())
@@ -33,55 +35,63 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         ArgumentNullException.ThrowIfNull(request);
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
-            if (!TryValidateRequest(request, now, out var canonicalPolicy, out var reason, out var missingPolicy))
-                return RejectReservation(request, now, missingPolicy ? BudgetReservationDisposition.MissingPolicy : BudgetReservationDisposition.InvalidRequest, reason);
-
-            var requestId = request.Correlation.RequestId;
-            if (_state.Reservations.TryGetValue(requestId, out var existing))
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
+            var requestId = request.Correlation?.RequestId ?? Guid.Empty;
+            if (requestId != Guid.Empty && _state.Reservations.TryGetValue(requestId, out var existing))
             {
-                var equivalent = IsEquivalentRequest(existing, request, canonicalPolicy!);
+                var equivalent = IsEquivalentRequest(existing, request);
                 var result = new BudgetReservationResult(
                     equivalent ? BudgetReservationDisposition.DuplicateRequest : BudgetReservationDisposition.Conflict,
                     null, existing.ReservationId, equivalent ? "Request identity already exists." : "Request identity conflicts with retained provenance.");
-                return AppendExistingAudit(existing, now, BudgetAuditEventKind.DuplicateOperation, result.Reason, existing.ReservationId.ToString("D"), result);
+                return AppendExistingAudit(existing, now,
+                    equivalent ? BudgetAuditEventKind.DuplicateOperation : BudgetAuditEventKind.OperationRejected,
+                    equivalent ? "equivalent-request-replay" : "conflicting-request-replay", "request-replay", result);
             }
 
-            if (_state.OrganizationSuspended || _state.SuspendedEmployees.Contains(request.Correlation.EmployeeId))
-                return RejectReservation(request, now, BudgetReservationDisposition.SuspendedScope, "Organization or employee spending is suspended.");
+            if (clock.Regressed)
+                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "financial-clock-regression");
+            if (_failClosed)
+                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "financial-control-fail-closed");
+            if (!TryValidateRequest(request, now, out var canonicalPolicy, out var reason, out var missingPolicy))
+                return RejectReservation(request, now, missingPolicy ? BudgetReservationDisposition.MissingPolicy : BudgetReservationDisposition.InvalidRequest, reason);
+            var validatedCorrelation = request.Correlation;
+            var monetaryBound = request.MonetaryBound;
+            if (validatedCorrelation is null || monetaryBound is null)
+                return RejectReservation(request, now, BudgetReservationDisposition.InvalidRequest, "request-provenance-missing");
+            if (_state.OrganizationSuspended || _state.SuspendedEmployees.Contains(validatedCorrelation.EmployeeId))
+                return RejectReservation(request, now, BudgetReservationDisposition.SuspendedScope, "spending-suspended");
 
             var currentPeriod = BudgetPeriod.FromUtc(now);
-            if (_state.LatestAdmissionAtUtc is { } latest && (now < latest || currentPeriod.CompareTo(BudgetPeriod.FromUtc(latest)) < 0))
-                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "Trusted admission clock regressed.");
-
             try
             {
-                if (ShouldFail(BudgetStoreFailurePoint.DuringAccountPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.DuringAccountPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.DuringReservationAccountPreparation))
                     throw new OverflowException("Injected account preparation failure.");
-                var orgExposure = CalculateExposure(request.Correlation.OrganizationId, null, currentPeriod, _state.Reservations.Values);
-                var employeeExposure = CalculateExposure(request.Correlation.OrganizationId, request.Correlation.EmployeeId, currentPeriod, _state.Reservations.Values);
+                var orgExposure = CalculateExposure(validatedCorrelation.OrganizationId, null, currentPeriod, _state.Reservations.Values);
+                var employeeExposure = CalculateExposure(validatedCorrelation.OrganizationId, validatedCorrelation.EmployeeId, currentPeriod, _state.Reservations.Values);
                 var organizationAvailable = orgExposure.Available(canonicalPolicy!.OrganizationLimit);
-                var employeeAvailable = employeeExposure.Available(canonicalPolicy.EmployeeAllocations[request.Correlation.EmployeeId]);
-                if (request.MonetaryBound.ConservativeBoundAmount > organizationAvailable ||
-                    request.MonetaryBound.ConservativeBoundAmount > employeeAvailable)
-                    return RejectReservation(request, now, BudgetReservationDisposition.InsufficientCapacity, "Organization or employee capacity is insufficient.");
+                var employeeAvailable = employeeExposure.Available(canonicalPolicy.EmployeeAllocations[validatedCorrelation.EmployeeId]);
+                if (monetaryBound.ConservativeBoundAmount > organizationAvailable ||
+                    monetaryBound.ConservativeBoundAmount > employeeAvailable)
+                    return RejectReservation(request, now, BudgetReservationDisposition.InsufficientCapacity, "insufficient-capacity");
 
                 var reservationId = Guid.NewGuid();
                 var ownerToken = NewOwnerToken();
-                var correlation = request.Correlation with { AdmittedAtUtc = now };
-                var entry = new ReservationEntry(reservationId, ownerToken, correlation, currentPeriod,
-                    canonicalPolicy!, request.MonetaryBound, BudgetReservationStatus.Reserved, null,
+                var admittedCorrelation = validatedCorrelation with { AdmittedAtUtc = now };
+                var entry = new ReservationEntry(reservationId, ownerToken, admittedCorrelation, currentPeriod,
+                    canonicalPolicy!, monetaryBound, BudgetReservationStatus.Reserved, null,
                     Array.Empty<ProviderDispatchObservation>(), null, Array.Empty<BudgetSettlementEvidence>(),
                     Array.Empty<SettlementConflictEvidence>(), Array.Empty<BudgetFinancialIncident>(),
                     Array.Empty<IncidentResolutionEvidence>());
                 var next = new StoreState(_state);
                 next.Reservations.Add(requestId, entry);
-                next.LatestAdmissionAtUtc = now;
-                ValidateCandidateExposure(next, request.Correlation.OrganizationId, request.Correlation.EmployeeId, currentPeriod);
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                ValidateCandidateExposure(next, validatedCorrelation.OrganizationId, validatedCorrelation.EmployeeId, currentPeriod);
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeReservationAuditPreparation))
                     throw new InvalidOperationException("Injected reservation audit preparation failure.");
                 next.Audit.Add(CreateAudit(entry, BudgetAuditEventKind.ReservationApproved, null,
-                    BudgetReservationStatus.Reserved, now, "Created", null, null, null));
+                    BudgetReservationStatus.Reserved, now, "reservation-created", null, null, null));
                 next.Audit[^1].EnsureValid();
                 if (ShouldFail(BudgetStoreFailurePoint.BeforeReservationPublication))
                     throw new InvalidOperationException("Injected reservation publication failure.");
@@ -91,11 +101,11 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             }
             catch (OverflowException)
             {
-                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "Checked financial arithmetic overflowed; no reservation was published.");
+                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "financial-arithmetic-overflow");
             }
-            catch (InvalidOperationException ex)
+            catch (InvalidOperationException)
             {
-                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, ex.Message);
+                return RejectReservation(request, now, BudgetReservationDisposition.OperationalFailure, "reservation-operation-failed");
             }
         }
     }
@@ -106,27 +116,33 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         ArgumentNullException.ThrowIfNull(evidence);
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
-            if (!TryGetOwned(owner, out var entry)) return false;
-            var valid = IsValidConsumption(entry, evidence, now);
-            if (!valid)
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
+            if (!TryGetOwned(owner, out var entry))
             {
+                if (_state.Reservations.TryGetValue(owner.RequestId, out var retained))
+                    AppendExistingAudit(retained, now, BudgetAuditEventKind.AuthorizationConsumptionRejected,
+                        "authorization-consumption-owner-invalid", "authorization-consumption-rejected", false);
+                return false;
+            }
+            var validConsumption = TryValidateConsumption(entry, evidence, now, out var consumptionReason);
+            if (clock.Regressed || _failClosed || !validConsumption ||
+                entry.Status != BudgetReservationStatus.Reserved)
+            {
+                var rejectionReason = clock.Regressed ? "financial-clock-regression" : _failClosed
+                    ? "financial-control-fail-closed" : entry.Status != BudgetReservationStatus.Reserved
+                        ? "authorization-consumption-invalid-state" : consumptionReason;
                 AppendExistingAudit(entry, now, BudgetAuditEventKind.AuthorizationConsumptionRejected,
-                    "Authorization consumption evidence was invalid or mismatched.", "authorization-consumption-rejected", false);
+                    rejectionReason, "authorization-consumption-rejected", false);
                 return false;
             }
             if (entry.Consumption is not null)
             {
                 var equivalent = entry.Consumption == NormalizeConsumption(evidence);
-                AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
-                    equivalent ? "Authorization consumption was already recorded." : "Conflicting consumption evidence was rejected.",
+                AppendExistingAudit(entry, now,
+                    equivalent ? BudgetAuditEventKind.DuplicateOperation : BudgetAuditEventKind.AuthorizationConsumptionRejected,
+                    equivalent ? "authorization-consumption-replay" : "authorization-consumption-conflict",
                     "authorization-consumption", false);
-                return false;
-            }
-            if (entry.Status != BudgetReservationStatus.Reserved)
-            {
-                AppendExistingAudit(entry, now, BudgetAuditEventKind.AuthorizationConsumptionRejected,
-                    "Authorization consumption requires Reserved lifecycle.", "authorization-consumption-state", false);
                 return false;
             }
 
@@ -135,7 +151,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 var next = new StoreState(_state);
                 var updated = entry with { Consumption = NormalizeConsumption(evidence) };
                 next.Reservations[entry.Correlation.RequestId] = updated;
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeConsumptionAuditPreparation))
                     throw new InvalidOperationException("Injected consumption audit preparation failure.");
                 next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.AuthorizationConsumed,
                     BudgetReservationStatus.Reserved, BudgetReservationStatus.Reserved, now,
@@ -157,9 +174,15 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         owner.EnsureValid();
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
             if (!TryGetOwned(owner, out var entry))
-                return DispatchDenied(owner, now, DispatchDisposition.InvalidOwnership, null, "Owner capability is invalid.");
+            {
+                _state.Reservations.TryGetValue(owner.RequestId, out var retained);
+                return DispatchDenied(owner, now, DispatchDisposition.InvalidOwnership, retained, "owner-invalid");
+            }
+            if (clock.Regressed || _failClosed)
+                return DispatchDenied(owner, now, DispatchDisposition.OperationalFailure, entry, "financial-control-fail-closed");
             if (entry.Status != BudgetReservationStatus.Reserved)
                 return DispatchDenied(owner, now,
                     entry.Status == BudgetReservationStatus.Dispatched ? DispatchDisposition.AlreadyDispatched : DispatchDisposition.InvalidReservationState,
@@ -169,6 +192,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             if (!MatchesConsumption(entry, entry.Consumption))
                 return DispatchDenied(owner, now, DispatchDisposition.AuthorizationMismatch, entry, "Authorization scope does not match reservation.");
             if (entry.Consumption.IssuedAtUtc > entry.Consumption.ConsumedAtUtc ||
+                entry.Consumption.ConsumedAtUtc < entry.Correlation.AdmittedAtUtc.ToUniversalTime() ||
                 entry.Consumption.ConsumedAtUtc > now || now >= entry.Consumption.ExpiresAtUtc)
                 return DispatchDenied(owner, now, DispatchDisposition.AuthorizationExpired, entry, "Authorization is not valid at dispatch time.");
             if (_state.OrganizationSuspended || _state.SuspendedEmployees.Contains(entry.Correlation.EmployeeId))
@@ -179,7 +203,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 var next = new StoreState(_state);
                 var updated = entry with { Status = BudgetReservationStatus.Dispatched };
                 next.Reservations[entry.Correlation.RequestId] = updated;
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeDispatchAuditPreparation))
                     throw new InvalidOperationException("Injected dispatch audit preparation failure.");
                 next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.DispatchAuthorized,
                     BudgetReservationStatus.Reserved, BudgetReservationStatus.Dispatched, now,
@@ -203,24 +228,43 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         ArgumentNullException.ThrowIfNull(owner);
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
             if (!TryGetOwned(owner, out var entry))
+            {
+                if (_state.Reservations.TryGetValue(owner.RequestId, out var retained))
+                    return AppendExistingAudit(retained, now, BudgetAuditEventKind.OperationRejected,
+                        "release-owner-invalid", "rejected-operation",
+                        new BudgetOperationResult(BudgetOperationDisposition.InvalidOwnership, owner.RequestId,
+                            retained.ReservationId, "Owner capability is invalid."));
                 return new(BudgetOperationDisposition.InvalidOwnership, owner.RequestId, owner.ReservationId, "Owner capability is invalid.");
-            if (!IsSafeEvidenceReference(evidenceReference))
-                return RecordOperationRejection(entry, now, "No-dispatch evidence reference is invalid.", BudgetOperationDisposition.Rejected);
+            }
+            if (!IsSafeEvidenceReference(evidenceReference, owner.OwnerToken))
+                return RecordOperationRejection(entry, now, "release-evidence-invalid", BudgetOperationDisposition.Rejected);
             if (entry.Status == BudgetReservationStatus.Released)
-                return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
-                    "Reservation was already released.", evidenceReference, new BudgetOperationResult(BudgetOperationDisposition.Duplicate, owner.RequestId, entry.ReservationId, "Already released."));
+            {
+                var prior = _state.Audit.LastOrDefault(x => x.RequestId == owner.RequestId &&
+                    x.Kind == BudgetAuditEventKind.ConfirmedPreDispatchRelease);
+                var equivalent = prior?.EvidenceReference == evidenceReference;
+                return AppendExistingAudit(entry, now,
+                    equivalent ? BudgetAuditEventKind.DuplicateOperation : BudgetAuditEventKind.OperationRejected,
+                    equivalent ? "release-replay" : "release-evidence-conflict", "release-replay",
+                    new BudgetOperationResult(equivalent ? BudgetOperationDisposition.Duplicate : BudgetOperationDisposition.InvalidState,
+                        owner.RequestId, entry.ReservationId, equivalent ? "Already released." : "Release evidence conflicts with original operation."));
+            }
             if (entry.Status != BudgetReservationStatus.Reserved)
                 return RecordOperationRejection(entry, now, "Only a Reserved reservation can be released.", BudgetOperationDisposition.InvalidState);
 
             try
             {
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeReleasePreparation))
+                    throw new InvalidOperationException("Injected release preparation failure.");
                 var next = new StoreState(_state);
                 var updated = entry with { Status = BudgetReservationStatus.Released };
                 next.Reservations[owner.RequestId] = updated;
                 ValidateCandidateExposure(next, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeReleaseAuditPreparation))
                     throw new InvalidOperationException("Injected release audit preparation failure.");
                 next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.ConfirmedPreDispatchRelease,
                     BudgetReservationStatus.Reserved, BudgetReservationStatus.Released, now,
@@ -229,9 +273,10 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 _state = next;
                 return new(BudgetOperationDisposition.Succeeded, owner.RequestId, owner.ReservationId, "Released with trusted no-dispatch evidence.");
             }
-            catch (InvalidOperationException ex)
+            catch (InvalidOperationException)
             {
-                return new(BudgetOperationDisposition.OperationalFailure, owner.RequestId, owner.ReservationId, ex.Message);
+                return new(BudgetOperationDisposition.OperationalFailure, owner.RequestId, owner.ReservationId,
+                    "Release failed; original exposure remains retained.");
             }
         }
     }
@@ -239,24 +284,33 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     public BudgetOperationResult MarkUnresolved(Guid requestId, string reasonCode)
     {
         if (requestId == Guid.Empty) throw new ArgumentException("Request identity is required.", nameof(requestId));
-        if (!IsSafeEvidenceReference(reasonCode)) throw new ArgumentException("Reason code is invalid.", nameof(reasonCode));
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
             if (!_state.Reservations.TryGetValue(requestId, out var entry))
-                return new(BudgetOperationDisposition.Rejected, requestId, null, "Unknown request identity.");
+            {
+                var unknown = new BudgetOperationResult(BudgetOperationDisposition.Rejected, requestId, null,
+                    "Unknown request identity.");
+                return AppendUncorrelatedAudit(requestId, now, "unresolved-unknown-request") ? unknown :
+                    unknown with { Disposition = BudgetOperationDisposition.OperationalFailure,
+                        Reason = "Rejection audit preparation failed; no financial state changed." };
+            }
+            if (!IsSafeReasonCode(reasonCode))
+                return RecordOperationRejection(entry, now, "unresolved-reason-code-invalid", BudgetOperationDisposition.Rejected);
             if (entry.Status == BudgetReservationStatus.Unresolved)
                 return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
-                    "Unresolved exposure is already retained.", reasonCode, new BudgetOperationResult(BudgetOperationDisposition.Duplicate, requestId, entry.ReservationId, "Already unresolved."));
+                    "unresolved-replay", "unresolved-classification", new BudgetOperationResult(BudgetOperationDisposition.Duplicate, requestId, entry.ReservationId, "Already unresolved."));
             if (entry.Status != BudgetReservationStatus.Dispatched)
-                return RecordOperationRejection(entry, now, "Only a possibly dispatched reservation can become Unresolved.", BudgetOperationDisposition.InvalidState);
+                return RecordOperationRejection(entry, now, "unresolved-invalid-state", BudgetOperationDisposition.InvalidState);
 
             try
             {
                 var next = new StoreState(_state);
                 var updated = entry with { Status = BudgetReservationStatus.Unresolved };
                 next.Reservations[requestId] = updated;
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeUnresolvedAuditPreparation))
                     throw new InvalidOperationException("Injected unresolved audit preparation failure.");
                 next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.UnresolvedExposure,
                     BudgetReservationStatus.Dispatched, BudgetReservationStatus.Unresolved, now,
@@ -279,27 +333,36 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         ArgumentNullException.ThrowIfNull(evidence.ActualRecord);
         lock (_sync)
         {
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
-            if (evidence.RequestId == Guid.Empty || !_state.Reservations.TryGetValue(evidence.RequestId, out var entry) ||
-                entry.ReservationId != evidence.ReservationId)
-                return SettlementRejected(evidence.RequestId, evidence.ReservationId, "Reservation/request identity mismatch.");
+            var clock = ObserveFinancialTime();
+            var now = clock.EffectiveUtc;
+            if (evidence.RequestId == Guid.Empty || !_state.Reservations.TryGetValue(evidence.RequestId, out var entry))
+                return SettlementRejected(evidence.RequestId, evidence.ReservationId, null, now, "settlement-identity-mismatch");
+            if (entry.ReservationId != evidence.ReservationId)
+                return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, "settlement-identity-mismatch");
             if (entry.Status is not (BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved or BudgetReservationStatus.Settled))
-                return SettlementRejected(evidence.RequestId, entry.ReservationId, "Settlement requires possible-dispatch lifecycle.");
-            if (!MatchesSettlementCorrelation(entry, evidence, out var correlationReason))
-                return SettlementRejected(evidence.RequestId, entry.ReservationId, correlationReason);
+                return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, "settlement-invalid-lifecycle");
+            if (!IsSafeEvidenceReference(evidence.EvidenceReference, entry.OwnerToken))
+                return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, "settlement-evidence-reference-invalid");
+            if (!MatchesSettlementCorrelation(entry, evidence, now, out var correlationReason))
+                return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, correlationReason);
 
             if (entry.AcceptedActual is not null)
             {
                 if (entry.AcceptedActual.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord))
                 {
                     if (!ValidateSettlementEvidence(entry, evidence, now, out var duplicateReason))
-                        return SettlementRejected(evidence.RequestId, entry.ReservationId, duplicateReason);
-                    return new(BudgetSettlementDisposition.IdenticalDuplicate, evidence.RequestId, entry.ReservationId,
-                        entry.AcceptedActual.AuthoritativeTotal, GetDisputeProtection(entry), entry.Incidents.FirstOrDefault()?.IncidentId,
+                        return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, duplicateReason);
+                    var duplicate = new BudgetSettlementResult(BudgetSettlementDisposition.IdenticalDuplicate,
+                        evidence.RequestId, entry.ReservationId, entry.AcceptedActual.AuthoritativeTotal,
+                        GetDisputeProtection(entry), entry.Incidents.FirstOrDefault()?.IncidentId,
                         "Equivalent accepted settlement already exists.");
+                    return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
+                        "accepted-settlement-replay", "accepted-settlement-replay", duplicate);
                 }
                 return CommitConflict(entry, evidence, now, ValidateSettlementEvidence(entry, evidence, now, out _));
             }
+            if (entry.Conflicts.Any(x => x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true))
+                return CommitConflict(entry, evidence, now, false);
             if (entry.Conflicts.Count > 0 || entry.UnacceptedEvidence.Any(x =>
                 !x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord)))
                 return CommitConflict(entry, evidence, now, ValidateSettlementEvidence(entry, evidence, now, out _));
@@ -308,7 +371,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             {
                 if (entry.Status is BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved)
                     return CommitUnresolvedSettlement(entry, evidence, now, evidenceReason);
-                return SettlementRejected(evidence.RequestId, entry.ReservationId, evidenceReason);
+                return SettlementRejected(evidence.RequestId, entry.ReservationId, entry, now, evidenceReason);
             }
 
             try
@@ -346,7 +409,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 }
                 ValidateCandidateExposure(next, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId, entry.OriginalPeriod);
                 ValidateCandidateExposure(next, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
-                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                    ShouldFail(BudgetStoreFailurePoint.BeforeSettlementAuditPreparation))
                     throw new InvalidOperationException("Injected settlement audit preparation failure.");
                 foreach (var auditEvent in next.Audit.Skip(_state.Audit.Count)) auditEvent.EnsureValid();
                 if (ShouldFail(BudgetStoreFailurePoint.BeforeSettlementPublication))
@@ -360,18 +424,15 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             }
             catch (OverflowException)
             {
-                var overBound = evidence.AuthoritativeTotal > entry.MonetaryBound.ConservativeBoundAmount;
-                if (overBound) ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
-                    "Over-bound posting failed.", evidence);
+                ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                    "Settlement posting failed.", evidence);
                 return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
                     null, GetDisputeProtection(entry), null, "Settlement arithmetic overflowed; prior exposure retained.");
             }
             catch (InvalidOperationException ex)
             {
-                var overBound = evidence.ActualRecord.Status is UsageCostStatus.Calculated or UsageCostStatus.KnownZero &&
-                    evidence.AuthoritativeTotal > entry.MonetaryBound.ConservativeBoundAmount;
-                if (overBound) ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
-                    "Over-bound posting failed.", evidence);
+                ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                    "Settlement posting failed.", evidence);
                 return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
                     null, GetDisputeProtection(entry), null, ex.Message);
             }
@@ -383,19 +444,15 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         if (requestId == Guid.Empty) throw new ArgumentException("Request identity is required.", nameof(requestId));
         lock (_sync)
         {
+            var clock = ObserveFinancialTime();
             if (!_state.Reservations.TryGetValue(requestId, out var entry)) return null;
             if (ShouldFail(BudgetStoreFailurePoint.BeforeSnapshotConstruction))
                 throw new InvalidOperationException("Injected reservation snapshot construction failure.");
-            var period = BudgetPeriod.FromUtc(_timeProvider.GetUtcNow());
-            if (_state.LatestAdmissionAtUtc is { } latestAdmission)
-            {
-                var latestPeriod = BudgetPeriod.FromUtc(latestAdmission);
-                if (period.CompareTo(latestPeriod) < 0) period = latestPeriod;
-            }
+            var period = BudgetPeriod.FromUtc(clock.WatermarkUtc);
             if (period.CompareTo(entry.OriginalPeriod) < 0) period = entry.OriginalPeriod;
             try
             {
-                return CreateReservationSnapshot(entry, period, _state.Reservations.Values);
+                return CreateReservationSnapshot(entry, period, clock.WallClockUtc, clock.WatermarkUtc);
             }
             catch (OverflowException ex)
             {
@@ -411,6 +468,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         period.EnsureValid();
         lock (_sync)
         {
+            var clock = ObserveFinancialTime();
             if (ShouldFail(BudgetStoreFailurePoint.BeforeSnapshotConstruction))
                 throw new InvalidOperationException("Injected account snapshot construction failure.");
             if (!StringComparer.Ordinal.Equals(organizationId, _policies.TrustedOrganizationId) ||
@@ -425,8 +483,9 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 var employeeExposure = CalculateExposure(organizationId, employeeId, period, all);
                 var relevant = all.Where(x => StringComparer.Ordinal.Equals(x.Correlation.OrganizationId, organizationId) &&
                     (StringComparer.Ordinal.Equals(x.Correlation.EmployeeId, employeeId) || employeeId is null)).ToArray();
-                var snapshots = relevant.Select(x => CreateReservationSnapshot(x, period, all)).ToArray();
-                var disputes = relevant.SelectMany(x => x.Conflicts).ToArray();
+                var snapshots = relevant.Select(x => CreateReservationSnapshot(x, period, clock.WallClockUtc, clock.WatermarkUtc)).ToArray();
+                var disputes = relevant.Where(x => x.OriginalPeriod.CompareTo(period) <= 0)
+                    .SelectMany(x => x.Conflicts).ToArray();
                 var incidents = all.Where(x => StringComparer.Ordinal.Equals(x.Correlation.OrganizationId, organizationId))
                     .SelectMany(x => x.Incidents).DistinctBy(x => x.IncidentId).ToArray();
                 var resolutions = all.Where(x => StringComparer.Ordinal.Equals(x.Correlation.OrganizationId, organizationId))
@@ -436,7 +495,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 return new BudgetAccountSnapshot(organizationId, employeeId, period, "USD",
                     policy.OrganizationLimit, orgExposure, _state.OrganizationSuspended,
                     policy.EmployeeAllocations[employeeId], employeeExposure, _state.SuspendedEmployees.Contains(employeeId),
-                    snapshots, disputes, incidents, audit, resolutions);
+                    snapshots, disputes, incidents, audit, resolutions,
+                    clock.WallClockUtc, clock.WatermarkUtc, _failClosed);
             }
             catch (OverflowException ex)
             {
@@ -494,7 +554,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         catch (ArgumentException ex) { reason = ex.Message; return false; }
         if (!canonicalPolicy!.IsSynthetic || !SamePolicy(canonicalPolicy, request.BudgetPolicy))
         {
-            reason = "Caller budget-policy provenance differs from the immutable synthetic canonical policy.";
+            reason = "budget-policy-provenance-mismatch";
             return false;
         }
         if (!ValidateBound(request.MonetaryBound, correlation, now, out reason)) return false;
@@ -505,62 +565,76 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     private static bool ValidateBound(MonetaryBoundProvenance bound, PreDispatchCorrelation correlation,
         DateTimeOffset now, out string reason)
     {
-        if (bound.Policy is null || bound.CalculationInput is null || bound.CalculationResult is null ||
-            bound.VerifiedInputAssessment is null || bound.Policy.PolicyId == Guid.Empty ||
-            bound.CalculationInput.RequestId != correlation.RequestId || bound.CalculationResult.RequestId != correlation.RequestId ||
-            bound.CalculationResult.PolicyId != bound.Policy.PolicyId || bound.CalculationResult.Status != RequestCostBoundStatus.Bounded ||
-            !bound.CalculationResult.IsBounded || !StringComparer.Ordinal.Equals(bound.CalculationResult.Currency, "USD") ||
-            !StringComparer.Ordinal.Equals(bound.Policy.Currency, "USD") || !bound.Policy.BillingCoverageVerified ||
-            !StringComparer.Ordinal.Equals(bound.Policy.Provider, correlation.Provider) ||
-            !StringComparer.Ordinal.Equals(bound.Policy.Model, correlation.RequestedModel) ||
-            !StringComparer.Ordinal.Equals(bound.Policy.RequestedProcessingTier, correlation.RequestedProcessingTier) ||
-            bound.CalculationInput.Provider != bound.Policy.Provider || bound.CalculationInput.Model != bound.Policy.Model ||
-            bound.CalculationInput.RequestedProcessingTier != bound.Policy.RequestedProcessingTier ||
-            bound.CalculationInput.MaximumInputTokens != bound.VerifiedInputAssessment.MaximumInputTokens ||
-            !bound.VerifiedInputAssessment.IsVerified || !bound.CalculationInput.InputLimitVerified ||
-            !bound.CalculationInput.OutputLimitVerified || !bound.CalculationInput.AttemptLimitVerified ||
-            bound.CalculationInput.MaximumOutputTokens != bound.EnforcedMaximumOutputTokens ||
-            bound.CalculationInput.MaximumAttempts != bound.VerifiedMaximumAttempts ||
-            bound.EnforcedMaximumOutputTokens <= 0 || bound.VerifiedMaximumAttempts <= 0 ||
-            bound.CalculationInput.MaximumInputTokens is not > 0 ||
-            bound.CalculationInput.MaximumInputTokens > bound.Policy.MaximumSupportedInputTokens ||
-            bound.EnforcedMaximumOutputTokens > bound.Policy.MaximumSupportedOutputTokens ||
-            bound.VerifiedMaximumAttempts > bound.Policy.MaximumSupportedAttempts ||
-            bound.CalculationInput.RequestedAt == default ||
-            bound.CalculationInput.RequestedAt.ToUniversalTime() < correlation.RequestOccurredAtUtc.ToUniversalTime() ||
-            bound.CalculationInput.RequestedAt.ToUniversalTime() < bound.Policy.EffectiveFrom.ToUniversalTime() ||
-            bound.CalculationInput.RequestedAt.ToUniversalTime() >= bound.Policy.ExpiresAt.ToUniversalTime() ||
-            bound.CalculationInput.RequestedAt.ToUniversalTime() > now ||
-            now < bound.Policy.EffectiveFrom.ToUniversalTime() || now >= bound.Policy.ExpiresAt.ToUniversalTime() ||
-            string.IsNullOrWhiteSpace(bound.Policy.ApprovalReference) || string.IsNullOrWhiteSpace(bound.PolicyEvidenceIdentity) ||
-            string.IsNullOrWhiteSpace(bound.CoverageEvidenceReference) || bound.ConservativeBoundAmount <= 0m ||
-            bound.CalculationResult.MaximumInputCost is null || bound.CalculationResult.MaximumOutputCost is null ||
-            bound.CalculationResult.MaximumAdditionalCost is null || bound.CalculationResult.MaximumTotalCost is null ||
-            bound.CalculationResult.MaximumInputCost < 0m || bound.CalculationResult.MaximumOutputCost < 0m ||
-            bound.CalculationResult.MaximumAdditionalCost < 0m || bound.CalculationResult.MaximumTotalCost <= 0m)
+        const long maximumSupportedTokens = 1_000_000_000;
+        const int maximumSupportedAttempts = 100;
+        const decimal maximumSupportedRate = 1_000_000m;
+        var policy = bound.Policy;
+        var input = bound.CalculationInput;
+        var result = bound.CalculationResult;
+        if (policy is null || input is null || result is null || bound.VerifiedInputAssessment is null ||
+            policy.PolicyId == Guid.Empty || string.IsNullOrWhiteSpace(policy.Provider) ||
+            string.IsNullOrWhiteSpace(policy.Model) || string.IsNullOrWhiteSpace(policy.RequestedProcessingTier) ||
+            policy.Currency != "USD" || policy.MaximumSupportedInputTokens is <= 0 or > maximumSupportedTokens ||
+            policy.MaximumSupportedOutputTokens is <= 0 or > maximumSupportedTokens ||
+            policy.MaximumSupportedAttempts is <= 0 or > maximumSupportedAttempts ||
+            !IsSupportedRate(policy.MaximumInputPricePerMillionTokens, maximumSupportedRate) ||
+            !IsSupportedRate(policy.MaximumOutputPricePerMillionTokens, maximumSupportedRate) ||
+            !IsSupportedRate(policy.MaximumAdditionalCostPerAttempt, maximumSupportedRate) ||
+            !policy.BillingCoverageVerified || policy.EffectiveFrom == default || policy.ExpiresAt <= policy.EffectiveFrom ||
+            string.IsNullOrWhiteSpace(policy.ApprovalReference) ||
+            input.RequestId != correlation.RequestId || result.RequestId != correlation.RequestId ||
+            result.PolicyId != policy.PolicyId || result.Status != RequestCostBoundStatus.Bounded ||
+            !result.IsBounded || result.Reason is not null || result.Currency != "USD" ||
+            input.Provider != policy.Provider || input.Model != policy.Model ||
+            input.RequestedProcessingTier != policy.RequestedProcessingTier ||
+            !StringComparer.OrdinalIgnoreCase.Equals(policy.Provider, correlation.Provider) ||
+            policy.Model != correlation.RequestedModel || policy.RequestedProcessingTier != correlation.RequestedProcessingTier ||
+            input.MaximumInputTokens != bound.VerifiedInputAssessment.MaximumInputTokens ||
+            !bound.VerifiedInputAssessment.IsVerified || !input.InputLimitVerified ||
+            !input.OutputLimitVerified || !input.AttemptLimitVerified ||
+            input.MaximumOutputTokens != bound.EnforcedMaximumOutputTokens ||
+            input.MaximumAttempts != bound.VerifiedMaximumAttempts ||
+            input.MaximumInputTokens is not > 0 or > maximumSupportedTokens ||
+            bound.EnforcedMaximumOutputTokens is <= 0 or > maximumSupportedTokens ||
+            bound.VerifiedMaximumAttempts is <= 0 or > maximumSupportedAttempts ||
+            input.MaximumInputTokens > policy.MaximumSupportedInputTokens ||
+            bound.EnforcedMaximumOutputTokens > policy.MaximumSupportedOutputTokens ||
+            bound.VerifiedMaximumAttempts > policy.MaximumSupportedAttempts ||
+            input.RequestedAt == default || input.RequestedAt.ToUniversalTime() < correlation.RequestOccurredAtUtc.ToUniversalTime() ||
+            input.RequestedAt.ToUniversalTime() < policy.EffectiveFrom.ToUniversalTime() ||
+            input.RequestedAt.ToUniversalTime() >= policy.ExpiresAt.ToUniversalTime() ||
+            input.RequestedAt.ToUniversalTime() > now || now < policy.EffectiveFrom.ToUniversalTime() ||
+            now >= policy.ExpiresAt.ToUniversalTime() ||
+            string.IsNullOrWhiteSpace(bound.PolicyEvidenceIdentity) || string.IsNullOrWhiteSpace(bound.CoverageEvidenceReference) ||
+            bound.ConservativeBoundAmount <= 0m || result.MaximumInputCost is null || result.MaximumOutputCost is null ||
+            result.MaximumAdditionalCost is null || result.MaximumTotalCost is null ||
+            result.MaximumInputCost < 0m || result.MaximumOutputCost < 0m ||
+            result.MaximumAdditionalCost < 0m || result.MaximumTotalCost <= 0m)
         {
-            reason = "Monetary-bound evidence is missing, unverified, unsupported, or inconsistent.";
+            reason = "bound-provenance-invalid";
             return false;
         }
         try
         {
-            var componentTotal = checked(bound.CalculationResult.MaximumInputCost.Value +
-                bound.CalculationResult.MaximumOutputCost.Value + bound.CalculationResult.MaximumAdditionalCost.Value);
-            if (componentTotal != bound.CalculationResult.MaximumTotalCost.Value ||
-                bound.ConservativeBoundAmount != bound.CalculationResult.MaximumTotalCost.Value)
+            var componentTotal = checked(result.MaximumInputCost.Value + result.MaximumOutputCost.Value +
+                result.MaximumAdditionalCost.Value);
+            if (componentTotal != result.MaximumTotalCost.Value || bound.ConservativeBoundAmount != result.MaximumTotalCost.Value)
             {
-                reason = "Bound amount does not equal the checked calculator result components.";
+                reason = "bound-total-inconsistent";
                 return false;
             }
         }
         catch (OverflowException)
         {
-            reason = "Bound evidence component arithmetic overflowed.";
+            reason = "bound-component-overflow";
             return false;
         }
         reason = string.Empty;
         return true;
     }
+
+    private static bool IsSupportedRate(decimal value, decimal maximum) =>
+        value >= 0m && value <= maximum && decimal.Round(value, 6) == value;
 
     private static bool SamePolicy(BudgetPolicyApprovalProvenance canonical, BudgetPolicyApprovalProvenance supplied)
     {
@@ -579,15 +653,41 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             canonical.EmployeeAllocations.All(x => supplied.EmployeeAllocations.TryGetValue(x.Key, out var value) && value == x.Value);
     }
 
-    private bool IsValidConsumption(ReservationEntry entry, AuthorizationConsumptionEvidence evidence, DateTimeOffset now)
+    private static bool TryValidateConsumption(ReservationEntry entry, AuthorizationConsumptionEvidence evidence,
+        DateTimeOffset now, out string reason)
     {
         try { evidence.EnsureValid(); }
-        catch (InvalidOperationException) { return false; }
-        return evidence.RequestId == entry.Correlation.RequestId && evidence.ReservationId == entry.ReservationId &&
-            evidence.AgentName == entry.Correlation.RegisteredAgentKey && evidence.Provider == entry.Correlation.Provider &&
-            evidence.Model == entry.Correlation.RequestedModel && evidence.ProcessingTier == entry.Correlation.RequestedProcessingTier &&
-            evidence.IssuedAtUtc.ToUniversalTime() <= evidence.ConsumedAtUtc.ToUniversalTime() &&
-            evidence.ConsumedAtUtc.ToUniversalTime() <= now && now < evidence.ExpiresAtUtc.ToUniversalTime();
+        catch (InvalidOperationException) { reason = "authorization-consumption-malformed"; return false; }
+        if (evidence.RequestId != entry.Correlation.RequestId || evidence.ReservationId != entry.ReservationId ||
+            evidence.AgentName != entry.Correlation.RegisteredAgentKey || evidence.Provider != entry.Correlation.Provider ||
+            evidence.Model != entry.Correlation.RequestedModel || evidence.ProcessingTier != entry.Correlation.RequestedProcessingTier)
+        {
+            reason = "authorization-consumption-scope-mismatch";
+            return false;
+        }
+        if (evidence.IssuedAtUtc.ToUniversalTime() > evidence.ConsumedAtUtc.ToUniversalTime())
+        {
+            reason = "authorization-consumption-before-issuance";
+            return false;
+        }
+        if (entry.Correlation.AdmittedAtUtc.ToUniversalTime() > evidence.ConsumedAtUtc.ToUniversalTime())
+        {
+            reason = "authorization-consumption-before-reservation";
+            return false;
+        }
+        if (evidence.ConsumedAtUtc.ToUniversalTime() > now)
+        {
+            reason = "authorization-consumption-future-dated";
+            return false;
+        }
+        if (evidence.ConsumedAtUtc.ToUniversalTime() >= evidence.ExpiresAtUtc.ToUniversalTime() ||
+            now >= evidence.ExpiresAtUtc.ToUniversalTime())
+        {
+            reason = "authorization-consumption-expired";
+            return false;
+        }
+        reason = string.Empty;
+        return true;
     }
 
     private static AuthorizationConsumptionEvidence NormalizeConsumption(AuthorizationConsumptionEvidence evidence) => evidence with
@@ -602,10 +702,12 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         evidence.AgentName == entry.Correlation.RegisteredAgentKey && evidence.Provider == entry.Correlation.Provider &&
         evidence.Model == entry.Correlation.RequestedModel && evidence.ProcessingTier == entry.Correlation.RequestedProcessingTier;
 
-    private bool MatchesSettlementCorrelation(ReservationEntry entry, BudgetSettlementEvidence evidence, out string reason)
+    private bool MatchesSettlementCorrelation(ReservationEntry entry, BudgetSettlementEvidence evidence,
+        DateTimeOffset effectiveNowUtc, out string reason)
     {
         var usage = evidence.OriginalUsageRecord;
         var actual = evidence.ActualRecord;
+        var requestedRegion = entry.Correlation.RequestedRegion;
         if (evidence.RequestId != entry.Correlation.RequestId || evidence.ReservationId != entry.ReservationId ||
             usage.RequestId != entry.Correlation.RequestId || actual.RequestId != entry.Correlation.RequestId ||
             usage.ExecutionId != entry.Correlation.ExecutionId || actual.ExecutionId != entry.Correlation.ExecutionId ||
@@ -618,11 +720,24 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             usage.EmployeeIdentity != entry.Correlation.EmployeeId || usage.OrganizationIdentity != entry.Correlation.OrganizationId ||
             actual.EmployeeIdentity != entry.Correlation.EmployeeId || actual.OrganizationIdentity != entry.Correlation.OrganizationId ||
             usage.StartedAt.ToUniversalTime() != entry.Correlation.RequestOccurredAtUtc.ToUniversalTime() ||
+            usage.StartedAt == default || usage.CompletedAt == default || usage.CompletedAt < usage.StartedAt ||
+            usage.Duration < TimeSpan.Zero || actual.CalculatedAt == default || actual.CalculatedAt < usage.CompletedAt ||
+            actual.CalculatedAt.ToUniversalTime() > effectiveNowUtc ||
+            (requestedRegion is not null && (string.IsNullOrWhiteSpace(usage.PricingRegion) ||
+                !StringComparer.Ordinal.Equals(requestedRegion, usage.PricingRegion))) ||
+            (requestedRegion is not null && !StringComparer.Ordinal.Equals(requestedRegion, actual.PricingRegion)) ||
+            !StringComparer.Ordinal.Equals(usage.PricingRegion, actual.PricingRegion) ||
             !StringComparer.Ordinal.Equals(usage.Currency, "USD") ||
             !FinancialUsageCostRecordValidator.MatchesUsage(usage, actual, out _) ||
             !FinancialUsageCostRecordValidator.TryValidate(actual, out _))
         {
-            reason = "Settlement identity does not match the immutable original request correlation.";
+            reason = "settlement-correlation-or-chronology-invalid";
+            return false;
+        }
+        if (entry.Consumption is { } consumption &&
+            consumption.ConsumedAtUtc.ToUniversalTime() > usage.CompletedAt.ToUniversalTime())
+        {
+            reason = "settlement-predates-authorization-lifecycle";
             return false;
         }
         reason = string.Empty;
@@ -633,10 +748,10 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         DateTimeOffset now, out string reason)
     {
         var actual = evidence.ActualRecord;
-        if (!MatchesSettlementCorrelation(entry, evidence, out reason)) return false;
+        if (!MatchesSettlementCorrelation(entry, evidence, now, out reason)) return false;
         if (!IsSafeEvidenceReference(evidence.EvidenceReference) || string.IsNullOrWhiteSpace(evidence.PricingSnapshotIdentity) ||
-            evidence.CalculatedAtUtc == default || evidence.CalculatedAtUtc.ToUniversalTime() > now ||
-            evidence.Currency != "USD" || actual.Currency != evidence.Currency || actual.PricingId is null ||
+            evidence.CalculatedAtUtc == default || evidence.CalculatedAtUtc.ToUniversalTime() < evidence.OriginalUsageRecord.CompletedAt.ToUniversalTime() ||
+            evidence.CalculatedAtUtc.ToUniversalTime() > now || evidence.Currency != "USD" || actual.Currency != evidence.Currency || actual.PricingId is null ||
             !StringComparer.OrdinalIgnoreCase.Equals(evidence.PricingSnapshotIdentity, actual.PricingId.Value.ToString("D")) ||
             !StringComparer.Ordinal.Equals(evidence.ValidatedFinancialStatus, actual.Status.ToString()) ||
             evidence.CalculatedAtUtc.ToUniversalTime() != actual.CalculatedAt.ToUniversalTime())
@@ -690,10 +805,17 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     {
         var reference = string.IsNullOrWhiteSpace(evidence.EvidenceReference) ? "conflicting-evidence" : evidence.EvidenceReference;
         var dedupe = CreateConflictIdentity(evidence);
-        if (entry.Conflicts.Any(x => x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true))
-            return new(BudgetSettlementDisposition.IdenticalDuplicate, evidence.RequestId, entry.ReservationId,
-                entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), entry.Conflicts[0].IncidentId,
+        var priorConflict = entry.Conflicts.FirstOrDefault(x =>
+            x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true);
+        if (priorConflict is not null)
+        {
+            var replay = new BudgetSettlementResult(BudgetSettlementDisposition.EquivalentConflictReplay,
+                evidence.RequestId, entry.ReservationId, entry.AcceptedActual?.AuthoritativeTotal,
+                GetDisputeProtection(entry), priorConflict.IncidentId,
                 "Equivalent conflict evidence was already retained.");
+            return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
+                "equivalent-conflict-replay", "conflict-replay", replay);
+        }
         try
         {
             if (ShouldFail(BudgetStoreFailurePoint.DuringConflictPreparation))
@@ -706,7 +828,10 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             var incident = existingIncident ?? new BudgetFinancialIncident(Guid.NewGuid(), entry.ReservationId,
                 entry.Correlation.RequestId, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId,
                 "SettlementConflict", dedupe, now, true, true, true);
-            var conflictCandidates = entry.UnacceptedEvidence.Append(evidence).ToArray();
+            var conflictCandidates = entry.UnacceptedEvidence.Any(x =>
+                x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord))
+                ? entry.UnacceptedEvidence.ToArray()
+                : entry.UnacceptedEvidence.Append(evidence).ToArray();
             var conflicts = conflictCandidates.Select(candidate => new SettlementConflictEvidence(Guid.NewGuid(),
                 entry.ReservationId, entry.Correlation.RequestId, entry.AcceptedActual, candidate.ActualRecord,
                 IsSafeEvidenceReference(candidate.EvidenceReference) ? candidate.EvidenceReference : reference, now,
@@ -734,7 +859,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SpendingSuspended, updated.Status,
                 updated.Status, now, "SpendingSuspended", entry.AcceptedActual?.AuthoritativeTotal,
                 incident.IncidentId, reference, dispute));
-            if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation))
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
+                ShouldFail(BudgetStoreFailurePoint.BeforeConflictAuditPreparation))
                 throw new InvalidOperationException("Injected conflict audit preparation failure.");
             foreach (var auditEvent in next.Audit.Skip(_state.Audit.Count)) auditEvent.EnsureValid();
             if (ShouldFail(BudgetStoreFailurePoint.BeforeSettlementPublication))
@@ -813,6 +939,9 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             if (result is BudgetReservationResult reservation)
                 return (T)(object)new BudgetReservationResult(BudgetReservationDisposition.OperationalFailure,
                     null, reservation.ReservationId, "Audit preparation failed; financial state unchanged.");
+            if (result is BudgetSettlementResult settlement)
+                return (T)(object)(settlement with { Disposition = BudgetSettlementDisposition.OperationalFailure,
+                    Reason = "Audit preparation failed; financial state unchanged." });
         }
         return result;
     }
@@ -820,7 +949,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     private BudgetOperationResult RecordOperationRejection(ReservationEntry entry, DateTimeOffset now,
         string reason, BudgetOperationDisposition disposition)
     {
-        return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation, reason,
+        return AppendExistingAudit(entry, now, BudgetAuditEventKind.OperationRejected, reason,
             "rejected-operation", new BudgetOperationResult(disposition, entry.Correlation.RequestId, entry.ReservationId, reason));
     }
 
@@ -846,9 +975,29 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         return new DispatchAuthorizationResult(disposition, owner.ReservationId, owner.RequestId, now, reason);
     }
 
-    private static BudgetSettlementResult SettlementRejected(Guid requestId, Guid reservationId, string reason) =>
-        new(BudgetSettlementDisposition.Rejected, requestId,
-            reservationId == Guid.Empty ? null : reservationId, null, 0m, null, reason);
+    private BudgetSettlementResult SettlementRejected(Guid requestId, Guid reservationId,
+        ReservationEntry? entry, DateTimeOffset now, string reason)
+    {
+        var result = new BudgetSettlementResult(BudgetSettlementDisposition.Rejected, requestId,
+            reservationId == Guid.Empty ? null : reservationId, null, entry is null ? 0m : GetDisputeProtection(entry),
+            entry?.Incidents.FirstOrDefault()?.IncidentId, reason);
+        if (entry is not null)
+            return AppendExistingAudit(entry, now, BudgetAuditEventKind.OperationRejected,
+                "settlement-evidence-rejected", "rejected-settlement-evidence", result);
+        if (requestId == Guid.Empty) return result;
+        try
+        {
+            if (!AppendUncorrelatedAudit(requestId, now, "settlement-identity-rejected"))
+                return result with { Disposition = BudgetSettlementDisposition.OperationalFailure,
+                    Reason = "Settlement rejection audit preparation failed; no financial state changed." };
+        }
+        catch (InvalidOperationException)
+        {
+            return result with { Disposition = BudgetSettlementDisposition.OperationalFailure,
+                Reason = "Settlement rejection audit preparation failed; no financial state changed." };
+        }
+        return result;
+    }
 
     private bool TryGetOwned(BudgetReservationHandle owner, out ReservationEntry entry)
     {
@@ -869,22 +1018,35 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         return token;
     }
 
-    private static bool IsEquivalentRequest(ReservationEntry existing, BudgetReservationRequest request,
-        BudgetPolicyApprovalProvenance canonicalPolicy)
+    private static bool IsEquivalentRequest(ReservationEntry existing, BudgetReservationRequest request)
     {
-        var c = request.Correlation;
-        var old = existing.Correlation;
-        return old.RequestId == c.RequestId && old.ExecutionId == c.ExecutionId && old.AssignmentId == c.AssignmentId &&
-            old.OrganizationId == c.OrganizationId && old.EmployeeId == c.EmployeeId &&
-            old.RegisteredAgentKey == c.RegisteredAgentKey && old.Provider == c.Provider &&
-            old.RequestedModel == c.RequestedModel && old.RequestedProcessingTier == c.RequestedProcessingTier &&
-            old.RequestedRegion == c.RequestedRegion && old.Currency == c.Currency &&
-            old.RequestOccurredAtUtc.ToUniversalTime() == c.RequestOccurredAtUtc.ToUniversalTime() &&
-            existing.OriginalPeriod == request.Period && existing.BudgetPolicy.PolicyId == canonicalPolicy.PolicyId &&
-            existing.MonetaryBound.Policy.PolicyId == request.MonetaryBound.Policy.PolicyId &&
-            existing.MonetaryBound.ConservativeBoundAmount == request.MonetaryBound.ConservativeBoundAmount &&
-            existing.MonetaryBound.CalculationResult == request.MonetaryBound.CalculationResult;
+        if (request.Correlation is null || request.BudgetPolicy is null || request.MonetaryBound is null ||
+            request.MonetaryBound.Policy is null || request.MonetaryBound.CalculationInput is null ||
+            request.MonetaryBound.CalculationResult is null || request.MonetaryBound.VerifiedInputAssessment is null)
+            return false;
+        var incoming = request.Correlation;
+        var original = existing.Correlation;
+        var bound = request.MonetaryBound;
+        var retainedBound = existing.MonetaryBound;
+        return original.RequestId == incoming.RequestId && original.ExecutionId == incoming.ExecutionId &&
+            original.AssignmentId == incoming.AssignmentId && original.OrganizationId == incoming.OrganizationId &&
+            original.EmployeeId == incoming.EmployeeId && original.RegisteredAgentKey == incoming.RegisteredAgentKey &&
+            original.Provider == incoming.Provider && original.RequestedModel == incoming.RequestedModel &&
+            original.RequestedProcessingTier == incoming.RequestedProcessingTier && original.RequestedRegion == incoming.RequestedRegion &&
+            original.Currency == incoming.Currency && SameInstant(original.RequestOccurredAtUtc, incoming.RequestOccurredAtUtc) &&
+            existing.OriginalPeriod == request.Period && SamePolicy(existing.BudgetPolicy, request.BudgetPolicy) &&
+            retainedBound.Policy == bound.Policy && retainedBound.CalculationInput == bound.CalculationInput &&
+            retainedBound.CalculationResult == bound.CalculationResult &&
+            retainedBound.VerifiedInputAssessment == bound.VerifiedInputAssessment &&
+            retainedBound.EnforcedMaximumOutputTokens == bound.EnforcedMaximumOutputTokens &&
+            retainedBound.VerifiedMaximumAttempts == bound.VerifiedMaximumAttempts &&
+            retainedBound.PolicyEvidenceIdentity == bound.PolicyEvidenceIdentity &&
+            retainedBound.CoverageEvidenceReference == bound.CoverageEvidenceReference &&
+            retainedBound.ConservativeBoundAmount == bound.ConservativeBoundAmount;
     }
+
+    private static bool SameInstant(DateTimeOffset left, DateTimeOffset right) =>
+        left != default && right != default && left.ToUniversalTime() == right.ToUniversalTime();
 
     private static FinancialExposureComponents CalculateExposure(string organizationId, string? employeeId,
         BudgetPeriod period, IEnumerable<ReservationEntry> entries)
@@ -900,11 +1062,12 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                     entry.OriginalPeriod == period)
                     settled += accepted.AuthoritativeTotal;
 
-                if (entry.Conflicts.Count > 0)
+                if (entry.Conflicts.Count > 0 && entry.OriginalPeriod.CompareTo(period) <= 0)
                 {
                     dispute += GetDisputeProtection(entry);
                     continue;
                 }
+                if (entry.Conflicts.Count > 0) continue;
                 if (entry.Status is not (BudgetReservationStatus.Reserved or BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved)) continue;
                 if (entry.OriginalPeriod == period) current += entry.MonetaryBound.ConservativeBoundAmount;
                 else if (entry.OriginalPeriod.CompareTo(period) < 0) carry += entry.MonetaryBound.ConservativeBoundAmount;
@@ -917,17 +1080,17 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         entry.Conflicts.Count == 0 ? 0m : entry.Conflicts.Max(x => x.DisputedProtectionAmount);
 
     private static BudgetReservationSnapshot CreateReservationSnapshot(ReservationEntry entry,
-        BudgetPeriod evaluationPeriod, IEnumerable<ReservationEntry> all)
+        BudgetPeriod evaluationPeriod, DateTimeOffset wallClockUtc, DateTimeOffset watermarkUtc)
     {
-        var dispute = GetDisputeProtection(entry);
+        var dispute = entry.OriginalPeriod.CompareTo(evaluationPeriod) <= 0 ? GetDisputeProtection(entry) : 0m;
         var active = dispute == 0m && entry.Status is BudgetReservationStatus.Reserved or BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved;
         var current = active && entry.OriginalPeriod == evaluationPeriod ? entry.MonetaryBound.ConservativeBoundAmount : 0m;
         var carry = active && entry.OriginalPeriod.CompareTo(evaluationPeriod) < 0 ? entry.MonetaryBound.ConservativeBoundAmount : 0m;
-        var incidents = entry.Incidents;
         return new BudgetReservationSnapshot(entry.ReservationId, entry.Correlation, entry.OriginalPeriod,
             evaluationPeriod, entry.BudgetPolicy, entry.MonetaryBound, entry.Status, entry.Consumption,
             entry.Observations, entry.AcceptedActual, current, carry, dispute,
-            entry.Conflicts, incidents, entry.Resolutions);
+            entry.Conflicts, entry.Incidents, entry.Resolutions, entry.UnacceptedEvidence,
+            wallClockUtc, watermarkUtc);
     }
 
     private static BudgetAuditEvent CreateAudit(ReservationEntry entry, BudgetAuditEventKind kind,
@@ -951,7 +1114,41 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         entry.Correlation.RequestId, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId,
         kind, evidenceIdentity, now, true, true, true);
 
+    private bool AppendUncorrelatedAudit(Guid requestId, DateTimeOffset now, string reason)
+    {
+        if (requestId == Guid.Empty) return false;
+        try
+        {
+            var next = new StoreState(_state);
+            next.Audit.Add(new BudgetAuditEvent(EventId: Guid.NewGuid(), Kind: BudgetAuditEventKind.OperationRejected,
+                RequestId: requestId, ReservationId: null, ExecutionId: null, AssignmentId: null,
+                OrganizationId: null, EmployeeId: null, RegisteredAgentKey: null, Provider: null,
+                RequestedModel: null, RequestedProcessingTier: null, Currency: null, OriginalPeriod: null,
+                BudgetPolicyId: null, BudgetApprovalReference: null, MonetaryBoundPolicyId: null,
+                MonetaryBoundApprovalReference: null, ReservedAmount: null, SettledAmount: null,
+                DisputeExposure: null, IncidentId: null, PreviousState: null, ResultingState: null,
+                OccurredAtUtc: now, ReasonOrDisposition: reason, EvidenceReference: "rejected-operation"));
+            next.Audit[^1].EnsureValid();
+            _state = next;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private bool ShouldFail(BudgetStoreFailurePoint point) => _failurePoints.Remove(point);
+
+    private FinancialClockObservation ObserveFinancialTime()
+    {
+        var wallClockUtc = _timeProvider.GetUtcNow().ToUniversalTime();
+        var regressed = _financialTimeWatermarkUtc is { } watermark && wallClockUtc < watermark;
+        // Observe time independently of candidate publication so rejected mutations cannot forget it.
+        if (!regressed) _financialTimeWatermarkUtc = wallClockUtc;
+        var effectiveUtc = _financialTimeWatermarkUtc ?? wallClockUtc;
+        return new FinancialClockObservation(wallClockUtc, effectiveUtc, effectiveUtc, regressed);
+    }
 
     private void ValidateCandidateExposure(StoreState candidate, string organizationId,
         string employeeId, BudgetPeriod period)
@@ -968,41 +1165,84 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
     private void ProtectAfterCriticalFailure(ReservationEntry entry, DateTimeOffset now,
         string? evidenceReference, string reason, BudgetSettlementEvidence? candidateEvidence = null)
     {
-        var identity = string.IsNullOrWhiteSpace(evidenceReference) ? reason : evidenceReference;
+        var identity = IsSafeEvidenceReference(evidenceReference) ? evidenceReference! : reason;
         var existing = entry.Incidents.FirstOrDefault(x => x.Kind == "OperationalControlFailure" && x.EvidenceIdentity == identity);
         var unaccepted = entry.UnacceptedEvidence;
-        if (entry.AcceptedActual is null && candidateEvidence is not null &&
+        if (candidateEvidence is not null &&
             !unaccepted.Any(x => x.ActualRecord.IsFinanciallyEquivalentTo(candidateEvidence.ActualRecord)))
             unaccepted = unaccepted.Append(candidateEvidence).ToArray();
-        if (existing is not null)
-        {
-            var protectedState = new StoreState(_state);
-            protectedState.Reservations[entry.Correlation.RequestId] = entry with { UnacceptedEvidence = unaccepted };
-            protectedState.OrganizationSuspended = true;
-            protectedState.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
-            _state = protectedState;
-            return;
-        }
-        var incident = new BudgetFinancialIncident(Guid.NewGuid(), entry.ReservationId,
+        var incident = existing ?? new BudgetFinancialIncident(Guid.NewGuid(), entry.ReservationId,
             entry.Correlation.RequestId, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId,
             "OperationalControlFailure", identity, now, true, true, true);
-        var next = new StoreState(_state);
-        var updated = entry with { Incidents = entry.Incidents.Append(incident).ToArray(), UnacceptedEvidence = unaccepted };
-        next.Reservations[entry.Correlation.RequestId] = updated;
-        next.OrganizationSuspended = true;
-        next.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
-        var auditReference = IsSafeEvidenceReference(evidenceReference) ? evidenceReference : "operational-control-failure";
-        next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.FinancialIncident, entry.Status,
-            entry.Status, now, "OperationalControlFailure", null, incident.IncidentId, auditReference));
-        next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SpendingSuspended, entry.Status,
-            entry.Status, now, "SpendingSuspended", null, incident.IncidentId, auditReference));
-        next.Audit[^2].EnsureValid();
-        next.Audit[^1].EnsureValid();
-        _state = next;
+        try
+        {
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalProtectionPreparation))
+                throw new InvalidOperationException("Injected critical-protection preparation failure.");
+            var updated = entry with
+            {
+                Incidents = existing is null ? entry.Incidents.Append(incident).ToArray() : entry.Incidents,
+                UnacceptedEvidence = unaccepted
+            };
+            var next = new StoreState(_state);
+            next.Reservations[entry.Correlation.RequestId] = updated;
+            next.OrganizationSuspended = true;
+            next.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
+            if (existing is null)
+            {
+                var auditReference = IsSafeEvidenceReference(evidenceReference) ? evidenceReference : "operational-control-failure";
+                next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.FinancialIncident, entry.Status,
+                    entry.Status, now, "OperationalControlFailure", null, incident.IncidentId, auditReference));
+                next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SpendingSuspended, entry.Status,
+                    entry.Status, now, "SpendingSuspended", null, incident.IncidentId, auditReference));
+                next.Audit[^2].EnsureValid();
+                next.Audit[^1].EnsureValid();
+            }
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalProtectionPublication))
+                throw new InvalidOperationException("Injected critical-protection publication failure.");
+            _state = next;
+        }
+        catch (InvalidOperationException)
+        {
+            _failClosed = true;
+            _state.OrganizationSuspended = true;
+            _state.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
+            var alreadyRecorded = entry.Incidents.Any(x => x.IncidentId == incident.IncidentId);
+            var fallbackIncident = alreadyRecorded ? entry.Incidents : entry.Incidents.Append(incident).ToArray();
+            _state.Reservations[entry.Correlation.RequestId] = entry with
+            {
+                Incidents = fallbackIncident,
+                UnacceptedEvidence = unaccepted
+            };
+            if (!alreadyRecorded)
+            {
+                var auditReference = IsSafeEvidenceReference(evidenceReference) ? evidenceReference : "operational-control-failure";
+                _state.Audit.Add(CreateAudit(entry with { Incidents = fallbackIncident, UnacceptedEvidence = unaccepted },
+                    BudgetAuditEventKind.FinancialIncident, entry.Status, entry.Status, now,
+                    "OperationalControlFailure", null, incident.IncidentId, auditReference));
+                _state.Audit.Add(CreateAudit(entry with { Incidents = fallbackIncident, UnacceptedEvidence = unaccepted },
+                    BudgetAuditEventKind.SpendingSuspended, entry.Status, entry.Status, now,
+                    "SpendingSuspended", null, incident.IncidentId, auditReference));
+                _state.Audit[^2].EnsureValid();
+                _state.Audit[^1].EnsureValid();
+            }
+        }
     }
 
-    private static bool IsSafeEvidenceReference(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= 256 && !value.Any(char.IsControl);
+    private static bool IsSafeEvidenceReference(string? value) => IsSafeEvidenceReference(value, null);
+
+    private static bool IsSafeEvidenceReference(string? value, Guid? privateOwnerToken) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= 256 &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || "-_.:/#@".Contains(character)) &&
+        (privateOwnerToken is null ||
+            (!value.Contains(privateOwnerToken.Value.ToString("N"), StringComparison.OrdinalIgnoreCase) &&
+             !value.Contains(privateOwnerToken.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsSafeReasonCode(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= 80 &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    private readonly record struct FinancialClockObservation(DateTimeOffset WallClockUtc,
+        DateTimeOffset EffectiveUtc, DateTimeOffset WatermarkUtc, bool Regressed);
 
     private static string CreateConflictIdentity(BudgetSettlementEvidence evidence)
     {
@@ -1029,13 +1269,11 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             Audit = new List<BudgetAuditEvent>(source.Audit);
             SuspendedEmployees = new HashSet<string>(source.SuspendedEmployees, StringComparer.Ordinal);
             OrganizationSuspended = source.OrganizationSuspended;
-            LatestAdmissionAtUtc = source.LatestAdmissionAtUtc;
         }
 
         public Dictionary<Guid, ReservationEntry> Reservations { get; } = [];
         public List<BudgetAuditEvent> Audit { get; } = [];
         public HashSet<string> SuspendedEmployees { get; } = new(StringComparer.Ordinal);
         public bool OrganizationSuspended { get; set; }
-        public DateTimeOffset? LatestAdmissionAtUtc { get; set; }
     }
 }

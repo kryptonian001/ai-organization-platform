@@ -71,6 +71,7 @@ public sealed class BudgetStoreFailureTests
         Assert.Null(reservation.AcceptedActual);
         Assert.Equal(data.BoundAmount, reservation.CurrentOutstanding);
         Assert.Empty(reservation.Conflicts);
+        Assert.Contains(reservation.UnacceptedSettlementEvidence, x => x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord));
         Assert.Contains(reservation.Incidents, x => x.Kind == "OperationalControlFailure");
 
         var snapshot = store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
@@ -79,6 +80,35 @@ public sealed class BudgetStoreFailureTests
         Assert.True(snapshot.OrganizationSuspended);
         Assert.True(snapshot.EmployeeSuspended);
         Assert.DoesNotContain(snapshot.Audit, x => x.Kind == BudgetAuditEventKind.ActualSettlement);
+    }
+
+    [Fact]
+    public void FailedInBoundSettlementRetainsCandidateUntilSuccessfulRetry()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var store = CreateFaultedStore(data, BudgetStoreFailurePoint.BeforeSettlementPublication);
+        var owner = BudgetSettlementStoreTests.DispatchWithStore(data, store);
+        var evidence = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.0005m, "in-bound-publication-failure", store: store);
+
+        var failed = store.Settle(evidence);
+
+        Assert.Equal(BudgetSettlementDisposition.OperationalFailure, failed.Disposition);
+        Assert.False(failed.Settled);
+        var pending = store.FindByRequestId(owner.RequestId)!;
+        Assert.Null(pending.AcceptedActual);
+        Assert.Single(pending.UnacceptedSettlementEvidence);
+        Assert.True(pending.UnacceptedSettlementEvidence[0].ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord));
+        Assert.Equal(data.BoundAmount, pending.CurrentOutstanding);
+        Assert.Contains(pending.Incidents, x => x.Kind == "OperationalControlFailure");
+
+        var retried = store.Settle(evidence);
+        Assert.Equal(BudgetSettlementDisposition.Settled, retried.Disposition);
+        var committed = store.FindByRequestId(owner.RequestId)!;
+        Assert.Equal(0.0005m, committed.AcceptedActual!.AuthoritativeTotal);
+        Assert.Empty(committed.UnacceptedSettlementEvidence);
+        Assert.Equal(0.0005m, store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.SettledAmount);
     }
 
     [Fact]
@@ -116,7 +146,7 @@ public sealed class BudgetStoreFailureTests
             CalculatedAtUtc = data.Clock.GetUtcNow().AddSeconds(-1),
             ActualRecord = competing.ActualRecord with { CalculatedAt = data.Clock.GetUtcNow().AddSeconds(-1) }
         };
-        Assert.Equal(BudgetSettlementDisposition.IdenticalDuplicate, store.Settle(replay).Disposition);
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, store.Settle(replay).Disposition);
         Assert.Equal(0.0015m, store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period)
             .EmployeeExposure.DisputeExposure);
     }
@@ -141,12 +171,123 @@ public sealed class BudgetStoreFailureTests
         Assert.Equal(0.0005m, reservation.AcceptedActual!.AuthoritativeTotal);
         Assert.Empty(reservation.Conflicts);
         Assert.Equal(0m, reservation.DisputeExposure);
+        Assert.Contains(reservation.UnacceptedSettlementEvidence, x => x.ActualRecord.IsFinanciallyEquivalentTo(competitor.ActualRecord));
         Assert.Contains(reservation.Incidents, x => x.Kind == "OperationalControlFailure");
         var account = store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
         Assert.Equal(0.0005m, account.EmployeeExposure.SettledAmount);
         Assert.Equal(0m, account.EmployeeExposure.DisputeExposure);
         Assert.True(account.EmployeeSuspended);
         Assert.DoesNotContain(account.Audit, x => x.Kind == BudgetAuditEventKind.SettlementConflict);
+        Assert.Contains(reservation.UnacceptedSettlementEvidence, x =>
+            x.ActualRecord.IsFinanciallyEquivalentTo(competitor.ActualRecord));
+
+        var retry = store.Settle(competitor);
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, retry.Disposition);
+        var afterRetry = store.FindByRequestId(owner.RequestId)!;
+        Assert.Single(afterRetry.Conflicts);
+        Assert.Empty(afterRetry.UnacceptedSettlementEvidence);
+        Assert.Equal(0.0005m, afterRetry.AcceptedActual!.AuthoritativeTotal);
+        Assert.Equal(0.0015m, afterRetry.DisputeExposure);
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, store.Settle(competitor).Disposition);
+        Assert.Single(store.FindByRequestId(owner.RequestId)!.Conflicts);
+    }
+
+    [Theory]
+    [InlineData(nameof(BudgetStoreFailurePoint.BeforeCriticalProtectionPreparation))]
+    [InlineData(nameof(BudgetStoreFailurePoint.BeforeCriticalProtectionPublication))]
+    public void CriticalProtectionFailureStillRetainsCandidateAndLatchesFailClosed(string failurePoint)
+    {
+        var point = Enum.Parse<BudgetStoreFailurePoint>(failurePoint);
+        var data = new BudgetReservationStoreTestData();
+        var store = new InMemoryBudgetReservationStore(data.PolicyCollection, data.Clock,
+            new HashSet<BudgetStoreFailurePoint> { BudgetStoreFailurePoint.BeforeSettlementPublication, point });
+        var owner = BudgetSettlementStoreTests.DispatchWithStore(data, store);
+        var evidence = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.0015m, $"protection-{point}", store: store);
+
+        var failed = store.Settle(evidence);
+
+        Assert.Equal(BudgetSettlementDisposition.OperationalFailure, failed.Disposition);
+        Assert.False(failed.Settled);
+        var reservation = store.FindByRequestId(owner.RequestId)!;
+        Assert.Null(reservation.AcceptedActual);
+        Assert.Single(reservation.UnacceptedSettlementEvidence);
+        Assert.True(reservation.UnacceptedSettlementEvidence[0].ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord));
+        Assert.Contains(reservation.Incidents, x => x.Kind == "OperationalControlFailure");
+        var snapshot = store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.True(snapshot.FailClosed);
+        Assert.True(snapshot.OrganizationSuspended);
+        Assert.True(snapshot.EmployeeSuspended);
+        Assert.Equal(data.BoundAmount, snapshot.EmployeeExposure.CurrentOutstanding);
+
+        var retry = store.Settle(evidence);
+        Assert.Equal(BudgetSettlementDisposition.OverBoundIncident, retry.Disposition);
+        var accepted = store.FindByRequestId(owner.RequestId)!;
+        Assert.NotNull(accepted.AcceptedActual);
+        Assert.Empty(accepted.UnacceptedSettlementEvidence);
+        Assert.Equal(0.0015m, store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.SettledAmount);
+        Assert.Equal(BudgetSettlementDisposition.IdenticalDuplicate, store.Settle(evidence).Disposition);
+    }
+
+    [Fact]
+    public void OwnerCapabilityNeverAppearsInEvidenceOrAuditReferences()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var store = data.Store;
+        var owner = Assert.IsType<BudgetReservationHandle>(store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var leakedReference = $"owner-{owner.OwnerToken:N}";
+        var release = store.ReleaseConfirmedNoDispatch(owner, leakedReference);
+        Assert.Equal(BudgetOperationDisposition.Rejected, release.Disposition);
+        Assert.Equal(BudgetReservationStatus.Reserved, store.FindByRequestId(owner.RequestId)!.Status);
+
+        Assert.True(store.RecordAuthorizationConsumption(owner, data.CreateConsumption(owner)));
+        Assert.True(store.AuthorizeFirstDispatch(owner).MayTransmit);
+        data.Clock.Advance(TimeSpan.FromSeconds(5));
+        var unsafeSettlement = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.0005m, leakedReference);
+        var rejectedSettlement = store.Settle(unsafeSettlement);
+        Assert.Equal(BudgetSettlementDisposition.Rejected, rejectedSettlement.Disposition);
+        Assert.Equal("settlement-evidence-reference-invalid", rejectedSettlement.Reason);
+        var snapshot = store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.DoesNotContain(snapshot.Audit, audit => audit.EvidenceReference?.Contains(
+            owner.OwnerToken.ToString("N"), StringComparison.OrdinalIgnoreCase) == true);
+        Assert.DoesNotContain(snapshot.Disputes, dispute => dispute.ConflictingEvidenceReference?.Contains(
+            owner.OwnerToken.ToString("N"), StringComparison.OrdinalIgnoreCase) == true);
+        Assert.Empty(snapshot.Reservations.Single().UnacceptedSettlementEvidence);
+        Assert.Equal(data.BoundAmount, snapshot.EmployeeExposure.CurrentOutstanding);
+        Assert.All(snapshot.Audit, audit => audit.EnsureValid());
+    }
+
+    [Fact]
+    public void AuditClassifiesRejectedOperationsWithoutInventingLifecycleTransitions()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var beforeDispatch = data.Store.AuthorizeFirstDispatch(owner);
+        Assert.Equal(DispatchDisposition.AuthorizationNotConsumed, beforeDispatch.Disposition);
+        Assert.False(data.Store.RecordAuthorizationConsumption(owner,
+            data.CreateConsumption(owner, issued: data.Clock.GetUtcNow().AddSeconds(1))));
+        var conflictingRequest = data.CreateRequest(requestId: owner.RequestId);
+        conflictingRequest = conflictingRequest with
+        {
+            Correlation = conflictingRequest.Correlation with { ExecutionId = Guid.NewGuid() }
+        };
+        var conflict = data.Store.TryReserve(conflictingRequest);
+        Assert.Equal(BudgetReservationDisposition.Conflict, conflict.Disposition);
+        var audit = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period).Audit;
+
+        Assert.Contains(audit, x => x.Kind == BudgetAuditEventKind.DispatchRejected &&
+            x.PreviousState == BudgetReservationStatus.Reserved && x.ResultingState == BudgetReservationStatus.Reserved);
+        Assert.Contains(audit, x => x.Kind == BudgetAuditEventKind.AuthorizationConsumptionRejected &&
+            x.PreviousState == BudgetReservationStatus.Reserved && x.ResultingState == BudgetReservationStatus.Reserved);
+        Assert.Contains(audit, x => x.Kind == BudgetAuditEventKind.OperationRejected &&
+            x.ReasonOrDisposition == "conflicting-request-replay" &&
+            x.PreviousState == BudgetReservationStatus.Reserved && x.ResultingState == BudgetReservationStatus.Reserved);
+        Assert.All(audit, entry => entry.EnsureValid());
+        Assert.Equal(BudgetReservationStatus.Reserved, data.Store.FindByRequestId(owner.RequestId)!.Status);
+        Assert.Equal(data.BoundAmount, data.Store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.CurrentOutstanding);
     }
 
     [Fact]

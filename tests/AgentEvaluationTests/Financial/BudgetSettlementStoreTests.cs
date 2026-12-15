@@ -92,7 +92,7 @@ public sealed class BudgetSettlementStoreTests
             CalculatedAtUtc = data.Clock.GetUtcNow().AddSeconds(-1),
             ActualRecord = competing.ActualRecord with { CalculatedAt = data.Clock.GetUtcNow().AddSeconds(-1) }
         };
-        Assert.Equal(BudgetSettlementDisposition.IdenticalDuplicate, data.Store.Settle(replay).Disposition);
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, data.Store.Settle(replay).Disposition);
 
         var snapshot = data.Store.FindByRequestId(owner.RequestId)!;
         Assert.Equal(BudgetReservationStatus.Settled, snapshot.Status);
@@ -279,11 +279,17 @@ public sealed class BudgetSettlementStoreTests
         DispatchWithStore(data, data.Store);
 
     internal static BudgetReservationHandle DispatchWithStore(BudgetReservationStoreTestData data,
-        Organization.Application.Interfaces.Financial.IBudgetReservationStore store)
+        Organization.Application.Interfaces.Financial.IBudgetReservationStore store,
+        BudgetReservationRequest? request = null)
     {
-        var request = data.CreateRequest();
-        var owner = Assert.IsType<BudgetReservationHandle>(store.TryReserve(request).OwnerHandle);
-        Assert.True(store.RecordAuthorizationConsumption(owner, data.CreateConsumption(owner, store: store)));
+        var admissionRequest = request ?? data.CreateRequest();
+        var owner = Assert.IsType<BudgetReservationHandle>(store.TryReserve(admissionRequest).OwnerHandle);
+        data.Clock.Advance(TimeSpan.FromSeconds(10));
+        var consumedAt = data.Clock.GetUtcNow().AddSeconds(-9);
+        var consumed = store.RecordAuthorizationConsumption(owner,
+            data.CreateConsumption(owner, consumed: consumedAt, store: store));
+        Assert.True(consumed, string.Join(" | ", store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).Audit.Select(x => x.ReasonOrDisposition)));
         Assert.True(store.AuthorizeFirstDispatch(owner).MayTransmit);
         return owner;
     }
@@ -297,6 +303,7 @@ public sealed class BudgetSettlementStoreTests
         var correlation = reservation.Correlation;
         var calculated = calculatedAt ?? data.Clock.GetUtcNow().AddSeconds(-1);
         var requestAt = correlation.RequestOccurredAtUtc;
+        var completedAt = correlation.AdmittedAtUtc.AddSeconds(2);
         var source = BillingEvidenceSource.MicrosoftExtensionsAi;
         var billing = new BillingMetadataEvidence(
             new(10, BillingEvidenceStatus.Available, source),
@@ -309,7 +316,7 @@ public sealed class BudgetSettlementStoreTests
         var usage = new TokenUsageRecord(correlation.RequestId, correlation.ExecutionId,
             correlation.AssignmentId, correlation.RegisteredAgentKey, correlation.Provider,
             correlation.RequestedModel, correlation.RequestedModel, 10, 5, 15, 0,
-            requestAt, requestAt.AddSeconds(1), TimeSpan.FromSeconds(1), UsageExecutionStatus.Completed,
+            requestAt, completedAt, completedAt - requestAt, UsageExecutionStatus.Completed,
             null, false, correlation.RequestedProcessingTier, correlation.RequestedProcessingTier,
             "synthetic-provider-request", "synthetic-provider-completion", null, 0, billing,
             correlation.EmployeeId, "Global", "USD", correlation.OrganizationId);
@@ -324,5 +331,142 @@ public sealed class BudgetSettlementStoreTests
         return new BudgetSettlementEvidence(owner.ReservationId, owner.RequestId, usage, record,
             pricingId.ToString("D"), status.ToString(), "USD", amount, calculated,
             evidenceReference, "Synthetic store-boundary evidence only.");
+    }
+
+    [Fact]
+    public void QualifyingLateSettlementSurvivesFinancialClockRollback()
+    {
+        var data = new BudgetReservationStoreTestData(includeAprilPolicy: true);
+        var owner = Dispatch(data);
+        var aprilBoundary = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        data.Clock.SetUtcNow(aprilBoundary);
+        var evidence = CreateEvidence(data, owner, UsageCostStatus.Calculated, 0.0005m,
+            "late-settlement-at-april-boundary", aprilBoundary.AddTicks(-1));
+
+        var accepted = data.Store.Settle(evidence);
+        Assert.Equal(BudgetSettlementDisposition.Settled, accepted.Disposition);
+        data.Clock.SetUtcNow(aprilBoundary.AddTicks(-1));
+        var replay = data.Store.Settle(evidence);
+
+        Assert.Equal(BudgetSettlementDisposition.IdenticalDuplicate, replay.Disposition);
+        Assert.True(replay.Settled);
+        Assert.Equal(0.0005m, replay.AcceptedActualAmount);
+        var march = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.Equal(aprilBoundary.AddTicks(-1), march.WallClockObservedAtUtc);
+        Assert.Equal(aprilBoundary, march.FinancialTimeWatermarkUtc);
+        Assert.Equal(0.0005m, march.EmployeeExposure.SettledAmount);
+        Assert.Equal(0m, march.EmployeeExposure.CurrentOutstanding);
+        var denied = data.Store.TryReserve(data.CreateRequest(at: data.Clock.GetUtcNow()));
+        Assert.Equal(BudgetReservationDisposition.OperationalFailure, denied.Disposition);
+        Assert.Null(denied.OwnerHandle);
+    }
+
+    [Theory]
+    [InlineData("requested-match")]
+    [InlineData("requested-mismatch")]
+    [InlineData("required-region-missing")]
+    [InlineData("usage-actual-region-mismatch")]
+    [InlineData("calculated-before-completion")]
+    [InlineData("calculated-at-completion")]
+    [InlineData("future-calculation")]
+    [InlineData("completion-before-start")]
+    public void SettlementRegionAndChronologyAreCorrelated(string testCase)
+    {
+        var data = new BudgetReservationStoreTestData();
+        var requestedRegion = testCase is "requested-match" or "requested-mismatch" or "required-region-missing"
+            ? "west" : null;
+        var request = data.CreateRequest(requestedRegion: requestedRegion);
+        var owner = DispatchWithStore(data, data.Store, request);
+        var evidence = CreateEvidence(data, owner, UsageCostStatus.Calculated, 0.0005m, "region-chronology-test");
+        switch (testCase)
+        {
+            case "requested-match":
+                evidence = evidence with
+                {
+                    OriginalUsageRecord = evidence.OriginalUsageRecord with { PricingRegion = "west" },
+                    ActualRecord = evidence.ActualRecord with { PricingRegion = "west" }
+                };
+                break;
+            case "requested-mismatch": break;
+            case "required-region-missing":
+                evidence = evidence with
+                {
+                    OriginalUsageRecord = evidence.OriginalUsageRecord with { PricingRegion = null },
+                    ActualRecord = evidence.ActualRecord with { PricingRegion = null }
+                };
+                break;
+            case "usage-actual-region-mismatch":
+                evidence = evidence with { ActualRecord = evidence.ActualRecord with { PricingRegion = "west" } };
+                break;
+            case "calculated-before-completion":
+                var beforeCompletion = evidence.OriginalUsageRecord.CompletedAt.AddTicks(-1);
+                evidence = evidence with
+                {
+                    CalculatedAtUtc = beforeCompletion,
+                    ActualRecord = evidence.ActualRecord with { CalculatedAt = beforeCompletion }
+                };
+                break;
+            case "calculated-at-completion":
+                var atCompletion = evidence.OriginalUsageRecord.CompletedAt;
+                evidence = evidence with
+                {
+                    CalculatedAtUtc = atCompletion,
+                    ActualRecord = evidence.ActualRecord with { CalculatedAt = atCompletion }
+                };
+                break;
+            case "future-calculation":
+                var future = data.Clock.GetUtcNow().AddTicks(1);
+                evidence = evidence with
+                {
+                    CalculatedAtUtc = future,
+                    ActualRecord = evidence.ActualRecord with { CalculatedAt = future }
+                };
+                break;
+            case "completion-before-start":
+                evidence = evidence with
+                {
+                    OriginalUsageRecord = evidence.OriginalUsageRecord with
+                    {
+                        CompletedAt = evidence.OriginalUsageRecord.StartedAt.AddTicks(-1),
+                        Duration = TimeSpan.FromTicks(-1)
+                    }
+                };
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(testCase));
+        }
+
+        var result = data.Store.Settle(evidence);
+        var accepts = testCase is "requested-match" or "calculated-at-completion";
+        Assert.Equal(accepts ? BudgetSettlementDisposition.Settled : BudgetSettlementDisposition.Rejected,
+            result.Disposition);
+        Assert.Equal(accepts ? 0m : data.BoundAmount,
+            data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period)
+                .EmployeeExposure.CurrentOutstanding);
+    }
+
+    [Fact]
+    public void ConflictReplayIsNotSettlementSuccessAndDoesNotMutateExposureAgain()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var owner = Dispatch(data);
+        var accepted = CreateEvidence(data, owner, UsageCostStatus.Calculated, 0.0005m, "audit-accepted");
+        Assert.Equal(BudgetSettlementDisposition.Settled, data.Store.Settle(accepted).Disposition);
+        var conflict = CreateEvidence(data, owner, UsageCostStatus.Calculated, 0.0015m, "audit-conflict");
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, data.Store.Settle(conflict).Disposition);
+
+        var replay = data.Store.Settle(conflict);
+        var incompleteResult = new BudgetSettlementResult(BudgetSettlementDisposition.IdenticalDuplicate,
+            owner.RequestId, owner.ReservationId, null, 0m, null, "invalid accepted replay shape");
+        var account = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, replay.Disposition);
+        Assert.False(replay.Settled);
+        Assert.Equal(0.0005m, replay.AcceptedActualAmount);
+        Assert.False(incompleteResult.Settled);
+        Assert.Equal(0.0005m, account.EmployeeExposure.SettledAmount);
+        Assert.Equal(0.0015m, account.EmployeeExposure.DisputeExposure);
+        Assert.Contains(account.Audit, x => x.Kind == BudgetAuditEventKind.DuplicateOperation &&
+            x.ReasonOrDisposition == "equivalent-conflict-replay" && x.PreviousState == x.ResultingState);
+        Assert.All(account.Audit, audit => audit.EnsureValid());
     }
 }

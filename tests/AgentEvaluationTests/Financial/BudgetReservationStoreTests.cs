@@ -466,7 +466,12 @@ public sealed class BudgetReservationStoreTests
     {
         var data = new BudgetReservationStoreTestData();
         var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
-        Assert.True(data.Store.RecordAuthorizationConsumption(owner, data.CreateConsumption(owner)));
+        var evidence = data.CreateConsumption(owner);
+        var admittedAt = data.Store.FindByRequestId(owner.RequestId)!.Correlation.AdmittedAtUtc;
+        var consumed = data.Store.RecordAuthorizationConsumption(owner, evidence);
+        Assert.True(consumed, $"admitted={admittedAt:O}; consumed={evidence.ConsumedAtUtc:O}; " +
+            string.Join(" | ", data.Store.GetSnapshot("org-1", "employee-1",
+                BudgetReservationStoreTestData.Period).Audit.Select(x => x.ReasonOrDisposition)));
         const int contenders = 6;
         using var ready = new CountdownEvent(contenders);
         using var start = new ManualResetEventSlim();
@@ -483,5 +488,340 @@ public sealed class BudgetReservationStoreTests
         Assert.Single(results, x => x.Disposition == DispatchDisposition.AuthorizedFirstDispatch && x.MayTransmit);
         Assert.All(results.Where(x => x.Disposition != DispatchDisposition.AuthorizedFirstDispatch), result => Assert.False(result.MayTransmit));
         Assert.Equal(BudgetReservationStatus.Dispatched, data.Store.FindByRequestId(owner.RequestId)!.Status);
+    }
+
+    [Fact]
+    public void RejectedAprilAdmissionAdvancesWatermarkAndRollbackCannotReopenMarch()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var aprilBoundary = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        data.Clock.SetUtcNow(aprilBoundary);
+
+        var rejected = data.Store.TryReserve(data.CreateRequest(at: aprilBoundary));
+        Assert.Equal(BudgetReservationDisposition.MissingPolicy, rejected.Disposition);
+        Assert.Null(rejected.OwnerHandle);
+
+        var rollback = aprilBoundary.AddTicks(-1);
+        data.Clock.SetUtcNow(rollback);
+        var reopened = data.Store.TryReserve(data.CreateRequest(at: rollback));
+        Assert.Equal(BudgetReservationDisposition.OperationalFailure, reopened.Disposition);
+        Assert.Null(reopened.OwnerHandle);
+        var historical = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 3));
+        Assert.Equal(rollback, historical.WallClockObservedAtUtc);
+        Assert.Equal(aprilBoundary, historical.FinancialTimeWatermarkUtc);
+        Assert.Equal(data.BoundAmount, historical.EmployeeExposure.CurrentOutstanding);
+        Assert.Equal(BudgetReservationStatus.Reserved, data.Store.FindByRequestId(owner.RequestId)!.Status);
+    }
+
+    [Fact]
+    public void RequestedFutureSnapshotDoesNotAdvanceFinancialWatermark()
+    {
+        var data = new BudgetReservationStoreTestData(includeAprilPolicy: true);
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+
+        var future = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4));
+
+        Assert.Equal(BudgetReservationStoreTestData.InitialTime, future.WallClockObservedAtUtc);
+        Assert.Equal(BudgetReservationStoreTestData.InitialTime, future.FinancialTimeWatermarkUtc);
+        Assert.Equal(data.BoundAmount, future.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(BudgetReservationStoreTestData.Period,
+            data.Store.FindByRequestId(owner.RequestId)!.OriginalPeriod);
+    }
+
+    [Fact]
+    public void LaterPeriodAdmissionCannotBeReopenedAfterWallClockRollback()
+    {
+        var data = new BudgetReservationStoreTestData(includeAprilPolicy: true);
+        var marchOwner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var aprilBoundary = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        data.Clock.SetUtcNow(aprilBoundary);
+        var aprilRequest = data.CreateRequest(at: aprilBoundary);
+        var aprilOwner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(aprilRequest).OwnerHandle);
+
+        data.Clock.SetUtcNow(aprilBoundary.AddTicks(-1));
+        var rejected = data.Store.TryReserve(data.CreateRequest(at: data.Clock.GetUtcNow()));
+
+        Assert.Equal(BudgetReservationDisposition.OperationalFailure, rejected.Disposition);
+        Assert.Null(rejected.OwnerHandle);
+        var april = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4));
+        Assert.Equal(aprilBoundary.AddTicks(-1), april.WallClockObservedAtUtc);
+        Assert.Equal(aprilBoundary, april.FinancialTimeWatermarkUtc);
+        Assert.Equal(data.BoundAmount, april.EmployeeExposure.CurrentOutstanding);
+        Assert.Equal(data.BoundAmount, april.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(BudgetReservationStatus.Reserved, data.Store.FindByRequestId(marchOwner.RequestId)!.Status);
+        Assert.Equal(BudgetReservationStatus.Reserved, data.Store.FindByRequestId(aprilOwner.RequestId)!.Status);
+    }
+
+    [Fact]
+    public void AuthorizationExpiryObservationCannotBeReversedToAuthorizeDispatch()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var expiresAt = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        var consumption = data.CreateConsumption(owner, expires: expiresAt);
+        Assert.True(data.Store.RecordAuthorizationConsumption(owner, consumption));
+
+        data.Clock.SetUtcNow(expiresAt);
+        var expiredAtBoundary = data.Store.AuthorizeFirstDispatch(owner);
+        Assert.Equal(DispatchDisposition.AuthorizationExpired, expiredAtBoundary.Disposition);
+        data.Clock.SetUtcNow(expiresAt.AddTicks(-1));
+        var rollback = data.Store.AuthorizeFirstDispatch(owner);
+
+        Assert.Equal(DispatchDisposition.OperationalFailure, rollback.Disposition);
+        Assert.False(rollback.MayTransmit);
+        var reservation = data.Store.FindByRequestId(owner.RequestId)!;
+        Assert.Equal(BudgetReservationStatus.Reserved, reservation.Status);
+        Assert.Equal(data.BoundAmount, reservation.PriorPeriodCarry);
+        Assert.Equal(expiresAt.AddTicks(-1), reservation.WallClockObservedAtUtc);
+        Assert.Equal(expiresAt, reservation.FinancialTimeWatermarkUtc);
+    }
+
+    [Theory]
+    [InlineData("before-reservation")]
+    [InlineData("before-issuance")]
+    [InlineData("future-consumption")]
+    [InlineData("at-expiry")]
+    public void InvalidConsumptionChronologyRetainsNoConsumption(string invalidCase)
+    {
+        var data = new BudgetReservationStoreTestData();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(data.CreateRequest()).OwnerHandle);
+        var now = data.Clock.GetUtcNow();
+        var evidence = data.CreateConsumption(owner, issued: now.AddMinutes(-1), expires: now.AddMinutes(1));
+        switch (invalidCase)
+        {
+            case "before-reservation": evidence = evidence with { ConsumedAtUtc = now.AddTicks(-1) }; break;
+            case "before-issuance": evidence = evidence with { IssuedAtUtc = now.AddSeconds(1) }; break;
+            case "future-consumption": evidence = evidence with { ConsumedAtUtc = now.AddTicks(1) }; break;
+            case "at-expiry":
+                evidence = evidence with { ExpiresAtUtc = now, ConsumedAtUtc = now };
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(invalidCase));
+        }
+
+        Assert.False(data.Store.RecordAuthorizationConsumption(owner, evidence));
+        Assert.Null(data.Store.FindByRequestId(owner.RequestId)!.AuthorizationConsumption);
+        Assert.Equal(data.BoundAmount, data.Store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.CurrentOutstanding);
+    }
+
+    [Fact]
+    public void ConsumptionAtAdmissionAndAfterAdmissionIsAcceptedButConflictingReplayIsNot()
+    {
+        var exact = new BudgetReservationStoreTestData();
+        var exactOwner = Assert.IsType<BudgetReservationHandle>(exact.Store.TryReserve(exact.CreateRequest()).OwnerHandle);
+        var exactEvidence = exact.CreateConsumption(exactOwner);
+        Assert.Equal(exact.Store.FindByRequestId(exactOwner.RequestId)!.Correlation.AdmittedAtUtc,
+            exactEvidence.ConsumedAtUtc);
+        Assert.True(exact.Store.RecordAuthorizationConsumption(exactOwner, exactEvidence));
+        Assert.False(exact.Store.RecordAuthorizationConsumption(exactOwner, exactEvidence with
+        {
+            ConsumedAtUtc = exactEvidence.ConsumedAtUtc.AddTicks(-1)
+        }));
+        Assert.Equal(exactEvidence, exact.Store.FindByRequestId(exactOwner.RequestId)!.AuthorizationConsumption);
+
+        var later = new BudgetReservationStoreTestData();
+        var laterOwner = Assert.IsType<BudgetReservationHandle>(later.Store.TryReserve(later.CreateRequest()).OwnerHandle);
+        var admitted = later.Store.FindByRequestId(laterOwner.RequestId)!.Correlation.AdmittedAtUtc;
+        later.Clock.Advance(TimeSpan.FromSeconds(1));
+        var laterEvidence = later.CreateConsumption(laterOwner, consumed: admitted.AddSeconds(1));
+        Assert.True(later.Store.RecordAuthorizationConsumption(laterOwner, laterEvidence));
+    }
+
+    [Theory]
+    [InlineData("bound-rate")]
+    [InlineData("bound-limit")]
+    [InlineData("calculation-input")]
+    [InlineData("verified-strategy")]
+    [InlineData("verified-evidence")]
+    [InlineData("output-limit")]
+    [InlineData("attempt-limit")]
+    [InlineData("bound-policy-evidence")]
+    [InlineData("coverage-evidence")]
+    [InlineData("requested-region")]
+    [InlineData("execution")]
+    [InlineData("assignment")]
+    [InlineData("budget-policy-value")]
+    public void SameRequestIdentityWithChangedFinancialProvenanceIsConflict(string change)
+    {
+        var data = new BudgetReservationStoreTestData();
+        var original = data.CreateRequest();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(original).OwnerHandle);
+        var bound = original.MonetaryBound;
+        var policy = original.BudgetPolicy;
+        var correlation = original.Correlation;
+        var replay = change switch
+        {
+            "bound-rate" => original with { MonetaryBound = bound with
+                { Policy = bound.Policy with { MaximumInputPricePerMillionTokens = 2m } } },
+            "bound-limit" => original with { MonetaryBound = bound with
+                { Policy = bound.Policy with { MaximumSupportedOutputTokens = 501 } } },
+            "calculation-input" => original with { MonetaryBound = bound with
+                { CalculationInput = bound.CalculationInput with { MaximumAttempts = 2 } } },
+            "verified-strategy" => original with { MonetaryBound = bound with
+                { VerifiedInputAssessment = bound.VerifiedInputAssessment with { Strategy = "different-strategy" } } },
+            "verified-evidence" => original with { MonetaryBound = bound with
+                { VerifiedInputAssessment = bound.VerifiedInputAssessment with { EvidenceReference = "different-input-evidence" } } },
+            "output-limit" => original with { MonetaryBound = bound with { EnforcedMaximumOutputTokens = 499 } },
+            "attempt-limit" => original with { MonetaryBound = bound with { VerifiedMaximumAttempts = 2 } },
+            "bound-policy-evidence" => original with { MonetaryBound = bound with { PolicyEvidenceIdentity = "different-bound-policy-evidence" } },
+            "coverage-evidence" => original with { MonetaryBound = bound with { CoverageEvidenceReference = "different-coverage-evidence" } },
+            "requested-region" => original with { Correlation = correlation with { RequestedRegion = "west" } },
+            "execution" => original with { Correlation = correlation with { ExecutionId = Guid.NewGuid() } },
+            "assignment" => original with { Correlation = correlation with { AssignmentId = Guid.NewGuid() } },
+            "budget-policy-value" => original with { BudgetPolicy = policy with { OrganizationLimit = policy.OrganizationLimit + 0.001m } },
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+
+        var conflict = data.Store.TryReserve(replay);
+        Assert.Equal(BudgetReservationDisposition.Conflict, conflict.Disposition);
+        Assert.Null(conflict.OwnerHandle);
+        Assert.Equal(owner.ReservationId, conflict.ReservationId);
+        Assert.Equal(original.MonetaryBound, data.Store.FindByRequestId(owner.RequestId)!.MonetaryBound);
+        Assert.Equal(data.BoundAmount, data.Store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.CurrentOutstanding);
+    }
+
+    [Fact]
+    public void EquivalentReplayNormalizesInstantsAndTerminalTombstonePrecedesCurrentPolicy()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var original = data.CreateRequest();
+        var owner = Assert.IsType<BudgetReservationHandle>(data.Store.TryReserve(original).OwnerHandle);
+        var offset = TimeSpan.FromHours(-5);
+        var replay = original with
+        {
+            Correlation = original.Correlation with
+            {
+                RequestOccurredAtUtc = original.Correlation.RequestOccurredAtUtc.ToOffset(offset),
+                AdmittedAtUtc = original.Correlation.AdmittedAtUtc.ToOffset(offset)
+            },
+            MonetaryBound = original.MonetaryBound with
+            {
+                CalculationInput = original.MonetaryBound.CalculationInput with
+                { RequestedAt = original.MonetaryBound.CalculationInput.RequestedAt.ToOffset(offset) }
+            }
+        };
+        Assert.Equal(BudgetReservationDisposition.DuplicateRequest, data.Store.TryReserve(replay).Disposition);
+        Assert.Equal(BudgetOperationDisposition.Succeeded,
+            data.Store.ReleaseConfirmedNoDispatch(owner, "synthetic-no-send").Disposition);
+        data.Clock.SetUtcNow(new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero));
+
+        var terminalReplay = data.Store.TryReserve(original);
+
+        Assert.Equal(BudgetReservationDisposition.DuplicateRequest, terminalReplay.Disposition);
+        Assert.Null(terminalReplay.OwnerHandle);
+        Assert.Equal(BudgetReservationStatus.Released, data.Store.FindByRequestId(owner.RequestId)!.Status);
+    }
+
+    [Theory]
+    [InlineData("estimated-input")]
+    [InlineData("missing-input-maximum")]
+    [InlineData("invalid-input-status")]
+    [InlineData("input-verification-flag")]
+    [InlineData("output-verification-flag")]
+    [InlineData("attempt-verification-flag")]
+    [InlineData("request-identity")]
+    [InlineData("policy-identity")]
+    [InlineData("provider")]
+    [InlineData("model")]
+    [InlineData("tier")]
+    [InlineData("currency")]
+    [InlineData("negative-rate")]
+    [InlineData("rate-precision")]
+    [InlineData("rate-magnitude")]
+    [InlineData("token-limit")]
+    [InlineData("attempt-limit")]
+    [InlineData("expired-policy")]
+    [InlineData("future-policy")]
+    [InlineData("approval")]
+    [InlineData("coverage")]
+    [InlineData("null-component")]
+    [InlineData("negative-component")]
+    [InlineData("zero-total")]
+    [InlineData("component-mismatch")]
+    [InlineData("component-overflow")]
+    [InlineData("contradictory-rejection")]
+    [InlineData("canonical-budget-policy")]
+    public void MalformedBoundProvenanceIsRejectedWithoutOwnerOrExposure(string malformedCase)
+    {
+        var data = new BudgetReservationStoreTestData();
+        var request = data.CreateRequest();
+        var bound = request.MonetaryBound;
+        var policy = bound.Policy;
+        var input = bound.CalculationInput;
+        var result = bound.CalculationResult;
+        var malformed = malformedCase switch
+        {
+            "estimated-input" => request with { MonetaryBound = bound with
+                { VerifiedInputAssessment = bound.VerifiedInputAssessment with
+                    { Status = InputTokenBoundStatus.Estimated, MaximumInputTokens = null, EstimatedInputTokens = 500 } } },
+            "missing-input-maximum" => request with { MonetaryBound = bound with
+                { VerifiedInputAssessment = bound.VerifiedInputAssessment with { MaximumInputTokens = null } } },
+            "invalid-input-status" => request with { MonetaryBound = bound with
+                { VerifiedInputAssessment = bound.VerifiedInputAssessment with { Status = InputTokenBoundStatus.Invalid } } },
+            "input-verification-flag" => request with { MonetaryBound = bound with
+                { CalculationInput = input with { InputLimitVerified = false } } },
+            "output-verification-flag" => request with { MonetaryBound = bound with
+                { CalculationInput = input with { OutputLimitVerified = false } } },
+            "attempt-verification-flag" => request with { MonetaryBound = bound with
+                { CalculationInput = input with { AttemptLimitVerified = false } } },
+            "request-identity" => request with { MonetaryBound = bound with
+                { CalculationInput = input with { RequestId = Guid.NewGuid() } } },
+            "policy-identity" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { PolicyId = Guid.NewGuid() } } },
+            "provider" => request with { MonetaryBound = bound with
+                { Policy = policy with { Provider = "other-provider" } } },
+            "model" => request with { MonetaryBound = bound with
+                { Policy = policy with { Model = "other-model" } } },
+            "tier" => request with { MonetaryBound = bound with
+                { Policy = policy with { RequestedProcessingTier = "other-tier" } } },
+            "currency" => request with { MonetaryBound = bound with
+                { Policy = policy with { Currency = "EUR" } } },
+            "negative-rate" => request with { MonetaryBound = bound with
+                { Policy = policy with { MaximumInputPricePerMillionTokens = -1m } } },
+            "rate-precision" => request with { MonetaryBound = bound with
+                { Policy = policy with { MaximumInputPricePerMillionTokens = 1.0000001m } } },
+            "rate-magnitude" => request with { MonetaryBound = bound with
+                { Policy = policy with { MaximumInputPricePerMillionTokens = 1_000_001m } } },
+            "token-limit" => request with { MonetaryBound = bound with
+                { Policy = policy with { MaximumSupportedInputTokens = 1_000_000_001 } } },
+            "attempt-limit" => request with { MonetaryBound = bound with
+                { Policy = policy with { MaximumSupportedAttempts = 101 } } },
+            "expired-policy" => request with { MonetaryBound = bound with
+                { Policy = policy with { ExpiresAt = BudgetReservationStoreTestData.InitialTime } } },
+            "future-policy" => request with { MonetaryBound = bound with
+                { Policy = policy with { EffectiveFrom = BudgetReservationStoreTestData.InitialTime.AddTicks(1) } } },
+            "approval" => request with { MonetaryBound = bound with
+                { Policy = policy with { ApprovalReference = " " } } },
+            "coverage" => request with { MonetaryBound = bound with { CoverageEvidenceReference = " " } },
+            "null-component" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { MaximumInputCost = null } } },
+            "negative-component" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { MaximumInputCost = -0.001m } } },
+            "zero-total" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { MaximumTotalCost = 0m }, ConservativeBoundAmount = 0m } },
+            "component-mismatch" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { MaximumTotalCost = result.MaximumTotalCost + 0.001m } } },
+            "component-overflow" => request with { MonetaryBound = bound with
+                { CalculationResult = result with
+                    { MaximumInputCost = decimal.MaxValue, MaximumOutputCost = decimal.MaxValue,
+                      MaximumAdditionalCost = decimal.MaxValue, MaximumTotalCost = decimal.MaxValue } } },
+            "contradictory-rejection" => request with { MonetaryBound = bound with
+                { CalculationResult = result with { Reason = "bound rejected" } } },
+            "canonical-budget-policy" => request with
+                { BudgetPolicy = request.BudgetPolicy with { OrganizationLimit = request.BudgetPolicy.OrganizationLimit + 0.001m } },
+            _ => throw new ArgumentOutOfRangeException(nameof(malformedCase))
+        };
+
+        var rejected = data.Store.TryReserve(malformed);
+
+        Assert.False(rejected.Created);
+        Assert.Null(rejected.OwnerHandle);
+        Assert.Null(data.Store.FindByRequestId(request.Correlation.RequestId));
+        var account = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.Equal(0m, account.OrganizationExposure.CurrentOutstanding);
+        Assert.Equal(0m, account.EmployeeExposure.CurrentOutstanding);
+        Assert.Empty(account.Reservations);
     }
 }

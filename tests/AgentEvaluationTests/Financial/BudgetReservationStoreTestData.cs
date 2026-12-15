@@ -40,12 +40,12 @@ internal sealed class BudgetReservationStoreTestData
     public decimal BoundAmount => 0.001m;
 
     public BudgetReservationRequest CreateRequest(Guid? requestId = null, string agent = "CTO",
-        DateTimeOffset? at = null, Guid? executionId = null)
+        DateTimeOffset? at = null, Guid? executionId = null, string? requestedRegion = null)
     {
         var now = (at ?? Clock.GetUtcNow()).ToUniversalTime();
         var request = requestId ?? Guid.NewGuid();
         var employee = Mapping.AgentToEmployee[agent];
-        var occurred = now.AddSeconds(-1);
+        var occurred = now.AddSeconds(-60);
         var boundPolicy = new RequestCostBoundPolicy(BoundPolicyId, "SyntheticProvider", "synthetic-model",
             "standard", "USD", 500, 500, 1m, 1m, 0m, 1, true,
             new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero),
@@ -62,7 +62,7 @@ internal sealed class BudgetReservationStoreTestData
         var period = BudgetPeriod.FromUtc(now);
         var budgetPolicy = PolicyCollection.TryGetPolicy(period, out var selectedPolicy) ? selectedPolicy : Policy;
         var correlation = new PreDispatchCorrelation(request, executionId ?? Guid.NewGuid(), Guid.NewGuid(),
-            "org-1", employee, agent, "SyntheticProvider", "synthetic-model", "standard", null,
+            "org-1", employee, agent, "SyntheticProvider", "synthetic-model", "standard", requestedRegion,
             "USD", occurred, now);
         return new BudgetReservationRequest(correlation, period, budgetPolicy, monetary, now);
     }
