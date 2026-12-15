@@ -83,7 +83,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                     canonicalPolicy!, monetaryBound, BudgetReservationStatus.Reserved, null,
                     Array.Empty<ProviderDispatchObservation>(), null, Array.Empty<BudgetSettlementEvidence>(),
                     Array.Empty<SettlementConflictEvidence>(), Array.Empty<BudgetFinancialIncident>(),
-                    Array.Empty<IncidentResolutionEvidence>());
+                    Array.Empty<IncidentResolutionEvidence>(), null);
                 var next = new StoreState(_state);
                 next.Reservations.Add(requestId, entry);
                 ValidateCandidateExposure(next, validatedCorrelation.OrganizationId, validatedCorrelation.EmployeeId, currentPeriod);
@@ -201,7 +201,11 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             try
             {
                 var next = new StoreState(_state);
-                var updated = entry with { Status = BudgetReservationStatus.Dispatched };
+                var updated = entry with
+                {
+                    Status = BudgetReservationStatus.Dispatched,
+                    DispatchAuthorizedAtUtc = now.ToUniversalTime()
+                };
                 next.Reservations[entry.Correlation.RequestId] = updated;
                 if (ShouldFail(BudgetStoreFailurePoint.BeforeAuditPreparation) ||
                     ShouldFail(BudgetStoreFailurePoint.BeforeDispatchAuditPreparation))
@@ -296,7 +300,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                     unknown with { Disposition = BudgetOperationDisposition.OperationalFailure,
                         Reason = "Rejection audit preparation failed; no financial state changed." };
             }
-            if (!IsSafeReasonCode(reasonCode))
+            if (!IsAllowedUnresolvedReasonCode(reasonCode))
                 return RecordOperationRejection(entry, now, "unresolved-reason-code-invalid", BudgetOperationDisposition.Rejected);
             if (entry.Status == BudgetReservationStatus.Unresolved)
                 return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
@@ -314,7 +318,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                     throw new InvalidOperationException("Injected unresolved audit preparation failure.");
                 next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.UnresolvedExposure,
                     BudgetReservationStatus.Dispatched, BudgetReservationStatus.Unresolved, now,
-                    reasonCode, null, null, reasonCode));
+                    reasonCode, null, null, "unresolved-classification"));
                 next.Audit[^1].EnsureValid();
                 _state = next;
                 return new(BudgetOperationDisposition.Succeeded, requestId, entry.ReservationId, "Possible-dispatch exposure retained.");
@@ -362,7 +366,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 return CommitConflict(entry, evidence, now, ValidateSettlementEvidence(entry, evidence, now, out _));
             }
             if (entry.Conflicts.Any(x => x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true))
-                return CommitConflict(entry, evidence, now, false);
+                return CommitConflict(entry, evidence, now, ValidateSettlementEvidence(entry, evidence, now, out _));
             if (entry.Conflicts.Count > 0 || entry.UnacceptedEvidence.Any(x =>
                 !x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord)))
                 return CommitConflict(entry, evidence, now, ValidateSettlementEvidence(entry, evidence, now, out _));
@@ -424,17 +428,17 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             }
             catch (OverflowException)
             {
-                ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                var protection = ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
                     "Settlement posting failed.", evidence);
                 return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
-                    null, GetDisputeProtection(entry), null, "Settlement arithmetic overflowed; prior exposure retained.");
+                    null, GetDisputeProtection(entry), null, $"Settlement arithmetic overflowed. {protection}");
             }
             catch (InvalidOperationException ex)
             {
-                ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                var protection = ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
                     "Settlement posting failed.", evidence);
                 return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
-                    null, GetDisputeProtection(entry), null, ex.Message);
+                    null, GetDisputeProtection(entry), null, $"{ex.Message} {protection}");
             }
         }
     }
@@ -722,7 +726,10 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             usage.StartedAt.ToUniversalTime() != entry.Correlation.RequestOccurredAtUtc.ToUniversalTime() ||
             usage.StartedAt == default || usage.CompletedAt == default || usage.CompletedAt < usage.StartedAt ||
             usage.Duration < TimeSpan.Zero || actual.CalculatedAt == default || actual.CalculatedAt < usage.CompletedAt ||
-            actual.CalculatedAt.ToUniversalTime() > effectiveNowUtc ||
+            actual.CalculatedAt.ToUniversalTime() > effectiveNowUtc || entry.DispatchAuthorizedAtUtc is not { } dispatchAuthorizedAt ||
+            entry.Consumption is null || entry.Correlation.AdmittedAtUtc.ToUniversalTime() > entry.Consumption.ConsumedAtUtc.ToUniversalTime() ||
+            entry.Consumption.ConsumedAtUtc.ToUniversalTime() > dispatchAuthorizedAt ||
+            dispatchAuthorizedAt > usage.CompletedAt.ToUniversalTime() ||
             (requestedRegion is not null && (string.IsNullOrWhiteSpace(usage.PricingRegion) ||
                 !StringComparer.Ordinal.Equals(requestedRegion, usage.PricingRegion))) ||
             (requestedRegion is not null && !StringComparer.Ordinal.Equals(requestedRegion, actual.PricingRegion)) ||
@@ -809,10 +816,12 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true);
         if (priorConflict is not null)
         {
+            if (candidateQualifies && priorConflict.QualifyingEvidence is null)
+                return CommitConflictQualificationUpgrade(entry, priorConflict, evidence, now);
             var replay = new BudgetSettlementResult(BudgetSettlementDisposition.EquivalentConflictReplay,
                 evidence.RequestId, entry.ReservationId, entry.AcceptedActual?.AuthoritativeTotal,
                 GetDisputeProtection(entry), priorConflict.IncidentId,
-                "Equivalent conflict evidence was already retained.");
+                "Equivalent conflict evidence was already retained without a qualification change.");
             return AppendExistingAudit(entry, now, BudgetAuditEventKind.DuplicateOperation,
                 "equivalent-conflict-replay", "conflict-replay", replay);
         }
@@ -832,10 +841,19 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord))
                 ? entry.UnacceptedEvidence.ToArray()
                 : entry.UnacceptedEvidence.Append(evidence).ToArray();
-            var conflicts = conflictCandidates.Select(candidate => new SettlementConflictEvidence(Guid.NewGuid(),
-                entry.ReservationId, entry.Correlation.RequestId, entry.AcceptedActual, candidate.ActualRecord,
-                IsSafeEvidenceReference(candidate.EvidenceReference) ? candidate.EvidenceReference : reference, now,
-                dispute, incident.IncidentId, CreateConflictIdentity(candidate))).ToArray();
+            var conflicts = conflictCandidates.Select(candidate =>
+            {
+                var isCurrentQualifiedCandidate = candidateQualifies &&
+                    candidate.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord);
+                var retainedQualifiedCandidate = entry.UnacceptedEvidence.FirstOrDefault(x =>
+                    x.ActualRecord.IsFinanciallyEquivalentTo(candidate.ActualRecord));
+                var qualifyingEvidence = isCurrentQualifiedCandidate ? evidence : retainedQualifiedCandidate;
+                return new SettlementConflictEvidence(Guid.NewGuid(), entry.ReservationId,
+                    entry.Correlation.RequestId, entry.AcceptedActual, candidate.ActualRecord,
+                    IsSafeEvidenceReference(candidate.EvidenceReference, entry.OwnerToken) ? candidate.EvidenceReference : reference, now,
+                    dispute, incident.IncidentId, CreateConflictIdentity(candidate), candidate, qualifyingEvidence,
+                    isCurrentQualifiedCandidate ? now : null);
+            }).ToArray();
             var next = new StoreState(_state);
             var updated = entry with
             {
@@ -863,7 +881,8 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
                 ShouldFail(BudgetStoreFailurePoint.BeforeConflictAuditPreparation))
                 throw new InvalidOperationException("Injected conflict audit preparation failure.");
             foreach (var auditEvent in next.Audit.Skip(_state.Audit.Count)) auditEvent.EnsureValid();
-            if (ShouldFail(BudgetStoreFailurePoint.BeforeSettlementPublication))
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeConflictPublication) ||
+                ShouldFail(BudgetStoreFailurePoint.BeforeSettlementPublication))
                 throw new InvalidOperationException("Injected conflict publication failure.");
             _state = next;
             return new(BudgetSettlementDisposition.ConflictingEvidence, evidence.RequestId, entry.ReservationId,
@@ -872,18 +891,87 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         }
         catch (OverflowException)
         {
-            ProtectAfterCriticalFailure(entry, now, reference, "Settlement conflict preparation failed.",
+            var protection = ProtectAfterCriticalFailure(entry, now, reference, "Settlement conflict preparation failed.",
                 candidateQualifies ? evidence : null);
             return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
                 entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), null,
-                "Conflict preparation failed; prior exposure retained and financial control suspended.");
+                $"Conflict preparation overflowed. {protection}");
         }
         catch (InvalidOperationException ex)
         {
-            ProtectAfterCriticalFailure(entry, now, reference, "Settlement conflict preparation failed.",
+            var protection = ProtectAfterCriticalFailure(entry, now, reference, "Settlement conflict preparation failed.",
                 candidateQualifies ? evidence : null);
             return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
-                entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), null, ex.Message);
+                entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), null, $"{ex.Message} {protection}");
+        }
+    }
+
+    private BudgetSettlementResult CommitConflictQualificationUpgrade(ReservationEntry entry,
+        SettlementConflictEvidence priorConflict, BudgetSettlementEvidence evidence, DateTimeOffset now)
+    {
+        try
+        {
+            if (ShouldFail(BudgetStoreFailurePoint.DuringConflictPreparation))
+                throw new InvalidOperationException("Injected dispute qualification preparation failure.");
+            var applicableRetainedAmount = entry.UnacceptedEvidence.Select(x => x.AuthoritativeTotal)
+                .DefaultIfEmpty(0m).Max();
+            var requiredProtection = Math.Max(GetDisputeProtection(entry),
+                Math.Max(entry.MonetaryBound.ConservativeBoundAmount,
+                    Math.Max(evidence.AuthoritativeTotal, applicableRetainedAmount)));
+            var updatedConflict = priorConflict with
+            {
+                QualifyingEvidence = evidence,
+                QualificationEstablishedAtUtc = now.ToUniversalTime(),
+                DisputedProtectionAmount = requiredProtection
+            };
+            var conflicts = entry.Conflicts.Select(x => x.ConflictId == priorConflict.ConflictId
+                ? updatedConflict : x).ToArray();
+            var updated = entry with
+            {
+                Conflicts = conflicts,
+                UnacceptedEvidence = entry.UnacceptedEvidence.Where(x =>
+                    !x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord)).ToArray()
+            };
+            var next = new StoreState(_state);
+            next.Reservations[entry.Correlation.RequestId] = updated;
+            next.OrganizationSuspended = true;
+            next.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
+            ValidateCandidateExposure(next, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId, entry.OriginalPeriod);
+            ValidateCandidateExposure(next, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
+            var protectionIncreased = requiredProtection > GetDisputeProtection(entry);
+            var evidenceReference = IsSafeEvidenceReference(evidence.EvidenceReference, entry.OwnerToken)
+                ? evidence.EvidenceReference : "conflict-evidence-unavailable";
+            next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SettlementConflict, entry.Status,
+                updated.Status, now, protectionIncreased ? "conflict-protection-increased" : "conflict-qualification-updated",
+                entry.AcceptedActual?.AuthoritativeTotal, priorConflict.IncidentId, evidenceReference, requiredProtection));
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeConflictAuditPreparation))
+                throw new InvalidOperationException("Injected conflict qualification audit preparation failure.");
+            next.Audit[^1].EnsureValid();
+            if (ShouldFail(BudgetStoreFailurePoint.BeforeConflictQualificationPublication))
+                throw new InvalidOperationException("Injected conflict qualification publication failure.");
+            _state = next;
+            return new(protectionIncreased ? BudgetSettlementDisposition.ConflictProtectionIncreased :
+                    BudgetSettlementDisposition.ConflictQualificationUpdated,
+                evidence.RequestId, entry.ReservationId, entry.AcceptedActual?.AuthoritativeTotal,
+                requiredProtection, priorConflict.IncidentId,
+                protectionIncreased ? "Conflict qualification committed and dispute protection increased." :
+                    "Conflict qualification committed without reducing existing dispute protection.");
+        }
+        catch (OverflowException)
+        {
+            var protection = ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                "Conflict qualification upgrade failed.", evidence);
+            return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
+                entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), priorConflict.IncidentId,
+                $"Conflict qualification upgrade overflowed. {protection}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            var protection = ProtectAfterCriticalFailure(entry, now, evidence.EvidenceReference,
+                "Conflict qualification upgrade failed.", evidence);
+            return new(BudgetSettlementDisposition.OperationalFailure, evidence.RequestId, entry.ReservationId,
+                entry.AcceptedActual?.AuthoritativeTotal, GetDisputeProtection(entry), priorConflict.IncidentId,
+                $"{ex.Message} {protection}");
         }
     }
 
@@ -896,20 +984,30 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         if (requestId == Guid.Empty || correlation is null) return result;
         try
         {
+            var trustedOrganization = StringComparer.Ordinal.Equals(correlation.OrganizationId, _policies.TrustedOrganizationId)
+                ? _policies.TrustedOrganizationId : null;
+            string? trustedEmployee = null;
+            string? trustedAgent = null;
+            if (trustedOrganization is not null &&
+                _policies.IdentityMapping.TryResolveEmployeeId(correlation.RegisteredAgentKey, out var mappedEmployee) &&
+                StringComparer.Ordinal.Equals(mappedEmployee, correlation.EmployeeId))
+            {
+                trustedEmployee = mappedEmployee;
+                trustedAgent = correlation.RegisteredAgentKey;
+            }
+            BudgetPolicyApprovalProvenance? trustedPolicy = null;
+            if (request.Period.IsValid && _policies.TryGetPolicy(request.Period, out var approvedPolicy) &&
+                request.BudgetPolicy is { } suppliedPolicy && suppliedPolicy.PolicyId == approvedPolicy.PolicyId &&
+                StringComparer.Ordinal.Equals(suppliedPolicy.ApprovalReference, approvedPolicy.ApprovalReference))
+                trustedPolicy = approvedPolicy;
             var next = new StoreState(_state);
-            var budgetPolicyId = request.BudgetPolicy?.PolicyId;
-            var monetaryPolicyId = request.MonetaryBound?.Policy?.PolicyId;
-            var proposedAmount = request.MonetaryBound?.ConservativeBoundAmount;
             next.Audit.Add(new BudgetAuditEvent(Guid.NewGuid(), BudgetAuditEventKind.PreReservationRejected,
-                requestId, null, correlation.ExecutionId, correlation.AssignmentId, correlation.OrganizationId,
-                correlation.EmployeeId, correlation.RegisteredAgentKey, correlation.Provider, correlation.RequestedModel,
-                correlation.RequestedProcessingTier, correlation.Currency, request.Period.IsValid ? request.Period : null,
-                budgetPolicyId is { } budgetId && budgetId != Guid.Empty ? budgetId : null,
-                request.BudgetPolicy?.ApprovalReference,
-                monetaryPolicyId is { } monetaryId && monetaryId != Guid.Empty ? monetaryId : null,
-                request.MonetaryBound?.Policy?.ApprovalReference,
-                proposedAmount is >= 0m ? proposedAmount : null, null, null, null, null, null, now,
-                reason, null));
+                requestId, null, correlation.ExecutionId == Guid.Empty ? null : correlation.ExecutionId,
+                correlation.AssignmentId == Guid.Empty ? null : correlation.AssignmentId, trustedOrganization,
+                trustedEmployee, trustedAgent, null, null, null,
+                StringComparer.Ordinal.Equals(correlation.Currency, "USD") ? "USD" : null,
+                trustedPolicy?.Period, trustedPolicy?.PolicyId, trustedPolicy?.ApprovalReference,
+                null, null, null, null, null, null, null, null, now, reason, null));
             next.Audit[^1].EnsureValid();
             _state = next;
         }
@@ -1090,7 +1188,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             evaluationPeriod, entry.BudgetPolicy, entry.MonetaryBound, entry.Status, entry.Consumption,
             entry.Observations, entry.AcceptedActual, current, carry, dispute,
             entry.Conflicts, entry.Incidents, entry.Resolutions, entry.UnacceptedEvidence,
-            wallClockUtc, watermarkUtc);
+            wallClockUtc, watermarkUtc, entry.DispatchAuthorizedAtUtc);
     }
 
     private static BudgetAuditEvent CreateAudit(ReservationEntry entry, BudgetAuditEventKind kind,
@@ -1162,84 +1260,117 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         _ = employee.Available(employeeLimit);
     }
 
-    private void ProtectAfterCriticalFailure(ReservationEntry entry, DateTimeOffset now,
+    private string ProtectAfterCriticalFailure(ReservationEntry entry, DateTimeOffset now,
         string? evidenceReference, string reason, BudgetSettlementEvidence? candidateEvidence = null)
     {
-        var identity = IsSafeEvidenceReference(evidenceReference) ? evidenceReference! : reason;
-        var existing = entry.Incidents.FirstOrDefault(x => x.Kind == "OperationalControlFailure" && x.EvidenceIdentity == identity);
-        var unaccepted = entry.UnacceptedEvidence;
-        if (candidateEvidence is not null &&
-            !unaccepted.Any(x => x.ActualRecord.IsFinanciallyEquivalentTo(candidateEvidence.ActualRecord)))
-            unaccepted = unaccepted.Append(candidateEvidence).ToArray();
-        var incident = existing ?? new BudgetFinancialIncident(Guid.NewGuid(), entry.ReservationId,
-            entry.Correlation.RequestId, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId,
-            "OperationalControlFailure", identity, now, true, true, true);
         try
         {
             if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalProtectionPreparation))
                 throw new InvalidOperationException("Injected critical-protection preparation failure.");
-            var updated = entry with
+            var current = GetCommittedReservation(entry);
+            var identity = IsSafeEvidenceReference(evidenceReference, current.OwnerToken) ? evidenceReference! : reason;
+            var existing = current.Incidents.FirstOrDefault(x => x.Kind == "OperationalControlFailure" && x.EvidenceIdentity == identity);
+            var unaccepted = AddUnacceptedEvidence(current.UnacceptedEvidence, candidateEvidence);
+            var incident = existing ?? new BudgetFinancialIncident(Guid.NewGuid(), current.ReservationId,
+                current.Correlation.RequestId, current.Correlation.OrganizationId, current.Correlation.EmployeeId,
+                "OperationalControlFailure", identity, now, true, true, true);
+            var updated = current with
             {
-                Incidents = existing is null ? entry.Incidents.Append(incident).ToArray() : entry.Incidents,
+                Incidents = existing is null ? current.Incidents.Append(incident).ToArray() : current.Incidents,
                 UnacceptedEvidence = unaccepted
             };
             var next = new StoreState(_state);
-            next.Reservations[entry.Correlation.RequestId] = updated;
+            next.Reservations[current.Correlation.RequestId] = updated;
             next.OrganizationSuspended = true;
-            next.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
+            next.SuspendedEmployees.Add(current.Correlation.EmployeeId);
+            ValidateCandidateExposure(next, current.Correlation.OrganizationId, current.Correlation.EmployeeId, current.OriginalPeriod);
+            ValidateCandidateExposure(next, current.Correlation.OrganizationId, current.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
             if (existing is null)
-            {
-                var auditReference = IsSafeEvidenceReference(evidenceReference) ? evidenceReference : "operational-control-failure";
-                next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.FinancialIncident, entry.Status,
-                    entry.Status, now, "OperationalControlFailure", null, incident.IncidentId, auditReference));
-                next.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SpendingSuspended, entry.Status,
-                    entry.Status, now, "SpendingSuspended", null, incident.IncidentId, auditReference));
-                next.Audit[^2].EnsureValid();
-                next.Audit[^1].EnsureValid();
-            }
+                AddCriticalFailureAudit(next, updated, current.Status, now, incident, evidenceReference);
             if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalProtectionPublication))
                 throw new InvalidOperationException("Injected critical-protection publication failure.");
             _state = next;
+            return "Critical financial incident and suspension evidence were atomically committed; existing authorization latches were preserved.";
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or OverflowException)
         {
             _failClosed = true;
-            _state.OrganizationSuspended = true;
-            _state.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
-            var alreadyRecorded = entry.Incidents.Any(x => x.IncidentId == incident.IncidentId);
-            var fallbackIncident = alreadyRecorded ? entry.Incidents : entry.Incidents.Append(incident).ToArray();
-            _state.Reservations[entry.Correlation.RequestId] = entry with
+            try
             {
-                Incidents = fallbackIncident,
-                UnacceptedEvidence = unaccepted
-            };
-            if (!alreadyRecorded)
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalFallbackPreparation))
+                    throw new InvalidOperationException("Injected critical fallback preparation failure.");
+                var current = GetCommittedReservation(entry);
+                var identity = IsSafeEvidenceReference(evidenceReference, current.OwnerToken) ? evidenceReference! : reason;
+                var existing = current.Incidents.FirstOrDefault(x => x.Kind == "OperationalControlFailure" && x.EvidenceIdentity == identity);
+                var incident = existing ?? new BudgetFinancialIncident(Guid.NewGuid(), current.ReservationId,
+                    current.Correlation.RequestId, current.Correlation.OrganizationId, current.Correlation.EmployeeId,
+                    "OperationalControlFailure", identity, now, true, true, true);
+                var updated = current with
+                {
+                    Incidents = existing is null ? current.Incidents.Append(incident).ToArray() : current.Incidents,
+                    UnacceptedEvidence = AddUnacceptedEvidence(current.UnacceptedEvidence, candidateEvidence)
+                };
+                var fallback = new StoreState(_state);
+                fallback.Reservations[current.Correlation.RequestId] = updated;
+                fallback.OrganizationSuspended = true;
+                fallback.SuspendedEmployees.Add(current.Correlation.EmployeeId);
+                ValidateCandidateExposure(fallback, current.Correlation.OrganizationId, current.Correlation.EmployeeId, current.OriginalPeriod);
+                ValidateCandidateExposure(fallback, current.Correlation.OrganizationId, current.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
+                if (existing is null)
+                    AddCriticalFailureAudit(fallback, updated, current.Status, now, incident, evidenceReference);
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalFallbackAuditValidation))
+                    throw new InvalidOperationException("Injected critical fallback audit validation failure.");
+                foreach (var auditEvent in fallback.Audit.Skip(_state.Audit.Count)) auditEvent.EnsureValid();
+                if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalFallbackPublication))
+                    throw new InvalidOperationException("Injected critical fallback publication failure.");
+                _state = fallback;
+                return "The emergency fail-closed latch is active and fallback incident, suspension, and audit evidence were atomically committed.";
+            }
+            catch (Exception fallbackException) when (fallbackException is InvalidOperationException or OverflowException)
             {
-                var auditReference = IsSafeEvidenceReference(evidenceReference) ? evidenceReference : "operational-control-failure";
-                _state.Audit.Add(CreateAudit(entry with { Incidents = fallbackIncident, UnacceptedEvidence = unaccepted },
-                    BudgetAuditEventKind.FinancialIncident, entry.Status, entry.Status, now,
-                    "OperationalControlFailure", null, incident.IncidentId, auditReference));
-                _state.Audit.Add(CreateAudit(entry with { Incidents = fallbackIncident, UnacceptedEvidence = unaccepted },
-                    BudgetAuditEventKind.SpendingSuspended, entry.Status, entry.Status, now,
-                    "SpendingSuspended", null, incident.IncidentId, auditReference));
-                _state.Audit[^2].EnsureValid();
-                _state.Audit[^1].EnsureValid();
+                return $"The emergency fail-closed authorization latch is active, but critical fallback evidence was not published; previously committed accounting and reservation evidence remain unchanged. Normal protection failed ({ex.GetType().Name}); fallback failed ({fallbackException.GetType().Name}).";
             }
         }
+    }
+
+    private ReservationEntry GetCommittedReservation(ReservationEntry fallback)
+    {
+        if (_state.Reservations.TryGetValue(fallback.Correlation.RequestId, out var current) &&
+            current.ReservationId == fallback.ReservationId)
+            return current;
+        throw new InvalidOperationException("Committed reservation disappeared before critical protection.");
+    }
+
+    private static IReadOnlyList<BudgetSettlementEvidence> AddUnacceptedEvidence(
+        IReadOnlyList<BudgetSettlementEvidence> existing, BudgetSettlementEvidence? candidate)
+    {
+        if (candidate is null || existing.Any(x => x.ActualRecord.IsFinanciallyEquivalentTo(candidate.ActualRecord)))
+            return existing;
+        return existing.Append(candidate).ToArray();
+    }
+
+    private static void AddCriticalFailureAudit(StoreState candidate, ReservationEntry updated,
+        BudgetReservationStatus status, DateTimeOffset now, BudgetFinancialIncident incident, string? evidenceReference)
+    {
+        var auditReference = IsSafeEvidenceReference(evidenceReference, updated.OwnerToken)
+            ? evidenceReference : "operational-control-failure";
+        candidate.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.FinancialIncident, status,
+            status, now, "OperationalControlFailure", null, incident.IncidentId, auditReference));
+        candidate.Audit.Add(CreateAudit(updated, BudgetAuditEventKind.SpendingSuspended, status,
+            status, now, "SpendingSuspended", null, incident.IncidentId, auditReference));
     }
 
     private static bool IsSafeEvidenceReference(string? value) => IsSafeEvidenceReference(value, null);
 
     private static bool IsSafeEvidenceReference(string? value, Guid? privateOwnerToken) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 256 &&
-        value.All(character => char.IsAsciiLetterOrDigit(character) || "-_.:/#@".Contains(character)) &&
-        (privateOwnerToken is null ||
-            (!value.Contains(privateOwnerToken.Value.ToString("N"), StringComparison.OrdinalIgnoreCase) &&
-             !value.Contains(privateOwnerToken.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)));
+        value.All(character => char.IsAsciiLetterOrDigit(character) || "-_.:/#@{}()".Contains(character)) &&
+        (privateOwnerToken is null || !new[] { "N", "D", "B", "P", "X" }.Any(format =>
+            value.Contains(privateOwnerToken.Value.ToString(format), StringComparison.OrdinalIgnoreCase)));
 
-    private static bool IsSafeReasonCode(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= 80 &&
-        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+    private static bool IsAllowedUnresolvedReasonCode(string? value) => value is
+        "synthetic-unknown-usage" or "unknown-usage" or "usage-unavailable" or
+        "usage-incomplete" or "provider-usage-missing" or "settlement-unavailable";
 
     private readonly record struct FinancialClockObservation(DateTimeOffset WallClockUtc,
         DateTimeOffset EffectiveUtc, DateTimeOffset WatermarkUtc, bool Regressed);
@@ -1258,7 +1389,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         IReadOnlyList<ProviderDispatchObservation> Observations, BudgetSettlementEvidence? AcceptedActual,
         IReadOnlyList<BudgetSettlementEvidence> UnacceptedEvidence,
         IReadOnlyList<SettlementConflictEvidence> Conflicts, IReadOnlyList<BudgetFinancialIncident> Incidents,
-        IReadOnlyList<IncidentResolutionEvidence> Resolutions);
+        IReadOnlyList<IncidentResolutionEvidence> Resolutions, DateTimeOffset? DispatchAuthorizedAtUtc);
 
     private sealed class StoreState
     {

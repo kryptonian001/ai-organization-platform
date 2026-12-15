@@ -234,12 +234,16 @@ public sealed class BudgetReservationStoreTests
         var first = data.Store.AuthorizeFirstDispatch(owner);
         Assert.Equal(DispatchDisposition.AuthorizedFirstDispatch, first.Disposition);
         Assert.True(first.MayTransmit);
+        var committedDispatchAt = data.Store.FindByRequestId(owner.RequestId)!.DispatchAuthorizedAtUtc;
+        Assert.Equal(first.EvaluatedAtUtc, committedDispatchAt);
+        data.Clock.Advance(TimeSpan.FromSeconds(10));
         var replay = data.Store.AuthorizeFirstDispatch(owner);
         Assert.Equal(DispatchDisposition.AlreadyDispatched, replay.Disposition);
         Assert.False(replay.MayTransmit);
 
         var final = data.Store.FindByRequestId(owner.RequestId)!;
         Assert.Equal(BudgetReservationStatus.Dispatched, final.Status);
+        Assert.Equal(committedDispatchAt, final.DispatchAuthorizedAtUtc);
         Assert.Equal(data.BoundAmount, final.CurrentOutstanding);
         var rejectedDispatches = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period)
             .Audit.Where(x => x.Kind == BudgetAuditEventKind.DispatchRejected).ToArray();
@@ -247,6 +251,55 @@ public sealed class BudgetReservationStoreTests
             audit.ResultingState == BudgetReservationStatus.Reserved);
         Assert.Contains(rejectedDispatches, audit => audit.PreviousState == BudgetReservationStatus.Dispatched &&
             audit.ResultingState == BudgetReservationStatus.Dispatched);
+    }
+
+    [Fact]
+    public void ReservationSnapshotRequiresDispatchEvidenceConsistentWithLifecycle()
+    {
+        var reservedData = new BudgetReservationStoreTestData();
+        var reservedOwner = Assert.IsType<BudgetReservationHandle>(
+            reservedData.Store.TryReserve(reservedData.CreateRequest()).OwnerHandle);
+        var reserved = reservedData.Store.FindByRequestId(reservedOwner.RequestId)!;
+        Assert.Throws<ArgumentException>(() => CopySnapshotWithDispatch(reserved,
+            BudgetReservationStoreTestData.InitialTime));
+
+        var dispatchedData = new BudgetReservationStoreTestData();
+        var dispatchedOwner = BudgetSettlementStoreTests.Dispatch(dispatchedData);
+        var dispatched = dispatchedData.Store.FindByRequestId(dispatchedOwner.RequestId)!;
+        Assert.NotNull(dispatched.DispatchAuthorizedAtUtc);
+        Assert.Throws<ArgumentException>(() => CopySnapshotWithDispatch(dispatched, null));
+
+        var unresolvedData = new BudgetReservationStoreTestData();
+        var unresolvedOwner = BudgetSettlementStoreTests.Dispatch(unresolvedData);
+        Assert.Equal(BudgetOperationDisposition.Succeeded,
+            unresolvedData.Store.MarkUnresolved(unresolvedOwner.RequestId, "synthetic-unknown-usage").Disposition);
+        var unresolved = unresolvedData.Store.FindByRequestId(unresolvedOwner.RequestId)!;
+        Assert.Throws<ArgumentException>(() => CopySnapshotWithDispatch(unresolved, null));
+
+        var settledData = new BudgetReservationStoreTestData();
+        var settledOwner = BudgetSettlementStoreTests.Dispatch(settledData);
+        var actual = BudgetSettlementStoreTests.CreateEvidence(settledData, settledOwner,
+            UsageCostStatus.Calculated, 0.0005m, "snapshot-dispatch-evidence");
+        Assert.Equal(BudgetSettlementDisposition.Settled, settledData.Store.Settle(actual).Disposition);
+        var settled = settledData.Store.FindByRequestId(settledOwner.RequestId)!;
+        Assert.Throws<ArgumentException>(() => CopySnapshotWithDispatch(settled, null));
+
+        var releasedData = new BudgetReservationStoreTestData();
+        var releasedOwner = Assert.IsType<BudgetReservationHandle>(
+            releasedData.Store.TryReserve(releasedData.CreateRequest()).OwnerHandle);
+        Assert.Equal(BudgetOperationDisposition.Succeeded,
+            releasedData.Store.ReleaseConfirmedNoDispatch(releasedOwner, "synthetic-no-send").Disposition);
+        var released = releasedData.Store.FindByRequestId(releasedOwner.RequestId)!;
+        Assert.Throws<ArgumentException>(() => CopySnapshotWithDispatch(released,
+            BudgetReservationStoreTestData.InitialTime));
+
+        static BudgetReservationSnapshot CopySnapshotWithDispatch(BudgetReservationSnapshot source,
+            DateTimeOffset? dispatchAt) => new(source.ReservationId, source.Correlation, source.OriginalPeriod,
+            source.ExposureEvaluationPeriod, source.BudgetPolicy, source.MonetaryBound, source.Status,
+            source.AuthorizationConsumption, source.Observations, source.AcceptedActual,
+            source.CurrentOutstanding, source.PriorPeriodCarry, source.DisputeExposure,
+            source.Conflicts, source.Incidents, source.Resolutions, source.UnacceptedSettlementEvidence,
+            source.WallClockObservedAtUtc, source.FinancialTimeWatermarkUtc, dispatchAt);
     }
 
     [Fact]
@@ -383,6 +436,13 @@ public sealed class BudgetReservationStoreTests
     }
 
     [Fact]
+    public void FinancialExposureAvailableUsesCheckedMonetaryArithmetic()
+    {
+        var components = new FinancialExposureComponents(decimal.MaxValue, decimal.MaxValue, 1m, 0m);
+        Assert.Throws<OverflowException>(() => components.Available(0m));
+    }
+
+    [Fact]
     public async Task EmployeeContentionCannotExceedTheSelectedEmployeeAllocation()
     {
         var data = new BudgetReservationStoreTestData(organizationLimit: 0.004m, employeeLimit: 0.001m);
@@ -407,6 +467,78 @@ public sealed class BudgetReservationStoreTests
         Assert.Equal(0m, account.EmployeeAvailable);
         Assert.Equal(data.BoundAmount, account.OrganizationExposure.CurrentOutstanding);
         Assert.Equal(0.003m, account.OrganizationAvailable);
+    }
+
+    [Fact]
+    public void OrganizationAndEmployeeExposureBucketsReconcileAcrossRolloverAndSuspension()
+    {
+        var data = new BudgetReservationStoreTestData(organizationLimit: 0.01m,
+            employeeLimit: 0.004m, includeAprilPolicy: true);
+        var disputedOwner = BudgetSettlementStoreTests.Dispatch(data);
+        var outstandingOwner = Assert.IsType<BudgetReservationHandle>(
+            data.Store.TryReserve(data.CreateRequest(agent: "SRE")).OwnerHandle);
+        Assert.True(data.Store.RecordAuthorizationConsumption(outstandingOwner,
+            data.CreateConsumption(outstandingOwner)));
+        var carriedOwner = BudgetSettlementStoreTests.DispatchWithStore(data, data.Store,
+            data.CreateRequest(agent: "CTO"));
+        Assert.Equal(BudgetOperationDisposition.Succeeded,
+            data.Store.MarkUnresolved(carriedOwner.RequestId, "synthetic-unknown-usage").Disposition);
+        var accepted = BudgetSettlementStoreTests.CreateEvidence(data, disputedOwner,
+            UsageCostStatus.Calculated, 0.0005m, "bucket-reconcile-accepted");
+        Assert.Equal(BudgetSettlementDisposition.Settled, data.Store.Settle(accepted).Disposition);
+        var conflict = BudgetSettlementStoreTests.CreateEvidence(data, disputedOwner,
+            UsageCostStatus.Calculated, 0.0015m, "bucket-reconcile-conflict");
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, data.Store.Settle(conflict).Disposition);
+
+        var marchOrganization = data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        var marchEmployee2 = data.Store.GetSnapshot("org-1", "employee-2", BudgetReservationStoreTestData.Period);
+        Assert.Equal(0.0005m, marchOrganization.OrganizationExposure.SettledAmount);
+        Assert.Equal(marchOrganization.OrganizationExposure.SettledAmount,
+            marchOrganization.EmployeeExposure.SettledAmount + marchEmployee2.EmployeeExposure.SettledAmount);
+        Assert.Equal(marchOrganization.OrganizationExposure.CurrentOutstanding,
+            marchOrganization.EmployeeExposure.CurrentOutstanding + marchEmployee2.EmployeeExposure.CurrentOutstanding);
+        Assert.Equal(marchOrganization.OrganizationExposure.PriorPeriodCarry,
+            marchOrganization.EmployeeExposure.PriorPeriodCarry + marchEmployee2.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(marchOrganization.OrganizationExposure.DisputeExposure,
+            marchOrganization.EmployeeExposure.DisputeExposure + marchEmployee2.EmployeeExposure.DisputeExposure);
+
+        var blockedAdmission = data.Store.TryReserve(data.CreateRequest(agent: "SRE"));
+        Assert.Equal(BudgetReservationDisposition.SuspendedScope, blockedAdmission.Disposition);
+        Assert.False(data.Store.AuthorizeFirstDispatch(outstandingOwner).MayTransmit);
+
+        data.Clock.SetUtcNow(new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero));
+        var organization = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4));
+        var employee1 = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4));
+        var employee2 = data.Store.GetSnapshot("org-1", "employee-2", new BudgetPeriod(2026, 4));
+        Assert.True(organization.OrganizationSuspended);
+        Assert.Equal(0m, organization.OrganizationExposure.SettledAmount);
+        Assert.Equal(0m, organization.OrganizationExposure.CurrentOutstanding);
+        Assert.Equal(0.002m, organization.OrganizationExposure.PriorPeriodCarry);
+        Assert.Equal(0.0015m, organization.OrganizationExposure.DisputeExposure);
+        Assert.Equal(organization.OrganizationExposure.SettledAmount,
+            employee1.EmployeeExposure.SettledAmount + employee2.EmployeeExposure.SettledAmount);
+        Assert.Equal(organization.OrganizationExposure.CurrentOutstanding,
+            employee1.EmployeeExposure.CurrentOutstanding + employee2.EmployeeExposure.CurrentOutstanding);
+        Assert.Equal(organization.OrganizationExposure.PriorPeriodCarry,
+            employee1.EmployeeExposure.PriorPeriodCarry + employee2.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(organization.OrganizationExposure.DisputeExposure,
+            employee1.EmployeeExposure.DisputeExposure + employee2.EmployeeExposure.DisputeExposure);
+        Assert.Equal(0.001m, employee1.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(0.001m, employee2.EmployeeExposure.PriorPeriodCarry);
+        Assert.Single(employee1.Disputes);
+        Assert.Empty(employee2.Disputes);
+
+        var lateSettlement = BudgetSettlementStoreTests.CreateEvidence(data, carriedOwner,
+            UsageCostStatus.Calculated, 0.0005m, "late-carried-settlement");
+        Assert.Equal(BudgetSettlementDisposition.Settled, data.Store.Settle(lateSettlement).Disposition);
+        var afterLateSettlement = data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4));
+        Assert.Equal(0m, afterLateSettlement.EmployeeExposure.PriorPeriodCarry);
+        Assert.Equal(0.0015m, afterLateSettlement.EmployeeExposure.DisputeExposure);
+        Assert.Single(afterLateSettlement.Disputes);
+        Assert.Equal(0.0015m, afterLateSettlement.OrganizationExposure.DisputeExposure);
+        Assert.True(afterLateSettlement.OrganizationSuspended);
+        Assert.Single(data.Store.GetSnapshot("org-1", "employee-1", new BudgetPeriod(2026, 4)).Disputes);
+        Assert.Equal(0.0005m, data.Store.FindByRequestId(carriedOwner.RequestId)!.AcceptedActual!.AuthoritativeTotal);
     }
 
     [Fact]

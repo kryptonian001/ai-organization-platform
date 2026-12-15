@@ -20,5 +20,10 @@ internal enum BudgetStoreFailurePoint
     BeforeCriticalProtectionPublication,
     BeforeConflictAuditPreparation,
     DuringReservationAccountPreparation,
-    BeforeReservationAuditPreparation
+    BeforeReservationAuditPreparation,
+    BeforeCriticalFallbackPreparation,
+    BeforeCriticalFallbackAuditValidation,
+    BeforeCriticalFallbackPublication,
+    BeforeConflictQualificationPublication,
+    BeforeConflictPublication
 }

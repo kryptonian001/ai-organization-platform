@@ -340,7 +340,7 @@ public enum BudgetSettlementDisposition
 {
     Settled = 1, KnownZero = 2, Unresolved = 3, OverBoundIncident = 4, IdenticalDuplicate = 5,
     ConflictingEvidence = 6, Rejected = 7, SuspendedScope = 8, OperationalFailure = 9,
-    EquivalentConflictReplay = 10
+    EquivalentConflictReplay = 10, ConflictProtectionIncreased = 11, ConflictQualificationUpdated = 12
 }
 public sealed record BudgetSettlementResult(BudgetSettlementDisposition Disposition,
     Guid RequestId, Guid? ReservationId, decimal? AcceptedActualAmount,
@@ -354,7 +354,10 @@ public sealed record BudgetSettlementResult(BudgetSettlementDisposition Disposit
 public sealed record SettlementConflictEvidence(Guid ConflictId, Guid ReservationId, Guid RequestId,
     BudgetSettlementEvidence? AcceptedSettlement, UsageCostRecord? ConflictingActualRecord,
     string? ConflictingEvidenceReference, DateTimeOffset DetectedAtUtc,
-    decimal DisputedProtectionAmount, Guid IncidentId, string DeduplicationIdentity);
+    decimal DisputedProtectionAmount, Guid IncidentId, string DeduplicationIdentity,
+    BudgetSettlementEvidence? OriginalCandidateEvidence = null,
+    BudgetSettlementEvidence? QualifyingEvidence = null,
+    DateTimeOffset? QualificationEstablishedAtUtc = null);
 public sealed record BudgetFinancialIncident(Guid IncidentId, Guid ReservationId, Guid RequestId,
     string OrganizationId, string EmployeeId, string Kind, string EvidenceIdentity,
     DateTimeOffset DetectedAtUtc, bool IsOpen, bool OrganizationSuspended, bool EmployeeSuspended);
@@ -385,7 +388,8 @@ public sealed class BudgetReservationSnapshot
         IEnumerable<SettlementConflictEvidence> conflicts, IEnumerable<BudgetFinancialIncident> incidents,
         IEnumerable<IncidentResolutionEvidence> resolutions,
         IEnumerable<BudgetSettlementEvidence>? unacceptedSettlementEvidence = null,
-        DateTimeOffset? wallClockObservedAtUtc = null, DateTimeOffset? financialTimeWatermarkUtc = null)
+        DateTimeOffset? wallClockObservedAtUtc = null, DateTimeOffset? financialTimeWatermarkUtc = null,
+        DateTimeOffset? dispatchAuthorizedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(correlation);
         ArgumentNullException.ThrowIfNull(budgetPolicy);
@@ -452,6 +456,28 @@ public sealed class BudgetReservationSnapshot
                 (wallClockObservedAtUtc.Value == default || financialTimeWatermarkUtc.Value == default ||
                  wallClockObservedAtUtc.Value.ToUniversalTime() > financialTimeWatermarkUtc.Value.ToUniversalTime())))
             throw new ArgumentException("Reservation lifecycle, exposure, or incident evidence is inconsistent.");
+        var dispatchRequired = status is BudgetReservationStatus.Dispatched or BudgetReservationStatus.Unresolved or BudgetReservationStatus.Settled;
+        if (dispatchRequired != dispatchAuthorizedAtUtc.HasValue ||
+            (dispatchAuthorizedAtUtc.HasValue && (dispatchAuthorizedAtUtc.Value == default ||
+                dispatchAuthorizedAtUtc.Value.ToUniversalTime() < correlation.AdmittedAtUtc.ToUniversalTime() ||
+                consumption is null || consumption.IssuedAtUtc.ToUniversalTime() > consumption.ConsumedAtUtc.ToUniversalTime() ||
+                consumption.ConsumedAtUtc.ToUniversalTime() < correlation.AdmittedAtUtc.ToUniversalTime() ||
+                consumption.ConsumedAtUtc.ToUniversalTime() > dispatchAuthorizedAtUtc.Value.ToUniversalTime() ||
+                dispatchAuthorizedAtUtc.Value.ToUniversalTime() >= consumption.ExpiresAtUtc.ToUniversalTime() ||
+                (financialTimeWatermarkUtc.HasValue && dispatchAuthorizedAtUtc.Value.ToUniversalTime() > financialTimeWatermarkUtc.Value.ToUniversalTime()))))
+            throw new ArgumentException("Committed dispatch evidence contradicts reservation lifecycle or authorization chronology.");
+        if (conflictItems.Any(x =>
+            x.OriginalCandidateEvidence is not null &&
+                (x.OriginalCandidateEvidence.RequestId != correlation.RequestId ||
+                 x.OriginalCandidateEvidence.ReservationId != reservationId ||
+                 x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(x.OriginalCandidateEvidence.ActualRecord) != true) ||
+            x.QualifyingEvidence is not null &&
+                (x.QualifyingEvidence.RequestId != correlation.RequestId ||
+                 x.QualifyingEvidence.ReservationId != reservationId ||
+                 x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(x.QualifyingEvidence.ActualRecord) != true) ||
+            (x.QualificationEstablishedAtUtc.HasValue &&
+                (x.QualificationEstablishedAtUtc.Value == default || x.QualifyingEvidence is null))))
+            throw new ArgumentException("Conflict qualification evidence is inconsistent.");
         ReservationId = reservationId;
         Correlation = correlation;
         OriginalPeriod = originalPeriod;
@@ -471,6 +497,7 @@ public sealed class BudgetReservationSnapshot
         UnacceptedSettlementEvidence = Array.AsReadOnly(unacceptedItems);
         WallClockObservedAtUtc = wallClockObservedAtUtc?.ToUniversalTime();
         FinancialTimeWatermarkUtc = financialTimeWatermarkUtc?.ToUniversalTime();
+        DispatchAuthorizedAtUtc = dispatchAuthorizedAtUtc?.ToUniversalTime();
     }
     public Guid ReservationId { get; }
     public PreDispatchCorrelation Correlation { get; }
@@ -491,6 +518,7 @@ public sealed class BudgetReservationSnapshot
     public IReadOnlyList<BudgetSettlementEvidence> UnacceptedSettlementEvidence { get; }
     public DateTimeOffset? WallClockObservedAtUtc { get; }
     public DateTimeOffset? FinancialTimeWatermarkUtc { get; }
+    public DateTimeOffset? DispatchAuthorizedAtUtc { get; }
 }
 
 public enum BudgetAuditEventKind
