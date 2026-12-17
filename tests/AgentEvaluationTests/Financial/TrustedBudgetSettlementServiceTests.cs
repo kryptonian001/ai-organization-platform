@@ -92,6 +92,46 @@ public sealed class TrustedBudgetSettlementServiceTests
             service.SettleRecordedUsage(fixture.Owner.RequestId).Disposition);
     }
 
+    [Fact]
+    public void AppendedConflictingUsageProtectsAcceptedSettlementAndReplayIsDeduplicated()
+    {
+        var fixture = new Fixture();
+        var original = fixture.Usage(100);
+        fixture.Recorder.Record(original);
+        Assert.Equal(BudgetSettlementDisposition.Settled, fixture.Service.SettleRecordedUsage(fixture.Owner.RequestId).Disposition);
+        fixture.Recorder.Record(original);
+        Assert.Equal(BudgetSettlementDisposition.IdenticalDuplicate, fixture.Service.SettleRecordedUsage(fixture.Owner.RequestId).Disposition);
+        Assert.Empty(fixture.Data.Store.FindByRequestId(fixture.Owner.RequestId)!.Conflicts);
+
+        fixture.Recorder.Record(fixture.Usage(1500));
+        var conflict = fixture.Service.SettleRecordedUsage(fixture.Owner.RequestId);
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, conflict.Disposition);
+        Assert.Equal(0.0001m, conflict.AcceptedActualAmount);
+        Assert.Equal(0.0015m, conflict.DisputeProtectionAmount);
+        var reservation = fixture.Data.Store.FindByRequestId(fixture.Owner.RequestId)!;
+        Assert.Equal(0.0001m, reservation.AcceptedActual!.AuthoritativeTotal);
+        Assert.Single(reservation.Conflicts);
+        var account = fixture.Data.Store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.Equal(0.0001m, account.EmployeeExposure.SettledAmount);
+        Assert.Equal(0.0015m, account.EmployeeExposure.DisputeExposure);
+        Assert.True(account.OrganizationSuspended);
+        Assert.True(account.EmployeeSuspended);
+
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay,
+            fixture.Service.SettleRecordedUsage(fixture.Owner.RequestId).Disposition);
+        var afterReplay = fixture.Data.Store.FindByRequestId(fixture.Owner.RequestId)!;
+        Assert.Single(afterReplay.Conflicts);
+        Assert.Equal(0.0015m, afterReplay.DisputeExposure);
+        Assert.Equal(0.0001m, afterReplay.AcceptedActual!.AuthoritativeTotal);
+
+        fixture.Recorder.Record(fixture.Usage(2000) with { EmployeeIdentity = "employee-2" });
+        Assert.Equal(BudgetSettlementDisposition.Rejected, fixture.Service.SettleRecordedUsage(fixture.Owner.RequestId).Disposition);
+        var afterUnqualified = fixture.Data.Store.FindByRequestId(fixture.Owner.RequestId)!;
+        Assert.Single(afterUnqualified.Conflicts);
+        Assert.Equal(0.0015m, afterUnqualified.DisputeExposure);
+        Assert.Equal(0.0001m, afterUnqualified.AcceptedActual!.AuthoritativeTotal);
+    }
+
     private sealed class Fixture
     {
         public BudgetReservationStoreTestData Data { get; } = new();

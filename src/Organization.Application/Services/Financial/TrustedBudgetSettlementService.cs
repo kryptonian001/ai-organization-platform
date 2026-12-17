@@ -21,13 +21,54 @@ public sealed class TrustedBudgetSettlementService(
         if (reservation is null)
             return new(BudgetSettlementDisposition.Rejected, requestId, null, null, 0m, null, "reservation-not-found");
 
-        var records = usageRecorder.GetRecords().Where(x => x.RequestId == requestId).Take(2).ToArray();
-        if (records.Length != 1)
+        var records = usageRecorder.GetRecords().Where(x => x.RequestId == requestId).ToArray();
+        if (records.Length == 0 || (reservation.AcceptedActual is null && records.Length != 1))
             return Unresolved(reservation, records.Length == 0 ? "usage-unavailable" : "usage-incomplete");
 
-        var usage = records[0];
-        var correlation = reservation.Correlation;
         var now = timeProvider.GetUtcNow().ToUniversalTime();
+        if (reservation.AcceptedActual is null)
+        {
+            var evidence = CreateEvidence(reservation, records[0], now, out var reason);
+            return evidence is null ? Unresolved(reservation, reason) : store.Settle(evidence);
+        }
+
+        var accepted = reservation.AcceptedActual.ActualRecord;
+        var candidates = new List<BudgetSettlementEvidence>();
+        var hasUnqualifiedEvidence = false;
+        BudgetSettlementEvidence? acceptedReplay = null;
+        foreach (var usage in records)
+        {
+            var evidence = CreateEvidence(reservation, usage, now, out _);
+            if (evidence is null)
+            {
+                hasUnqualifiedEvidence = true;
+                continue;
+            }
+            if (accepted.IsFinanciallyEquivalentTo(evidence.ActualRecord))
+                acceptedReplay ??= evidence;
+            else if (!candidates.Any(candidate => candidate.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord)))
+                candidates.Add(evidence);
+        }
+
+        BudgetSettlementResult? result = null;
+        foreach (var candidate in candidates)
+        {
+            result = store.Settle(candidate);
+            if (result.Disposition is BudgetSettlementDisposition.Rejected or BudgetSettlementDisposition.OperationalFailure)
+                return result;
+        }
+        if (hasUnqualifiedEvidence)
+            return Unresolved(reservation, "usage-incomplete");
+        return result ?? (acceptedReplay is null
+            ? Unresolved(reservation, "usage-incomplete")
+            : store.Settle(acceptedReplay));
+    }
+
+    private BudgetSettlementEvidence? CreateEvidence(BudgetReservationSnapshot reservation,
+        TokenUsageRecord usage, DateTimeOffset now, out string reason)
+    {
+        var correlation = reservation.Correlation;
+        reason = "usage-incomplete";
         if (reservation.DispatchAuthorizedAtUtc is not DateTimeOffset dispatch ||
             usage.Status != UsageExecutionStatus.Completed ||
             !policies.IdentityMapping.AgentToEmployee.ContainsKey(usage.AgentName) ||
@@ -42,8 +83,9 @@ public sealed class TrustedBudgetSettlementService(
             usage.StartedAt == default || usage.StartedAt.ToUniversalTime() != correlation.RequestOccurredAtUtc.ToUniversalTime() ||
             usage.CompletedAt == default || usage.CompletedAt < usage.StartedAt || usage.Duration < TimeSpan.Zero ||
             usage.CompletedAt.ToUniversalTime() < dispatch.ToUniversalTime() || usage.CompletedAt.ToUniversalTime() > now)
-            return Unresolved(reservation, "usage-incomplete");
+            return null;
 
+        reason = "unknown-usage";
         var actual = calculator.Calculate(usage, now);
         if (!FinancialUsageCostRecordValidator.MatchesUsage(usage, actual, out _) ||
             !FinancialUsageCostRecordValidator.TryValidate(actual, out _) ||
@@ -52,13 +94,12 @@ public sealed class TrustedBudgetSettlementService(
             actual.TotalCost is not decimal total ||
             (actual.Status == UsageCostStatus.KnownZero ? total != 0m : total <= 0m) ||
             actual.CalculatedAt.ToUniversalTime() != now)
-            return Unresolved(reservation, "unknown-usage");
+            return null;
 
-        var evidence = new BudgetSettlementEvidence(
-            reservation.ReservationId, requestId, usage, actual, pricingId.ToString("D"),
+        return new BudgetSettlementEvidence(
+            reservation.ReservationId, correlation.RequestId, usage, actual, pricingId.ToString("D"),
             actual.Status.ToString(), "USD", total, actual.CalculatedAt.ToUniversalTime(),
-            $"usage:{requestId:D}", "Original recorded usage and trusted actual calculator.");
-        return store.Settle(evidence);
+            $"usage:{correlation.RequestId:D}", "Original recorded usage and trusted actual calculator.");
     }
 
     public BudgetOperationResult PreserveUnresolved(Guid requestId, string reasonCode) =>
