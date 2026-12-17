@@ -127,7 +127,9 @@ internal static class SyntheticIntegrationTestHost
 
     internal static void RegisterSyntheticFinancialAuthority(
         IServiceCollection services,
-        IReadOnlyDictionary<string, string?> settings)
+        IReadOnlyDictionary<string, string?> settings,
+        decimal organizationLimit = 10000m,
+        decimal employeeAllocation = 2500m)
     {
         services.RemoveAll<ImmutableBudgetPolicyCollection>();
         services.RemoveAll<IBudgetReservationStore>();
@@ -149,7 +151,7 @@ internal static class SyntheticIntegrationTestHost
             agentEmployees.Keys);
         var allocations = agentEmployees.Values.ToFrozenDictionary(
             employee => employee,
-            _ => 2500m,
+            _ => employeeAllocation,
             StringComparer.Ordinal);
         var budgetPolicy = new BudgetPolicyApprovalProvenance(
             Guid.NewGuid(),
@@ -157,7 +159,7 @@ internal static class SyntheticIntegrationTestHost
             "synthetic-organization",
             period,
             "USD",
-            10000m,
+            organizationLimit,
             allocations,
             "Synthetic test authority",
             period.StartUtc,
@@ -227,10 +229,12 @@ internal static class SyntheticIntegrationTestHost
     }
 
     internal static void RegisterSyntheticInputTokenBoundCalculator(
-        IServiceCollection services)
+        IServiceCollection services,
+        long maximumInputTokens = 1024)
     {
         services.RemoveAll<IInputTokenBoundCalculator>();
-        services.AddSingleton<IInputTokenBoundCalculator, SyntheticInputTokenBoundCalculator>();
+        services.AddSingleton<IInputTokenBoundCalculator>(
+            new SyntheticInputTokenBoundCalculator(maximumInputTokens));
     }
 
     internal static void RegisterTerminalHandler(

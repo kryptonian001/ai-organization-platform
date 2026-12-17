@@ -28,7 +28,10 @@ public sealed class ActualFinancialApplicationTests
     private static WebApplicationFactory<Program> CreateFactory(
         SyntheticOpenAIBillingTransport transport,
         string environment = "Production",
-        bool rejectLegacyCalculator = false)
+        bool rejectLegacyCalculator = false,
+        decimal organizationLimit = 10000m,
+        decimal employeeAllocation = 2500m,
+        long maximumInputTokens = 1024)
     {
         var settings = SyntheticIntegrationTestHost.CreateSettings();
         return new WebApplicationFactory<Program>()
@@ -43,12 +46,18 @@ public sealed class ActualFinancialApplicationTests
                 builder.ConfigureTestServices(services =>
                 {
                     SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
-                    SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(services, settings);
+                    SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(
+                        services,
+                        settings,
+                        organizationLimit,
+                        employeeAllocation);
                     SyntheticIntegrationTestHost.RegisterSyntheticExecutionContext(services);
                     services.RemoveAll<HttpMessageHandler>();
                     services.AddSingleton<HttpMessageHandler>(transport);
                     SyntheticIntegrationTestHost.RegisterTerminalHandler(services, transport);
-                    SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
+                    SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(
+                        services,
+                        maximumInputTokens);
                     if (rejectLegacyCalculator)
                     {
                         services.RemoveAll<IUsageCostCalculator>();
@@ -187,12 +196,71 @@ public sealed class ActualFinancialApplicationTests
     }
 
     [Fact]
+    public async Task ActualKeyedClientsShareOrganizationAndEmployeeReservationCapacity()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        foreach (var role in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
+            transport.EnqueueJson(SyntheticOpenAIResponses.Completion(), requestId: $"req_shared_{role}");
+
+        await using var factory = CreateFactory(
+            transport,
+            organizationLimit: 0.124m,
+            employeeAllocation: 0.031m);
+        var observed = ObserveCommittedReservationsAtTerminal(factory, transport);
+        var services = factory.Services;
+        var context = services.GetRequiredService<UsageExecutionContext>();
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+
+        using (context.BeginScope(executionId, assignmentId))
+        {
+            foreach (var role in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
+            {
+                await services.GetRequiredKeyedService<IChatClient>(role).GetResponseAsync(
+                    [new ChatMessage(ChatRole.User, $"Synthetic shared budget {role}")],
+                    cancellationToken: TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.Equal(4, transport.SendCount);
+        Assert.Equal(4, observed.Count);
+        Assert.Equal(4, observed.Select(reservation => reservation.Correlation.RequestId).Distinct().Count());
+        var period = BudgetPeriod.FromUtc(services.GetRequiredService<TimeProvider>().GetUtcNow());
+        var store = services.GetRequiredService<IBudgetReservationStore>();
+        var organization = store.GetSnapshot("synthetic-organization", "synthetic-employee-cto", period);
+        Assert.Equal(0.12288m, organization.OrganizationExposure.CurrentOutstanding);
+        Assert.Equal(0.00112m, organization.OrganizationAvailable);
+
+        foreach (var role in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
+        {
+            var employee = SyntheticIntegrationTestHost.ExpectedEmployee(role);
+            var account = store.GetSnapshot("synthetic-organization", employee, period);
+            Assert.Equal(0.03072m, account.EmployeeExposure.CurrentOutstanding);
+            Assert.Equal(0.00028m, account.EmployeeAvailable);
+            Assert.Contains(account.Reservations, reservation =>
+                reservation.Correlation.RegisteredAgentKey == role &&
+                reservation.Correlation.ExecutionId == executionId &&
+                reservation.Correlation.AssignmentId == assignmentId);
+        }
+
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(() =>
+            services.GetRequiredKeyedService<IChatClient>("CTO").GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Synthetic repeated employee request")],
+                cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(4, transport.SendCount);
+        Assert.Equal(0.12288m,
+            store.GetSnapshot("synthetic-organization", "synthetic-employee-cto", period)
+                .OrganizationExposure.CurrentOutstanding);
+    }
+
+    [Fact]
     public async Task COST_106_MafToolLoopRecordsOneUnknownFinancialResultPerProviderCall()
     {
         using var transport = new SyntheticOpenAIBillingTransport();
         transport.EnqueueJson(SyntheticOpenAIResponses.ToolCall(), requestId: "req_financial_tool_1");
         transport.EnqueueJson(SyntheticOpenAIResponses.Completion(), requestId: "req_financial_tool_2");
         await using var factory = CreateFactory(transport);
+        var observed = ObserveCommittedReservationsAtTerminal(factory, transport);
         var calls = 0;
         var tool = AIFunctionFactory.Create(() =>
         {
@@ -222,6 +290,21 @@ public sealed class ActualFinancialApplicationTests
         Assert.Equal(2, usage.Count);
         Assert.Equal(2, financial.Count);
         Assert.Equal(2, financial.Select(record => record.RequestId).Distinct().Count());
+        Assert.Equal(2, observed.Count);
+        Assert.Equal(2, observed.Select(reservation => reservation.Correlation.RequestId).Distinct().Count());
+        var store = factory.Services.GetRequiredService<IBudgetReservationStore>();
+        foreach (var record in usage)
+        {
+            var reservation = store.FindByRequestId(record.RequestId);
+            Assert.NotNull(reservation);
+            Assert.Equal(record.ExecutionId, reservation.Correlation.ExecutionId);
+            Assert.Equal(record.AssignmentId, reservation.Correlation.AssignmentId);
+            Assert.Equal(record.EmployeeIdentity, reservation.Correlation.EmployeeId);
+            Assert.NotNull(reservation.AuthorizationConsumption);
+            Assert.NotNull(reservation.DispatchAuthorizedAtUtc);
+            Assert.Contains(observed, terminalReservation =>
+                terminalReservation.Correlation.RequestId == record.RequestId);
+        }
         Assert.All(financial, record =>
         {
             Assert.Equal("CTO", record.AgentName);
@@ -231,6 +314,44 @@ public sealed class ActualFinancialApplicationTests
             Assert.Null(record.TotalCost);
             Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, record.Status);
         });
+    }
+
+    private static List<BudgetReservationSnapshot> ObserveCommittedReservationsAtTerminal(
+        WebApplicationFactory<Program> factory,
+        SyntheticOpenAIBillingTransport transport)
+    {
+        var observed = new List<BudgetReservationSnapshot>();
+        var observedRequestIds = new HashSet<Guid>();
+        var services = factory.Services;
+        var store = services.GetRequiredService<IBudgetReservationStore>();
+        var period = BudgetPeriod.FromUtc(services.GetRequiredService<TimeProvider>().GetUtcNow());
+        var employees = new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" }
+            .Select(SyntheticIntegrationTestHost.ExpectedEmployee)
+            .ToArray();
+        transport.SetBeforeSend((_, _) =>
+        {
+            var newlyDispatched = employees
+                .SelectMany(employee => store.GetSnapshot(
+                    "synthetic-organization",
+                    employee,
+                    period).Reservations)
+                .Where(reservation =>
+                    !observedRequestIds.Contains(reservation.Correlation.RequestId) &&
+                    reservation.DispatchAuthorizedAtUtc is not null)
+                .ToArray();
+            var reservation = Assert.Single(newlyDispatched);
+            Assert.Equal(BudgetReservationStatus.Dispatched, reservation.Status);
+            Assert.NotNull(reservation.AuthorizationConsumption);
+            Assert.NotNull(reservation.DispatchAuthorizedAtUtc);
+            Assert.True(reservation.CurrentOutstanding > 0m);
+            Assert.Equal(
+                SyntheticIntegrationTestHost.ExpectedEmployee(reservation.Correlation.RegisteredAgentKey),
+                reservation.Correlation.EmployeeId);
+            Assert.NotEqual(Guid.Empty, reservation.Correlation.ExecutionId);
+            observedRequestIds.Add(reservation.Correlation.RequestId);
+            observed.Add(reservation);
+        });
+        return observed;
     }
 
     [Fact]
