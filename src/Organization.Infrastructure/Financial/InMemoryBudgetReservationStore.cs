@@ -811,7 +811,6 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         DateTimeOffset now, bool candidateQualifies)
     {
         var reference = string.IsNullOrWhiteSpace(evidence.EvidenceReference) ? "conflicting-evidence" : evidence.EvidenceReference;
-        var dedupe = CreateConflictIdentity(evidence);
         var priorConflict = entry.Conflicts.FirstOrDefault(x =>
             x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(evidence.ActualRecord) == true);
         if (priorConflict is not null)
@@ -829,39 +828,80 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         {
             if (ShouldFail(BudgetStoreFailurePoint.DuringConflictPreparation))
                 throw new InvalidOperationException("Injected dispute and incident preparation failure.");
-            var candidateAmount = candidateQualifies ? evidence.AuthoritativeTotal : 0m;
-            var priorCandidateAmount = entry.UnacceptedEvidence.Select(x => x.AuthoritativeTotal).DefaultIfEmpty(0m).Max();
-            var dispute = Math.Max(GetDisputeProtection(entry),
-                Math.Max(entry.MonetaryBound.ConservativeBoundAmount, Math.Max(candidateAmount, priorCandidateAmount)));
+
+            var conflictCandidates = entry.UnacceptedEvidence.ToList();
+            if (!conflictCandidates.Any(x => x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord)))
+                conflictCandidates.Add(evidence);
+
+            var reconciled = entry.Conflicts.ToList();
+            var committedEvidence = new List<BudgetSettlementEvidence>();
+            var qualifyingCandidates = new List<BudgetSettlementEvidence>();
+
+            foreach (var candidate in conflictCandidates)
+            {
+                var isCurrentCandidate = candidate.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord);
+                var qualifying = isCurrentCandidate
+                    ? candidateQualifies
+                    : ValidateSettlementEvidence(entry, candidate, now, out _);
+                if (qualifying)
+                    qualifyingCandidates.Add(candidate);
+
+                var existingConflict = reconciled.FirstOrDefault(x =>
+                    x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(candidate.ActualRecord) == true);
+                if (existingConflict is not null)
+                {
+                    if (qualifying && existingConflict.QualifyingEvidence is null)
+                    {
+                        reconciled.Remove(existingConflict);
+                        reconciled.Add(existingConflict with
+                        {
+                            QualifyingEvidence = candidate,
+                            QualificationEstablishedAtUtc = now.ToUniversalTime()
+                        });
+                    }
+                    committedEvidence.Add(candidate);
+                    continue;
+                }
+
+                reconciled.Add(new SettlementConflictEvidence(Guid.NewGuid(), entry.ReservationId,
+                    entry.Correlation.RequestId, entry.AcceptedActual, candidate.ActualRecord,
+                    IsSafeEvidenceReference(candidate.EvidenceReference, entry.OwnerToken)
+                        ? candidate.EvidenceReference : reference,
+                    now, entry.MonetaryBound.ConservativeBoundAmount, Guid.Empty,
+                    CreateConflictIdentity(candidate), candidate, qualifying ? candidate : null,
+                    qualifying && isCurrentCandidate && candidateQualifies ? now.ToUniversalTime() : null));
+                committedEvidence.Add(candidate);
+            }
+
             var existingIncident = entry.Incidents.FirstOrDefault(x => x.Kind == "SettlementConflict");
             var incident = existingIncident ?? new BudgetFinancialIncident(Guid.NewGuid(), entry.ReservationId,
                 entry.Correlation.RequestId, entry.Correlation.OrganizationId, entry.Correlation.EmployeeId,
-                "SettlementConflict", dedupe, now, true, true, true);
-            var conflictCandidates = entry.UnacceptedEvidence.Any(x =>
-                x.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord))
-                ? entry.UnacceptedEvidence.ToArray()
-                : entry.UnacceptedEvidence.Append(evidence).ToArray();
-            var conflicts = conflictCandidates.Select(candidate =>
+                "SettlementConflict", CreateConflictIdentity(evidence), now, true, true, true);
+
+            var qualifyingAmount = qualifyingCandidates.Select(x => x.AuthoritativeTotal).DefaultIfEmpty(0m).Max();
+            var dispute = Math.Max(GetDisputeProtection(entry),
+                Math.Max(entry.MonetaryBound.ConservativeBoundAmount, qualifyingAmount));
+
+            reconciled = reconciled.Select(conflict => conflict with
             {
-                var isCurrentQualifiedCandidate = candidateQualifies &&
-                    candidate.ActualRecord.IsFinanciallyEquivalentTo(evidence.ActualRecord);
-                var retainedQualifiedCandidate = entry.UnacceptedEvidence.FirstOrDefault(x =>
-                    x.ActualRecord.IsFinanciallyEquivalentTo(candidate.ActualRecord));
-                var qualifyingEvidence = isCurrentQualifiedCandidate ? evidence : retainedQualifiedCandidate;
-                return new SettlementConflictEvidence(Guid.NewGuid(), entry.ReservationId,
-                    entry.Correlation.RequestId, entry.AcceptedActual, candidate.ActualRecord,
-                    IsSafeEvidenceReference(candidate.EvidenceReference, entry.OwnerToken) ? candidate.EvidenceReference : reference, now,
-                    dispute, incident.IncidentId, CreateConflictIdentity(candidate), candidate, qualifyingEvidence,
-                    isCurrentQualifiedCandidate ? now : null);
-            }).ToArray();
-            var next = new StoreState(_state);
+                IncidentId = conflict.IncidentId == Guid.Empty ? incident.IncidentId : conflict.IncidentId,
+                DisputedProtectionAmount = conflict.QualifyingEvidence is not null
+                    ? Math.Max(conflict.DisputedProtectionAmount, dispute)
+                    : Math.Max(conflict.DisputedProtectionAmount, entry.MonetaryBound.ConservativeBoundAmount)
+            }).ToArray().ToList();
+
+            if (reconciled.Select(x => x.DeduplicationIdentity).Distinct(StringComparer.Ordinal).Count() != reconciled.Count)
+                throw new InvalidOperationException("Committed conflict evidence deduplication identity is duplicated.");
+
             var updated = entry with
             {
                 Status = entry.AcceptedActual is null ? entry.Status : BudgetReservationStatus.Settled,
-                UnacceptedEvidence = Array.Empty<BudgetSettlementEvidence>(),
-                Conflicts = entry.Conflicts.Concat(conflicts).ToArray(),
+                UnacceptedEvidence = entry.UnacceptedEvidence.Where(x =>
+                    !committedEvidence.Any(candidate => candidate.ActualRecord.IsFinanciallyEquivalentTo(x.ActualRecord))).ToArray(),
+                Conflicts = reconciled,
                 Incidents = existingIncident is null ? entry.Incidents.Append(incident).ToArray() : entry.Incidents
             };
+            var next = new StoreState(_state);
             next.Reservations[evidence.RequestId] = updated;
             next.OrganizationSuspended = true;
             next.SuspendedEmployees.Add(entry.Correlation.EmployeeId);
@@ -913,8 +953,11 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
         {
             if (ShouldFail(BudgetStoreFailurePoint.DuringConflictPreparation))
                 throw new InvalidOperationException("Injected dispute qualification preparation failure.");
-            var applicableRetainedAmount = entry.UnacceptedEvidence.Select(x => x.AuthoritativeTotal)
-                .DefaultIfEmpty(0m).Max();
+            var applicableRetainedAmount = entry.UnacceptedEvidence
+                .Where(x => ValidateSettlementEvidence(entry, x, now, out _))
+                .Select(x => x.AuthoritativeTotal)
+                .DefaultIfEmpty(0m)
+                .Max();
             var requiredProtection = Math.Max(GetDisputeProtection(entry),
                 Math.Max(entry.MonetaryBound.ConservativeBoundAmount,
                     Math.Max(evidence.AuthoritativeTotal, applicableRetainedAmount)));
@@ -1287,6 +1330,7 @@ public sealed class InMemoryBudgetReservationStore : IBudgetReservationStore
             ValidateCandidateExposure(next, current.Correlation.OrganizationId, current.Correlation.EmployeeId, BudgetPeriod.FromUtc(now));
             if (existing is null)
                 AddCriticalFailureAudit(next, updated, current.Status, now, incident, evidenceReference);
+            foreach (var auditEvent in next.Audit.Skip(_state.Audit.Count)) auditEvent.EnsureValid();
             if (ShouldFail(BudgetStoreFailurePoint.BeforeCriticalProtectionPublication))
                 throw new InvalidOperationException("Injected critical-protection publication failure.");
             _state = next;

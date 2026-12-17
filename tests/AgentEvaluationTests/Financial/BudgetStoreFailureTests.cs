@@ -643,6 +643,66 @@ public sealed class BudgetStoreFailureTests
         Assert.Empty(committed.UnacceptedSettlementEvidence);
     }
 
+    [Fact]
+    public void RetainedQualificationIsReconciledWithExistingConflictBeforeDistinctCandidatePublication()
+    {
+        var data = new BudgetReservationStoreTestData();
+        var store = new InMemoryBudgetReservationStore(data.PolicyCollection, data.Clock,
+            new HashSet<BudgetStoreFailurePoint> { BudgetStoreFailurePoint.BeforeConflictQualificationPublication });
+        var owner = BudgetSettlementStoreTests.DispatchWithStore(data, store);
+        var accepted = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.0005m, "r2-reconciliation-accepted", store: store);
+        Assert.Equal(BudgetSettlementDisposition.Settled, store.Settle(accepted).Disposition);
+
+        var candidateB = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.003m, "r2-reconciliation-b", store: store);
+        var unqualifiedB = candidateB with { PricingSnapshotIdentity = "unverified-pricing-snapshot" };
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, store.Settle(unqualifiedB).Disposition);
+
+        var failedBQualification = store.Settle(candidateB);
+        Assert.Equal(BudgetSettlementDisposition.OperationalFailure, failedBQualification.Disposition);
+        var retained = store.FindByRequestId(owner.RequestId)!;
+        Assert.Equal(0.0005m, retained.AcceptedActual!.AuthoritativeTotal);
+        Assert.Single(retained.Conflicts);
+        Assert.Null(retained.Conflicts.Single().QualifyingEvidence);
+        Assert.Contains(retained.UnacceptedSettlementEvidence,
+            x => x.ActualRecord.IsFinanciallyEquivalentTo(candidateB.ActualRecord));
+
+        var candidateC = BudgetSettlementStoreTests.CreateEvidence(data, owner,
+            UsageCostStatus.Calculated, 0.004m, "r2-reconciliation-c", store: store);
+        var resultC = store.Settle(candidateC);
+
+        Assert.Equal(BudgetSettlementDisposition.ConflictingEvidence, resultC.Disposition);
+        var reservation = store.FindByRequestId(owner.RequestId)!;
+        Assert.NotNull(reservation);
+        Assert.Equal(0.0005m, reservation.AcceptedActual!.AuthoritativeTotal);
+        Assert.Equal(2, reservation.Conflicts.Count);
+
+        var conflictB = Assert.Single(reservation.Conflicts,
+            x => x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(candidateB.ActualRecord) == true);
+        var conflictC = Assert.Single(reservation.Conflicts,
+            x => x.ConflictingActualRecord?.IsFinanciallyEquivalentTo(candidateC.ActualRecord) == true);
+        Assert.Equal(unqualifiedB, conflictB.OriginalCandidateEvidence);
+        Assert.Equal(candidateB, conflictB.QualifyingEvidence);
+        Assert.Equal(candidateC, conflictC.QualifyingEvidence);
+        Assert.Equal(conflictB.IncidentId, conflictC.IncidentId);
+        Assert.Equal(2, reservation.Conflicts.Select(x => x.DeduplicationIdentity).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(0.004m, reservation.DisputeExposure);
+        Assert.Empty(reservation.UnacceptedSettlementEvidence);
+
+        var account = store.GetSnapshot("org-1", "employee-1", BudgetReservationStoreTestData.Period);
+        Assert.Equal(0.0005m, account.EmployeeExposure.SettledAmount);
+        Assert.Equal(0.004m, account.EmployeeExposure.DisputeExposure);
+        Assert.True(account.OrganizationSuspended);
+        Assert.True(account.EmployeeSuspended);
+
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, store.Settle(candidateB).Disposition);
+        Assert.Equal(BudgetSettlementDisposition.EquivalentConflictReplay, store.Settle(candidateC).Disposition);
+        Assert.Equal(0.004m, store.FindByRequestId(owner.RequestId)!.DisputeExposure);
+        Assert.Equal(0.0005m, store.GetSnapshot("org-1", "employee-1",
+            BudgetReservationStoreTestData.Period).EmployeeExposure.SettledAmount);
+    }
+
     private static InMemoryBudgetReservationStore CreateFaultedStore(BudgetReservationStoreTestData data,
         BudgetStoreFailurePoint point) => new(data.PolicyCollection, data.Clock, new HashSet<BudgetStoreFailurePoint> { point });
 }
