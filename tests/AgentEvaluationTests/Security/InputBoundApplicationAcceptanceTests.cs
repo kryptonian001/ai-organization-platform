@@ -269,7 +269,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActualSerializedEstimateIsRejectedBeforeTerminalTransport(bool streaming)
+    public async Task ActualSerializedRequestIsEstimatedAndTransmitted(bool streaming)
     {
         using var terminal = streaming
             ? new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")])
@@ -333,7 +333,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedRequestIsRejectedWithoutLosingTrustedCorrelation()
+    public async Task EstimatedRequestRecordsProviderUsageAndPreservesCorrelation()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.Completion());
         await using var factory = CreateEstimatedFactory(terminal);
@@ -367,7 +367,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedRequestWithoutVerifiedBoundIsRejectedBeforeTransport()
+    public async Task EstimatedRequestWithoutReportedUsageKeepsUsageUnknown()
     {
         using var terminal = Responses("""{"id":"chatcmpl-no-usage","object":"chat.completion","created":1767225600,"model":"gpt-6-luna","choices":[{"index":0,"message":{"role":"assistant","content":"Synthetic response"},"finish_reason":"stop"}]}""");
         await using var factory = CreateEstimatedFactory(terminal);
@@ -382,7 +382,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedStreamingRequestIsRejectedBeforeTransport()
+    public async Task EstimatedStreamingUsageAggregationRecordsProviderCountsOnce()
     {
         using var terminal = new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")]);
         await using var factory = CreateEstimatedFactory(terminal);
@@ -409,7 +409,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task ActualEstimatorRejectsToolLoopBeforeFirstTerminalRequest()
+    public async Task ActualEstimatorReevaluatesEachToolLoopRequestWithoutDuplicateAccounting()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.ToolCall(), SyntheticOpenAIResponses.Completion());
         await using var factory = CreateEstimatedFactory(terminal);
@@ -462,7 +462,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedExecutionIsRejectedBeforeTerminalCancellationCanOccur()
+    public async Task EstimatedExecutionCancellationRetainsCancelledSemanticsWithoutDuplicateRecords()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         using var terminal = new CancellationTerminalHandler(cancellation);
@@ -494,7 +494,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task IsolatedAllowEstimatesCannotAuthorizeFinancialReservation()
+    public async Task IsolatedAllowEstimatesSyntheticAssessmentPassesAndPreservesEstimate()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.Completion());
         var calculator = new EstimatedRecordingCalculator(1024);

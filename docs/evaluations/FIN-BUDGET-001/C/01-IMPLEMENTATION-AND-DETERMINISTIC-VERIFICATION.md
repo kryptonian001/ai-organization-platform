@@ -22,9 +22,12 @@ The clean starting worktree was at `e683f249f170e071d505d23d8195105927141418`, t
 | Correlation, composition, and missing-authority tests | 11 passed; 0 failed; 0 skipped. Includes shared singleton authority across keyed clients and startup denial when trusted budget authority is absent. |
 | Focused provider, financial, and composition regression | 204 passed; 0 failed; 0 skipped. |
 | Full deterministic test project (`dotnet test tests\AgentEvaluationTests\AgentEvaluationTests.csproj --no-restore --verbosity quiet`) | 1,284 passed; 0 failed; 0 skipped. |
+| CI CTRF identity comparison, accepted B baseline versus C with seed 12345 | Baseline 1,270 passed; current 1,284 passed; no previously passing identities missing or failing. This checks identities and outcomes, not unchanged assertions. |
 | Full solution non-incremental build (`dotnet build src\AIOrganizationPlatform.slnx --no-restore --no-incremental --verbosity quiet`) | Build succeeded; 0 errors; 34 warnings, all existing xUnit analyzer warnings. |
 
 Gate integration tests use synthetic stores, policies, payloads, and terminal handlers only. No live provider request was made and provider expenditure remained $0.00. The synthetic gate tests verify that terminal transport is reached only after store-recorded consumption and committed first-dispatch authorization, duplicate request identity is denied, and uncertain consumption retains its reservation.
+
+The original estimated-input test identities are retained for the CI regression comparator, but their earlier assumptions that estimates may reach terminal transport no longer hold: the tests now assert rejection before transmission, unknown provider usage, and preserved request correlation. Their historical names must not be interpreted as evidence that estimated input can be transmitted, or that a provider-side tool loop, usage aggregation, or terminal cancellation occurred. The execution-context identity test explicitly verifies the production interface and concrete context share one singleton.
 
 ## Deferred boundary
 
