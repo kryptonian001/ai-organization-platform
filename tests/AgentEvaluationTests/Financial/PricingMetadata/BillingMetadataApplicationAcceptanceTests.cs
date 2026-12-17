@@ -9,6 +9,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Agents.AI;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Models.Delegation;
 using System.Net;
@@ -133,10 +134,14 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Null(cost.TotalCost);
         }
 
-        var sreUsage = Assert.Single(usage, record => record.EmployeeIdentity == "SRE");
+        var sreUsage = Assert.Single(usage, record => record.AgentName == "SRE");
+        Assert.Equal("synthetic-employee-sre", sreUsage.EmployeeIdentity);
         Assert.Equal(assignment.AssignmentId, sreUsage.AssignmentId);
-        Assert.All(usage.Where(record => record.EmployeeIdentity == "CTO"),
-            record => Assert.Null(record.AssignmentId));
+        Assert.All(usage.Where(record => record.AgentName == "CTO"), record =>
+        {
+            Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
+            Assert.Null(record.AssignmentId);
+        });
     }
 
     [Theory]
@@ -201,7 +206,8 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Contains("Synthetic billing response", result.Text);
         }
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
-        Assert.Equal(1, transport.SendCount); Assert.Equal(role, record.EmployeeIdentity);
+        Assert.Equal(1, transport.SendCount); Assert.Equal(role, record.AgentName);
+        Assert.Equal(SyntheticIntegrationTestHost.ExpectedEmployee(role), record.EmployeeIdentity);
         Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
         Assert.NotEqual(Guid.Empty, record.RequestId); Assert.Equal("req_registered_role", record.ProviderRequestId);
         Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
@@ -235,7 +241,8 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         Assert.NotEqual(Guid.Empty, record.RequestId);
         Assert.Equal(executionId, record.ExecutionId);
         Assert.Equal(assignmentId, record.AssignmentId);
-        Assert.Equal("SRE", record.EmployeeIdentity);
+        Assert.Equal("SRE", record.AgentName);
+        Assert.Equal("synthetic-employee-sre", record.EmployeeIdentity);
         Assert.True(record.IsStreaming);
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
         Assert.Equal("req_r1_stream_header", record.ProviderRequestId);
@@ -302,8 +309,10 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var completed = Assert.Single(records, record => record.ExecutionId == executionB);
         Assert.Equal(assignmentA, failed.AssignmentId);
         Assert.Equal(assignmentB, completed.AssignmentId);
-        Assert.Equal("CTO", failed.EmployeeIdentity);
-        Assert.Equal("CTO", completed.EmployeeIdentity);
+        Assert.Equal("CTO", failed.AgentName);
+        Assert.Equal("CTO", completed.AgentName);
+        Assert.Equal("synthetic-employee-cto", failed.EmployeeIdentity);
+        Assert.Equal("synthetic-employee-cto", completed.EmployeeIdentity);
         Assert.True(failed.IsStreaming);
         Assert.True(completed.IsStreaming);
         Assert.Equal(UsageExecutionStatus.Failed, failed.Status);
@@ -342,7 +351,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
         Assert.Equal(1, transport.SendCount);
         Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
-        Assert.Equal("CTO", record.EmployeeIdentity); Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Equal("CTO", record.AgentName); Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity); Assert.Equal(UsageExecutionStatus.Failed, record.Status);
         Assert.Equal("req_bad_usage", record.ProviderRequestId);
         Assert.False(record.HasUsageData);
         Assert.Equal(BillingEvidenceStatus.Missing, record.MetadataEvidence?.MetadataStatus);
@@ -363,7 +372,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                 [new ChatMessage(ChatRole.User, "Synthetic headerless response")], cancellationToken: TestContext.Current.CancellationToken);
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
         Assert.Equal(1, transport.SendCount); Assert.Equal(execution, record.ExecutionId); Assert.Equal(assignment, record.AssignmentId);
-        Assert.Equal("CTO", record.EmployeeIdentity); Assert.False(record.IsStreaming);
+        Assert.Equal("CTO", record.AgentName); Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity); Assert.False(record.IsStreaming);
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
         Assert.Null(record.ProviderRequestId); Assert.Equal("chatcmpl-billing-meta-001", record.ProviderCompletionId);
         Assert.Equal(10_000, record.InputTokens);
@@ -453,6 +462,10 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(record.TotalTokens);
+        var reservation = factory.Services.GetRequiredService<IBudgetReservationStore>().FindByRequestId(record.RequestId);
+        Assert.NotNull(reservation);
+        Assert.Equal(BudgetReservationStatus.Unresolved, reservation.Status);
+        Assert.True(reservation.CurrentOutstanding > 0);
     }
 
     [Fact]
@@ -696,8 +709,8 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(100, first.InputTokens); Assert.Equal(10, first.OutputTokens);
             Assert.Equal(200, second.InputTokens); Assert.Equal(20, second.OutputTokens);
             Assert.Equal(300, independent.InputTokens); Assert.Equal(30, independent.OutputTokens);
-            Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Equal(assignmentA, r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
-            Assert.Equal("SRE", independent.EmployeeIdentity); Assert.Equal(executionB, independent.ExecutionId); Assert.Equal(assignmentB, independent.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, independent.Status);
+            Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.AgentName); Assert.Equal("synthetic-employee-cto", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Equal(assignmentA, r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
+            Assert.Equal("SRE", independent.AgentName); Assert.Equal("synthetic-employee-sre", independent.EmployeeIdentity); Assert.Equal(executionB, independent.ExecutionId); Assert.Equal(assignmentB, independent.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, independent.Status);
             var financialRecords = financialRecorder.GetFinancialRecords();
             Assert.Equal(3, financialRecords.Count);
             foreach (var usage in records)

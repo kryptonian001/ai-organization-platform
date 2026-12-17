@@ -35,7 +35,9 @@ public sealed class UsageTrackingChatClient(
     IFinancialUsageRecorder? financialRecorder = null,
     string? pricingRegion = null,
     string? currency = null,
-    string? organizationIdentity = null)
+    string? organizationIdentity = null,
+    string? employeeIdentity = null,
+    ITrustedBudgetSettlementService? budgetSettlementService = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -395,7 +397,7 @@ public sealed class UsageTrackingChatClient(
             ActualProcessingTier: actualProcessingTier,
             ProviderRequestId: providerRequestId,
             ProviderCompletionId: providerCompletionId,
-            EmployeeIdentity: agentName,
+            EmployeeIdentity: employeeIdentity ?? agentName,
             MetadataEvidence: CreateMetadataEvidence(
                 usage,
                 isStreaming,
@@ -405,79 +407,84 @@ public sealed class UsageTrackingChatClient(
             Currency: currency,
             OrganizationIdentity: organizationIdentity);
 
+        Exception? recordingFailure = null;
+        var usageRecorded = false;
         try
         {
             recorder.Record(record);
+            usageRecorded = true;
         }
         catch (Exception exception)
         {
-            _logger.LogError(
-                "Usage recording failed. " +
-                "RequestId: {RequestId}, " +
-                "ExecutionId: {ExecutionId}, " +
-                "Agent: {AgentName}, " +
-                "ErrorType: {ErrorType}",
-                record.RequestId,
-                record.ExecutionId,
-                record.AgentName,
-                exception.GetType().Name);
-
-            if (status is UsageExecutionStatus.Completed
-                or UsageExecutionStatus.Incomplete)
-            {
-                throw new UsageRecordingException(
-                    "The AI request completed or ended, " +
-                    "but its usage could not be recorded.",
-                    exception);
-            }
-
-            // An existing provider failure or cancellation
-            // must remain the primary exception.
-            return;
+            recordingFailure = exception;
+            _logger.LogError("Usage recording failed. RequestId: {RequestId}, ExecutionId: {ExecutionId}, Agent: {AgentName}, ErrorType: {ErrorType}",
+                requestId, record.ExecutionId, record.AgentName, exception.GetType().Name);
         }
 
-        if (actualCostCalculator is null || financialRecorder is null)
+        if (usageRecorded && actualCostCalculator is not null && financialRecorder is not null)
         {
-            return;
-        }
-
-        try
-        {
-            var financialRecord = actualCostCalculator.Calculate(
-                record,
-                timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow);
-            if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+            try
             {
-                throw new InvalidOperationException(
-                    $"The calculated financial result does not match the recorded usage: {reason}");
+                var financialRecord = actualCostCalculator.Calculate(record, GetUtcNow());
+                if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+                    throw new InvalidOperationException($"Calculated financial result does not match usage: {reason}");
+                if (financialRecorder.RecordFinancial(financialRecord) == FinancialRecordDisposition.ConflictingDuplicate)
+                    throw new InvalidOperationException("A conflicting financial record already exists for this provider request.");
             }
-
-            var disposition = financialRecorder.RecordFinancial(financialRecord);
-            if (disposition == FinancialRecordDisposition.ConflictingDuplicate)
+            catch (Exception exception)
             {
-                throw new InvalidOperationException(
-                    "A conflicting financial record already exists for this provider request.");
+                recordingFailure = exception;
+                _logger.LogError("Financial calculation or recording failed. RequestId: {RequestId}, ExecutionId: {ExecutionId}, Agent: {AgentName}, ErrorType: {ErrorType}",
+                    requestId, record.ExecutionId, record.AgentName, exception.GetType().Name);
             }
         }
-        catch (Exception exception)
+
+        Exception? finalizationFailure = null;
+        if (budgetSettlementService is not null)
         {
-            _logger.LogError(
-                "Financial calculation or recording failed. " +
-                "RequestId: {RequestId}, ExecutionId: {ExecutionId}, " +
-                "Agent: {AgentName}, ErrorType: {ErrorType}",
-                record.RequestId,
-                record.ExecutionId,
-                record.AgentName,
-                exception.GetType().Name);
-
-            if (status is UsageExecutionStatus.Completed or UsageExecutionStatus.Incomplete)
+            try
             {
-                throw new UsageRecordingException(
-                    "The AI request usage was recorded, but its financial result could not be recorded.",
-                    exception);
+                if (!usageRecorded)
+                {
+                    var unresolved = budgetSettlementService.PreserveUnresolved(requestId, "usage-unavailable");
+                    if (unresolved.Disposition == BudgetOperationDisposition.OperationalFailure)
+                        throw new BudgetFinalizationException("Unable to preserve unresolved financial exposure.");
+                }
+                else
+                {
+                    var result = budgetSettlementService.SettleRecordedUsage(requestId);
+                    if (result.Disposition == BudgetSettlementDisposition.OperationalFailure ||
+                        (status == UsageExecutionStatus.Completed && result.Disposition == BudgetSettlementDisposition.Rejected))
+                        throw new BudgetFinalizationException("Budget settlement could not be finalized.");
+                }
             }
+            catch (Exception exception)
+            {
+                finalizationFailure = exception;
+                _logger.LogError("Budget finalization failed. RequestId: {RequestId}, ErrorType: {ErrorType}",
+                    requestId, exception.GetType().Name);
+                try
+                {
+                    var unresolved = budgetSettlementService.PreserveUnresolved(requestId, "settlement-unavailable");
+                    if (unresolved.Disposition == BudgetOperationDisposition.OperationalFailure)
+                        _logger.LogError("Unresolved exposure could not be recorded. RequestId: {RequestId}", requestId);
+                }
+                catch (Exception cleanupException)
+                {
+                    _logger.LogError("Unresolved exposure preservation failed. RequestId: {RequestId}, ErrorType: {ErrorType}",
+                        requestId, cleanupException.GetType().Name);
+                }
+            }
+        }
 
-            // Preserve a provider failure or cancellation as the primary exception.
+        if (status is UsageExecutionStatus.Completed or UsageExecutionStatus.Incomplete)
+        {
+            if (recordingFailure is not null)
+                throw new UsageRecordingException(usageRecorded
+                    ? "The AI request usage was recorded, but its financial result could not be recorded."
+                    : "The AI request completed or ended, but its usage could not be recorded.", recordingFailure);
+            if (finalizationFailure is not null)
+                throw new BudgetFinalizationException("Budget finalization failed.", finalizationFailure);
         }
     }
 

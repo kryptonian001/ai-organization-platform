@@ -96,7 +96,8 @@ public sealed class BillingMetadataConcurrencyTests
         Assert.NotEqual(Guid.Empty, record.RequestId);
         Assert.Equal(execution, record.ExecutionId);
         Assert.Equal(assignment, record.AssignmentId);
-        Assert.Equal(employee, record.EmployeeIdentity);
+        Assert.Equal(employee, record.AgentName);
+        Assert.Equal(SyntheticIntegrationTestHost.ExpectedEmployee(employee), record.EmployeeIdentity);
         Assert.Equal(UsageExecutionStatus.Completed, record.Status);
         Assert.Equal(10_000 * number, record.InputTokens);
         Assert.Equal(1_000 * number, record.OutputTokens);
@@ -218,7 +219,8 @@ public sealed class BillingMetadataConcurrencyTests
             Assert.Equal(3, records.Count);
             var cancelled = Assert.Single(records, r => r.ExecutionId == executionA);
             Assert.Equal(assignmentA, cancelled.AssignmentId);
-            Assert.Equal("CTO", cancelled.EmployeeIdentity);
+            Assert.Equal("CTO", cancelled.AgentName);
+            Assert.Equal("synthetic-employee-cto", cancelled.EmployeeIdentity);
             Assert.NotEqual(Guid.Empty, cancelled.RequestId);
             Assert.Equal(UsageExecutionStatus.Cancelled, cancelled.Status);
             Assert.False(cancelled.HasUsageData);
@@ -369,7 +371,8 @@ public sealed class BillingMetadataConcurrencyTests
                 (a, assignmentA, "CTO", 1, "req_stream_a"), (b, assignmentB, "SRE", 2, "req_stream_b")
             })
             {
-                Assert.Equal(assignment, record.AssignmentId); Assert.Equal(employee, record.EmployeeIdentity);
+                Assert.Equal(assignment, record.AssignmentId); Assert.Equal(employee, record.AgentName);
+                Assert.Equal(SyntheticIntegrationTestHost.ExpectedEmployee(employee), record.EmployeeIdentity);
                 Assert.Equal(requestId, record.ProviderRequestId); Assert.True(record.IsStreaming);
                 Assert.Equal(UsageExecutionStatus.Completed, record.Status);
                 Assert.Equal(10_000 * number, record.InputTokens); Assert.Equal(1_000 * number, record.OutputTokens);
@@ -469,8 +472,8 @@ public sealed class BillingMetadataConcurrencyTests
             var a = Assert.Single(records, r => r.ExecutionId == executionA);
             var b = Assert.Single(records, r => r.ExecutionId == executionB);
             Assert.NotEqual(a.RequestId, b.RequestId);
-            Assert.Equal(assignmentA, a.AssignmentId); Assert.Equal("CTO", a.EmployeeIdentity);
-            Assert.Equal(assignmentB, b.AssignmentId); Assert.Equal("SRE", b.EmployeeIdentity);
+            Assert.Equal(assignmentA, a.AssignmentId); Assert.Equal("CTO", a.AgentName); Assert.Equal("synthetic-employee-cto", a.EmployeeIdentity);
+            Assert.Equal(assignmentB, b.AssignmentId); Assert.Equal("SRE", b.AgentName); Assert.Equal("synthetic-employee-sre", b.EmployeeIdentity);
             Assert.Equal("req_variant_a", a.ProviderRequestId); Assert.Equal("req_variant_b", b.ProviderRequestId);
             Assert.True(a.IsStreaming); Assert.True(b.IsStreaming);
             Assert.Equal(UsageExecutionStatus.Completed, b.Status);

@@ -22,6 +22,15 @@ internal static class SyntheticIntegrationTestHost
     internal const string PricingPrefix =
         "Financial:Pricing:Entries:0:";
 
+    internal static string ExpectedEmployee(string role) => role switch
+    {
+        "CTO" => "synthetic-employee-cto",
+        "SRE" => "synthetic-employee-sre",
+        "SoftwareEngineer" => "synthetic-employee-software",
+        "QAEngineer" => "synthetic-employee-qa",
+        _ => throw new ArgumentOutOfRangeException(nameof(role))
+    };
+
     internal static Dictionary<string, string?> CreateSettings(
         string? model = "gpt-6-luna",
         string? apiKey = "test-key")

@@ -73,6 +73,85 @@ public sealed class ActualFinancialApplicationTests
         Assert.Equal(0, transport.SendCount);
     }
 
+    [Fact]
+    public async Task MissingSettlementAuthorityFailsStartupWithoutTransmission()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        await using var baseFactory = CreateFactory(transport);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.RemoveAll<ITrustedBudgetSettlementService>()));
+        Assert.Throws<InvalidOperationException>(() => factory.Services);
+        Assert.Equal(0, transport.SendCount);
+    }
+
+    [Fact]
+    public async Task FailedUsageRecordingRetainsRealDispatchedReservation()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture());
+        var recorder = new Mock<IUsageRecorder>();
+        recorder.Setup(x => x.Record(It.IsAny<TokenUsageRecord>())).Throws(new InvalidOperationException("synthetic usage failure"));
+        await using var baseFactory = CreateFactory(transport);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IUsageRecorder>();
+            services.AddSingleton(recorder.Object);
+        }));
+        await Assert.ThrowsAsync<UsageRecordingException>(() => factory.Services.GetRequiredKeyedService<IChatClient>("CTO")
+            .GetResponseAsync([new ChatMessage(ChatRole.User, "Synthetic usage recording failure")],
+                cancellationToken: TestContext.Current.CancellationToken));
+        var period = BudgetPeriod.FromUtc(factory.Services.GetRequiredService<TimeProvider>().GetUtcNow());
+        var account = factory.Services.GetRequiredService<IBudgetReservationStore>()
+            .GetSnapshot("synthetic-organization", "synthetic-employee-cto", period);
+        var reservation = Assert.Single(account.Reservations);
+        Assert.Equal(BudgetReservationStatus.Unresolved, reservation.Status);
+        Assert.True(reservation.CurrentOutstanding > 0);
+        Assert.Null(reservation.AcceptedActual);
+        Assert.Equal(1, transport.SendCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KeyedApplicationClientPreservesUnresolvedOriginalRequestExposure(bool streaming)
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        if (streaming)
+            transport.EnqueueSse(OpenAIBillingResponseFixtures.StreamingFixture(), "req_settlement_stream");
+        else
+            transport.EnqueueJson(OpenAIBillingResponseFixtures.CompleteUsageFixture(), requestId: "req_settlement");
+        await using var factory = CreateFactory(transport);
+        var execution = Guid.NewGuid();
+        var assignment = Guid.NewGuid();
+        using (factory.Services.GetRequiredService<UsageExecutionContext>().BeginScope(execution, assignment))
+        {
+            var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
+            if (streaming)
+            {
+                await foreach (var _ in client.GetStreamingResponseAsync(
+                    [new ChatMessage(ChatRole.User, "Synthetic settlement")], cancellationToken: TestContext.Current.CancellationToken)) { }
+            }
+            else
+            {
+                await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Synthetic settlement")],
+                    cancellationToken: TestContext.Current.CancellationToken);
+            }
+        }
+        var usage = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        var reservation = factory.Services.GetRequiredService<IBudgetReservationStore>().FindByRequestId(usage.RequestId);
+        Assert.NotNull(reservation);
+        Assert.Equal(BudgetReservationStatus.Unresolved, reservation.Status);
+        Assert.True(reservation.CurrentOutstanding > 0);
+        Assert.Equal(execution, reservation.Correlation.ExecutionId);
+        Assert.Equal(assignment, reservation.Correlation.AssignmentId);
+        Assert.Equal("CTO", reservation.Correlation.RegisteredAgentKey);
+        Assert.Equal("synthetic-employee-cto", usage.EmployeeIdentity);
+        Assert.Equal(usage.EmployeeIdentity, reservation.Correlation.EmployeeId);
+        Assert.Equal(usage.OrganizationIdentity, reservation.Correlation.OrganizationId);
+        Assert.Equal(streaming, usage.IsStreaming);
+        Assert.Equal(1, transport.SendCount);
+    }
+
     [Theory]
     [InlineData("CTO")]
     [InlineData("SRE")]
@@ -98,7 +177,9 @@ public sealed class ActualFinancialApplicationTests
         var financial = Assert.Single(factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords());
         Assert.Equal(1, transport.SendCount);
         Assert.Equal(usage.RequestId, financial.RequestId);
-        Assert.Equal(role, financial.EmployeeIdentity);
+        Assert.Equal(role, usage.AgentName);
+        Assert.Equal(SyntheticIntegrationTestHost.ExpectedEmployee(role), financial.EmployeeIdentity);
+        Assert.Equal(financial.EmployeeIdentity, usage.EmployeeIdentity);
         Assert.Equal(executionId, financial.ExecutionId);
         Assert.Equal(assignmentId, financial.AssignmentId);
         Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, financial.Status);
@@ -143,7 +224,8 @@ public sealed class ActualFinancialApplicationTests
         Assert.Equal(2, financial.Select(record => record.RequestId).Distinct().Count());
         Assert.All(financial, record =>
         {
-            Assert.Equal("CTO", record.EmployeeIdentity);
+            Assert.Equal("CTO", record.AgentName);
+            Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
             Assert.Equal(executionId, record.ExecutionId);
             Assert.Equal(assignmentId, record.AssignmentId);
             Assert.Null(record.TotalCost);
