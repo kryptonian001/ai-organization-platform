@@ -1,7 +1,10 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Headers;
 using Organization.Application.Exceptions;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services.Security;
 
 namespace AI.OpenAI.Transport;
@@ -17,15 +20,18 @@ public sealed class OpenAIRequestGateHandler
 
     private readonly OpenAIRequestValidator _validator;
     private readonly IProviderRequestPolicyEvaluator _policyEvaluator;
-
     private readonly InputTokenBoundPolicyEvaluator _inputTokenBoundPolicyEvaluator;
+    private readonly IBudgetReservationService _budgetReservationService;
+    private readonly IUsageExecutionContext _executionContext;
 
     public OpenAIRequestGateHandler(
         IProviderRequestAuthorizationContext authorizationContext,
         OpenAIRequestValidator validator,
         HttpMessageHandler innerHandler,
         IProviderRequestPolicyEvaluator policyEvaluator,
-        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator)
+        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator,
+        IBudgetReservationService budgetReservationService,
+        IUsageExecutionContext executionContext)
         : base(innerHandler)
     {
         ArgumentNullException.ThrowIfNull(
@@ -39,13 +45,15 @@ public sealed class OpenAIRequestGateHandler
 
         ArgumentNullException.ThrowIfNull(
             inputTokenBoundPolicyEvaluator);
+        ArgumentNullException.ThrowIfNull(budgetReservationService);
+        ArgumentNullException.ThrowIfNull(executionContext);
 
         _authorizationContext = authorizationContext;
         _validator = validator;
         _policyEvaluator = policyEvaluator;
-
-        _inputTokenBoundPolicyEvaluator =
-            inputTokenBoundPolicyEvaluator;
+        _inputTokenBoundPolicyEvaluator = inputTokenBoundPolicyEvaluator;
+        _budgetReservationService = budgetReservationService;
+        _executionContext = executionContext;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -146,38 +154,149 @@ public sealed class OpenAIRequestGateHandler
                 serializedRequest.ToArray());
 
         cancellationToken.ThrowIfCancellationRequested();
-
-        _policyEvaluator.Validate(authorization);
-
-        if (!_authorizationContext.TryConsume(
-            authorization.RequestId))
+        if (!acceptedInputTokenBound.IsVerified ||
+            acceptedInputTokenBound.MaximumInputTokens is not > 0)
         {
             throw new ProviderRequestRejectedException(
-                "Request authorization is no longer available.");
+                "A verified positive input-token maximum is required.");
         }
 
-        var response = await base.SendAsync(
-            validatedRequest,
-            cancellationToken);
-
-        if (response.Headers.TryGetValues("x-request-id", out var requestIds))
+        var execution = _executionContext.GetCurrentSnapshot();
+        cancellationToken.ThrowIfCancellationRequested();
+        _policyEvaluator.Validate(authorization);
+        if (_authorizationContext.Current != authorization)
         {
-            var requestIdValue = requestIds
-                .Select(value => value?.Trim())
-                .FirstOrDefault(value =>
-                    !string.IsNullOrWhiteSpace(value));
-
-            if (!string.IsNullOrWhiteSpace(requestIdValue) &&
-                _authorizationContext is IProviderResponseMetadataContext metadataContext)
-            {
-                metadataContext.SetProviderResponseMetadata(
-                    authorization.RequestId,
-                    requestIdValue,
-                    null);
-            }
+            throw new ProviderRequestRejectedException(
+                "Request authorization is no longer active.");
         }
 
-        return response;
+        var reservation = _budgetReservationService.Reserve(
+            authorization,
+            acceptedInputTokenBound,
+            execution);
+        if (!reservation.Created || reservation.OwnerHandle is null)
+        {
+            throw new ProviderRequestRejectedException(
+                "Financial reservation was not created.");
+        }
+
+        var owner = reservation.OwnerHandle;
+        owner.EnsureValid();
+        if (owner.RequestId != authorization.RequestId ||
+            reservation.ReservationId != owner.ReservationId)
+        {
+            throw new ProviderRequestRejectedException(
+                "Financial reservation ownership does not match the request.");
+        }
+
+        var consumptionAttempted = false;
+        var consumptionRecorded = false;
+        var dispatchAuthorizationAttempted = false;
+        var dispatchCommitted = false;
+        var terminalInvocationEntered = false;
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _policyEvaluator.Validate(authorization);
+            if (_authorizationContext.Current != authorization)
+            {
+                throw new ProviderRequestRejectedException(
+                    "Request authorization is no longer active.");
+            }
+
+            if (!_budgetReservationService.BindAuthorizationToReservation(
+                authorization.RequestId,
+                owner))
+            {
+                throw new ProviderRequestRejectedException(
+                    "Reservation owner could not be bound to authorization.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            _policyEvaluator.Validate(authorization);
+            consumptionAttempted = true;
+            if (!_budgetReservationService.ConsumeAuthorization(
+                authorization.RequestId,
+                owner))
+            {
+                throw new ProviderRequestRejectedException(
+                    "Reservation-bound authorization consumption was not committed.");
+            }
+            consumptionRecorded = true;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            _policyEvaluator.Validate(authorization);
+            dispatchAuthorizationAttempted = true;
+            var dispatch = _budgetReservationService.AuthorizeFirstDispatch(owner);
+            dispatchCommitted = dispatch.MayTransmit;
+            if (!dispatch.MayTransmit ||
+                dispatch.RequestId != authorization.RequestId ||
+                dispatch.ReservationId != owner.ReservationId)
+            {
+                throw new ProviderRequestRejectedException(
+                    "Committed first-dispatch authorization is unavailable.");
+            }
+
+            terminalInvocationEntered = true;
+            var response = await base.SendAsync(
+                validatedRequest,
+                cancellationToken);
+
+            if (response.Headers.TryGetValues("x-request-id", out var requestIds))
+            {
+                var requestIdValue = requestIds
+                    .Select(value => value?.Trim())
+                    .FirstOrDefault(value =>
+                        !string.IsNullOrWhiteSpace(value));
+
+                if (!string.IsNullOrWhiteSpace(requestIdValue) &&
+                    _authorizationContext is IProviderResponseMetadataContext metadataContext)
+                {
+                    metadataContext.SetProviderResponseMetadata(
+                        authorization.RequestId,
+                        requestIdValue,
+                        null);
+                }
+            }
+
+            return response;
+        }
+        catch (Exception exception)
+        {
+            if (!dispatchAuthorizationAttempted &&
+                !dispatchCommitted &&
+                !terminalInvocationEntered &&
+                (!consumptionAttempted || consumptionRecorded))
+            {
+                var phase = consumptionRecorded
+                    ? "after-consumption-before-dispatch"
+                    : "before-consumption";
+                try
+                {
+                    var release = _budgetReservationService.ReleaseConfirmedNoDispatch(
+                        owner,
+                        $"provider-gate:{phase}:confirmed-no-send");
+                    if (!release.Succeeded)
+                    {
+                        Trace.TraceError(
+                            "Pre-dispatch reservation release failed for request {0}; disposition {1}.",
+                            authorization.RequestId,
+                            release.Disposition);
+                    }
+                }
+                catch (Exception cleanupException)
+                {
+                    Trace.TraceError(
+                        "Pre-dispatch reservation cleanup failed for request {0}; primary {1}; cleanup {2}.",
+                        authorization.RequestId,
+                        exception.GetType().Name,
+                        cleanupException.GetType().Name);
+                }
+            }
+
+            throw;
+        }
     }
 
     private static async Task<BufferedPayload> BufferPayloadAsync(

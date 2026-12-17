@@ -50,6 +50,8 @@ public sealed class InputBoundApplicationAcceptanceTests
             builder.ConfigureTestServices(services =>
             {
                 SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
+                SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(services, settings);
+                SyntheticIntegrationTestHost.RegisterSyntheticExecutionContext(services);
                 SyntheticIntegrationTestHost.RegisterTerminalHandler(services, terminal);
                 if (calculator is not null)
                 {
@@ -267,7 +269,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActualSerializedRequestIsEstimatedAndTransmitted(bool streaming)
+    public async Task ActualSerializedEstimateIsRejectedBeforeTerminalTransport(bool streaming)
     {
         using var terminal = streaming
             ? new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")])
@@ -277,21 +279,26 @@ public sealed class InputBoundApplicationAcceptanceTests
         Assert.IsType<OpenAIInputTokenBoundCalculator>(estimator.Inner);
         Assert.Same(estimator, factory.Services.GetRequiredService<IInputTokenBoundCalculator>());
 
-        if (streaming)
+        var exception = await Assert.ThrowsAsync<ProviderRequestRejectedException>(async () =>
         {
-            await Stream(Client(factory));
-        }
-        else
-        {
-            await Send(Client(factory));
-        }
+            if (streaming)
+                await Stream(Client(factory));
+            else
+                await Send(Client(factory));
+        });
 
-        var serialized = Assert.Single(terminal.Requests);
-        var expectedEstimate = EstimateSerializedLength(Encoding.UTF8.GetByteCount(serialized));
+        Assert.Contains("verified positive input-token maximum", exception.Reason);
+        Assert.Empty(terminal.Requests);
+        var expectedEstimate = EstimateSerializedLength(
+            Encoding.UTF8.GetByteCount(estimator.LastSerializedRequest!));
         Assert.Equal(expectedEstimate, estimator.LastAssessment?.EstimatedInputTokens);
         Assert.True(estimator.LastAssessment?.IsEstimated);
         Assert.True(expectedEstimate <= factory.Services.GetRequiredService<ProviderRequestPolicy>().MaximumInputTokens);
         Assert.Equal(streaming, factory.Services.GetRequiredService<ObservedApplicationAuthorizationContext>().Authorizations.Single().IsStreaming);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
     }
 
     [Theory]
@@ -326,7 +333,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedRequestRecordsProviderUsageAndPreservesCorrelation()
+    public async Task EstimatedRequestIsRejectedWithoutLosingTrustedCorrelation()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.Completion());
         await using var factory = CreateEstimatedFactory(terminal);
@@ -337,9 +344,11 @@ public sealed class InputBoundApplicationAcceptanceTests
 
         using (usageContext.BeginScope(executionId, assignmentId))
         {
-            await Send(Client(factory, "CTO"), "Correlated estimated request");
+            await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+                () => Send(Client(factory, "CTO"), "Correlated estimated request"));
         }
 
+        Assert.Empty(terminal.Requests);
         var record = Assert.Single(services.GetRequiredService<IUsageRecorder>().GetRecords());
         var estimate = services.GetRequiredService<RecordingProductionEstimator>().LastAssessment!.EstimatedInputTokens;
         var authorization = Assert.Single(services.GetRequiredService<ObservedApplicationAuthorizationContext>().Authorizations);
@@ -350,32 +359,30 @@ public sealed class InputBoundApplicationAcceptanceTests
         Assert.Equal("CTO", record.AgentName);
         Assert.Equal("OpenAI", record.Provider);
         Assert.Equal("gpt-6-luna", record.RequestedModel);
-        Assert.Equal("gpt-6-luna", record.ActualModel);
-        Assert.Equal(1000L, record.InputTokens);
-        Assert.Equal(500L, record.OutputTokens);
-        Assert.Equal(1500L, record.TotalTokens);
-        Assert.Equal(200L, record.CachedInputTokens);
-        Assert.NotEqual(estimate, record.InputTokens);
-        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.True(estimate > 0);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
         Assert.False(record.IsStreaming);
     }
 
     [Fact]
-    public async Task EstimatedRequestWithoutReportedUsageKeepsUsageUnknown()
+    public async Task EstimatedRequestWithoutVerifiedBoundIsRejectedBeforeTransport()
     {
         using var terminal = Responses("""{"id":"chatcmpl-no-usage","object":"chat.completion","created":1767225600,"model":"gpt-6-luna","choices":[{"index":0,"message":{"role":"assistant","content":"Synthetic response"},"finish_reason":"stop"}]}""");
         await using var factory = CreateEstimatedFactory(terminal);
-        await Send(Client(factory));
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(() => Send(Client(factory)));
+        Assert.Empty(terminal.Requests);
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(record.TotalTokens);
         Assert.Null(record.CachedInputTokens);
-        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
     }
 
     [Fact]
-    public async Task EstimatedStreamingUsageAggregationRecordsProviderCountsOnce()
+    public async Task EstimatedStreamingRequestIsRejectedBeforeTransport()
     {
         using var terminal = new SyntheticOpenAIResponseHandler([(SyntheticOpenAIResponses.Stream(), "text/event-stream")]);
         await using var factory = CreateEstimatedFactory(terminal);
@@ -383,26 +390,26 @@ public sealed class InputBoundApplicationAcceptanceTests
         var assignmentId = Guid.NewGuid();
         using (factory.Services.GetRequiredService<UsageExecutionContext>().BeginScope(executionId, assignmentId))
         {
-            await Stream(Client(factory, "SRE"));
+            await Assert.ThrowsAsync<ProviderRequestRejectedException>(() => Stream(Client(factory, "SRE")));
         }
 
+        Assert.Empty(terminal.Requests);
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
-        Assert.Equal(1000L, record.InputTokens);
-        Assert.Equal(500L, record.OutputTokens);
-        Assert.Equal(1500L, record.TotalTokens);
-        Assert.Equal(200L, record.CachedInputTokens);
+        Assert.Null(record.InputTokens);
+        Assert.Null(record.OutputTokens);
+        Assert.Null(record.TotalTokens);
+        Assert.Null(record.CachedInputTokens);
         Assert.Equal(executionId, record.ExecutionId);
         Assert.Equal(assignmentId, record.AssignmentId);
         Assert.Equal("SRE", record.AgentName);
         Assert.Equal("OpenAI", record.Provider);
         Assert.Equal("gpt-6-luna", record.RequestedModel);
         Assert.True(record.IsStreaming);
-        Assert.Equal(UsageExecutionStatus.Completed, record.Status);
-        Assert.Single(terminal.Requests);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
     }
 
     [Fact]
-    public async Task ActualEstimatorReevaluatesEachToolLoopRequestWithoutDuplicateAccounting()
+    public async Task ActualEstimatorRejectsToolLoopBeforeFirstTerminalRequest()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.ToolCall(), SyntheticOpenAIResponses.Completion());
         await using var factory = CreateEstimatedFactory(terminal);
@@ -419,27 +426,22 @@ public sealed class InputBoundApplicationAcceptanceTests
 
         using (services.GetRequiredService<UsageExecutionContext>().BeginScope(executionId, assignmentId))
         {
-            await agent.RunAsync("Use the synthetic tool", cancellationToken: Cancellation);
+            await Assert.ThrowsAsync<ProviderRequestRejectedException>(() =>
+                agent.RunAsync("Use the synthetic tool", cancellationToken: Cancellation));
         }
 
-        var requests = terminal.Requests;
+        Assert.Equal(0, calls);
+        Assert.Empty(terminal.Requests);
         var estimator = services.GetRequiredService<RecordingProductionEstimator>();
-        var records = services.GetRequiredService<IUsageRecorder>().GetRecords();
-        Assert.Equal(1, calls);
-        Assert.Equal(2, requests.Length);
-        Assert.Equal(2, estimator.CalculationCount);
-        Assert.Contains("Synthetic tool result", requests[1]);
-        Assert.Equal(2, records.Count);
-        Assert.Equal(2, records.Select(record => record.RequestId).Distinct().Count());
-        Assert.All(records, record =>
-        {
-            Assert.Equal(executionId, record.ExecutionId);
-            Assert.Equal(assignmentId, record.AssignmentId);
-            Assert.Equal("SRE", record.AgentName);
-            Assert.Equal("OpenAI", record.Provider);
-            Assert.Equal("gpt-6-luna", record.RequestedModel);
-            Assert.Equal(UsageExecutionStatus.Completed, record.Status);
-        });
+        Assert.Equal(1, estimator.CalculationCount);
+        var record = Assert.Single(services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(executionId, record.ExecutionId);
+        Assert.Equal(assignmentId, record.AssignmentId);
+        Assert.Equal("SRE", record.AgentName);
+        Assert.Equal("OpenAI", record.Provider);
+        Assert.Equal("gpt-6-luna", record.RequestedModel);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Null(record.InputTokens);
     }
 
     [Fact]
@@ -460,21 +462,22 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task EstimatedExecutionCancellationRetainsCancelledSemanticsWithoutDuplicateRecords()
+    public async Task EstimatedExecutionIsRejectedBeforeTerminalCancellationCanOccur()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         using var terminal = new CancellationTerminalHandler(cancellation);
         await using var factory = CreateEstimatedFactory(terminal);
         var client = Client(factory);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            client.GetResponseAsync([new ChatMessage(ChatRole.User, "Cancel estimated request")], cancellationToken: cancellation.Token));
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "Reject estimated request")], cancellationToken: cancellation.Token));
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
-        Assert.Equal(UsageExecutionStatus.Cancelled, record.Status);
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
         Assert.Null(record.InputTokens);
         Assert.Null(record.OutputTokens);
         Assert.Null(record.TotalTokens);
         Assert.False(record.HasUsageData);
         Assert.Equal(1, factory.Services.GetRequiredService<RecordingProductionEstimator>().CalculationCount);
+        Assert.Equal(0, terminal.RequestCount);
     }
 
     [Fact]
@@ -491,7 +494,7 @@ public sealed class InputBoundApplicationAcceptanceTests
     }
 
     [Fact]
-    public async Task IsolatedAllowEstimatesSyntheticAssessmentPassesAndPreservesEstimate()
+    public async Task IsolatedAllowEstimatesCannotAuthorizeFinancialReservation()
     {
         using var terminal = Responses(SyntheticOpenAIResponses.Completion());
         var calculator = new EstimatedRecordingCalculator(1024);
@@ -500,10 +503,15 @@ public sealed class InputBoundApplicationAcceptanceTests
             services.RemoveAll<InputTokenEstimationPolicy>();
             services.AddSingleton(SyntheticRequestPolicy.CreateAllowEstimatesPolicy());
         });
-        await Send(Client(factory));
-        Assert.Single(terminal.Requests);
+        var exception = await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => Send(Client(factory)));
+        Assert.Contains("verified positive input-token maximum", exception.Reason);
+        Assert.Empty(terminal.Requests);
         Assert.Single(calculator.Requests);
         Assert.True(calculator.LastAssessment?.IsEstimated);
+        var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(UsageExecutionStatus.Failed, record.Status);
+        Assert.Null(record.InputTokens);
     }
 
     [Fact]
@@ -592,10 +600,12 @@ public sealed class InputBoundApplicationAcceptanceTests
         public OpenAIInputTokenBoundCalculator Inner { get; } = inner;
         public int CalculationCount { get; private set; }
         public InputTokenBound? LastAssessment { get; private set; }
+        public string? LastSerializedRequest { get; private set; }
 
         public InputTokenBound Calculate(string provider, string model, ReadOnlyMemory<byte> serializedRequest)
         {
             CalculationCount++;
+            LastSerializedRequest = Encoding.UTF8.GetString(serializedRequest.Span);
             LastAssessment = Inner.Calculate(provider, model, serializedRequest);
             return LastAssessment;
         }
@@ -627,10 +637,13 @@ public sealed class InputBoundApplicationAcceptanceTests
     private sealed class CancellationTerminalHandler(
         CancellationTokenSource cancellation) : HttpMessageHandler
     {
+        public int RequestCount { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            RequestCount++;
             cancellation.Cancel();
             return Task.FromCanceled<HttpResponseMessage>(cancellationToken);
         }

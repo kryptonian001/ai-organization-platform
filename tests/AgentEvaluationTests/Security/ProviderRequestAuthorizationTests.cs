@@ -23,7 +23,8 @@ public sealed class ProviderRequestAuthorizationTests
             2048,
             false,
             now,
-            now.AddMinutes(2));
+            now.AddMinutes(2),
+            now);
     }
 
     [Fact]
@@ -75,12 +76,16 @@ public sealed class ProviderRequestAuthorizationTests
 
         using var scope =
             context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
 
-        Assert.True(
-            context.TryConsume(authorization.RequestId));
-
-        Assert.False(
-            context.TryConsume(authorization.RequestId));
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
+        Assert.False(context.TryBindReservation(authorization.RequestId, owner));
+        Assert.False(context.TryConsume(authorization.RequestId, Owner(authorization.RequestId), out _));
+        Assert.True(context.TryConsume(authorization.RequestId, owner, out var evidence));
+        Assert.NotNull(evidence);
+        Assert.Equal(owner.ReservationId, evidence.ReservationId);
+        Assert.False(context.TryConsume(authorization.RequestId, owner, out _));
+        Assert.False(context.TryConsume(authorization.RequestId));
 
         Assert.Null(context.Current);
     }
@@ -99,12 +104,16 @@ public sealed class ProviderRequestAuthorizationTests
 
         using var scope =
             context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
 
         var results = await Task.WhenAll(
             Enumerable.Range(0, 32)
-                .Select(_ => Task.Run(
+                .Select(attempt => Task.Run(
                     () => context.TryConsume(
-                        authorization.RequestId),
+                        authorization.RequestId,
+                        owner,
+                        out var evidence),
                     TestContext.Current.CancellationToken)));
 
         Assert.Equal(1, results.Count(result => result));
@@ -122,12 +131,14 @@ public sealed class ProviderRequestAuthorizationTests
 
         using var scope =
             context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
 
         clock.Advance(TimeSpan.FromMinutes(3));
 
         Assert.Null(context.Current);
-        Assert.False(
-            context.TryConsume(authorization.RequestId));
+        Assert.False(context.TryConsume(authorization.RequestId, owner, out _));
+        Assert.False(context.TryConsume(authorization.RequestId));
     }
 
     [Fact]
@@ -144,11 +155,13 @@ public sealed class ProviderRequestAuthorizationTests
 
         using var scope =
             context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
 
-        Assert.False(context.TryConsume(Guid.NewGuid()));
-
-        Assert.True(
-            context.TryConsume(authorization.RequestId));
+        Assert.False(context.TryBindReservation(Guid.NewGuid(), owner));
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
+        Assert.False(context.TryConsume(Guid.NewGuid(), owner, out _));
+        Assert.True(context.TryConsume(authorization.RequestId, owner, out _));
+        Assert.False(context.TryConsume(authorization.RequestId));
     }
 
     [Fact]
@@ -161,7 +174,7 @@ public sealed class ProviderRequestAuthorizationTests
                     TimeProvider.System));
 
         var results = await Task.WhenAll(
-            Enumerable.Range(0, 16).Select(async _ =>
+            Enumerable.Range(0, 16).Select(async attempt =>
             {
                 var authorization =
                     CreateAuthorization(TimeProvider.System);
@@ -174,9 +187,13 @@ public sealed class ProviderRequestAuthorizationTests
                 Assert.Equal(
                     authorization,
                     context.Current);
+                var owner = Owner(authorization.RequestId);
+                Assert.True(context.TryBindReservation(authorization.RequestId, owner));
 
                 return context.TryConsume(
-                    authorization.RequestId);
+                    authorization.RequestId,
+                    owner,
+                    out _);
             }));
 
         Assert.All(results, result => Assert.True(result));
@@ -199,6 +216,8 @@ public sealed class ProviderRequestAuthorizationTests
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         var scope = context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
 
         var child = Task.Run(async () =>
         {
@@ -206,7 +225,9 @@ public sealed class ProviderRequestAuthorizationTests
                 TestContext.Current.CancellationToken);
 
             return context.TryConsume(
-                authorization.RequestId);
+                authorization.RequestId,
+                owner,
+                out _);
         }, TestContext.Current.CancellationToken);
 
         scope.Dispose();
@@ -215,6 +236,9 @@ public sealed class ProviderRequestAuthorizationTests
 
         Assert.False(await child);
     }
+
+    private static Organization.Contracts.Financial.BudgetReservationHandle Owner(Guid requestId) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), requestId);
 
     private sealed class AdjustableTimeProvider : TimeProvider
     {

@@ -42,6 +42,8 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                 builder.ConfigureTestServices(services =>
                 {
                     SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
+                    SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(services, settings);
+                    SyntheticIntegrationTestHost.RegisterSyntheticExecutionContext(services);
                     services.RemoveAll<HttpMessageHandler>();
                     services.AddSingleton<HttpMessageHandler>(transport);
                     SyntheticIntegrationTestHost.RegisterTerminalHandler(services, transport);
@@ -708,9 +710,12 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             }
             await employeeB.GetResponseAsync([new ChatMessage(ChatRole.User, "R1-MAF-C")], cancellationToken: timeout.Token);
             var subsequent = Assert.Single(recorder.GetRecords(), r => r.ProviderRequestId == "req_maf_c_001");
-            Assert.Null(subsequent.ExecutionId); Assert.Null(subsequent.AssignmentId);
+            Assert.NotNull(subsequent.ExecutionId);
+            Assert.NotEqual(executionA, subsequent.ExecutionId);
+            Assert.NotEqual(executionB, subsequent.ExecutionId);
+            Assert.Null(subsequent.AssignmentId);
             var subsequentFinancial = Assert.Single(financialRecorder.GetFinancialRecords(), record => record.RequestId == subsequent.RequestId);
-            Assert.Null(subsequentFinancial.ExecutionId);
+            Assert.Equal(subsequent.ExecutionId, subsequentFinancial.ExecutionId);
             Assert.Null(subsequentFinancial.AssignmentId);
             Assert.Null(subsequentFinancial.TotalCost);
             Assert.Equal(4, transport.SendCount); Assert.Equal(4, recorder.GetRecords().Count);

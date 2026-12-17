@@ -65,8 +65,10 @@ public sealed class ProviderRequestPolicyEvaluator
             "Output-token limit exceeds trusted request policy.");
 
         Require(
-            authorization.IssuedAt <= now,
-            "Authorization issuance time is invalid.");
+            authorization.IssuedAt <= now &&
+            authorization.RequestOccurredAtUtc != default &&
+            authorization.RequestOccurredAtUtc <= authorization.IssuedAt,
+            "Authorization issuance or request-occurrence time is invalid.");
 
         Require(
             authorization.ExpiresAt > now,

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Agents.WebAPI.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -8,7 +9,11 @@ using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Security;
 using Organization.Contracts.Security;
 using Organization.Application.Interfaces.Financial;
+using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
+using Organization.Infrastructure.Financial;
+using Organization.Application.Interfaces.Usage;
+using Agents.Runtime.Context;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -98,6 +103,8 @@ internal static class SyntheticIntegrationTestHost
             var guard = requestGuard ?? new ExternalProviderRequestGuard();
             services.AddSingleton(guard);
             services.TryAddSingleton(TimeProvider.System);
+            RegisterSyntheticFinancialAuthority(services, settings);
+            RegisterSyntheticExecutionContext(services);
             services.TryAddSingleton(SyntheticRequestPolicy.Create());
             services.TryAddSingleton(SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy());
             services.TryAddSingleton<IProviderRequestPolicyEvaluator>(sp =>
@@ -107,6 +114,100 @@ internal static class SyntheticIntegrationTestHost
             RegisterTerminalHandler(services, guard);
             RegisterSyntheticInputTokenBoundCalculator(services);
         });
+    }
+
+    internal static void RegisterSyntheticFinancialAuthority(
+        IServiceCollection services,
+        IReadOnlyDictionary<string, string?> settings)
+    {
+        services.RemoveAll<ImmutableBudgetPolicyCollection>();
+        services.RemoveAll<IBudgetReservationStore>();
+        services.RemoveAll<TrustedRequestCostBoundPolicy>();
+        services.RemoveAll<IRequestCostBoundPolicyResolver>();
+
+        var now = TimeProvider.System.GetUtcNow();
+        var period = BudgetPeriod.FromUtc(now);
+        var agentEmployees = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["CTO"] = "synthetic-employee-cto",
+            ["SRE"] = "synthetic-employee-sre",
+            ["SoftwareEngineer"] = "synthetic-employee-software",
+            ["QAEngineer"] = "synthetic-employee-qa"
+        };
+        var mapping = new BudgetIdentityMapping(
+            "synthetic-organization",
+            agentEmployees,
+            agentEmployees.Keys);
+        var allocations = agentEmployees.Values.ToFrozenDictionary(
+            employee => employee,
+            _ => 2500m,
+            StringComparer.Ordinal);
+        var budgetPolicy = new BudgetPolicyApprovalProvenance(
+            Guid.NewGuid(),
+            "synthetic-budget-policy-evidence",
+            "synthetic-organization",
+            period,
+            "USD",
+            10000m,
+            allocations,
+            "Synthetic test authority",
+            period.StartUtc,
+            "synthetic-budget-approval",
+            period.StartUtc,
+            period.EndExclusiveUtc ?? DateTimeOffset.MaxValue,
+            "synthetic-test-registration",
+            true,
+            false);
+        var budgetPolicies = new ImmutableBudgetPolicyCollection(
+            "synthetic-organization",
+            mapping,
+            [budgetPolicy]);
+        services.AddSingleton(budgetPolicies);
+
+        var model = settings.TryGetValue("OpenAI:Model", out var configuredModel) &&
+                    !string.IsNullOrWhiteSpace(configuredModel)
+            ? configuredModel
+            : "gpt-6-luna";
+        var costPolicy = new RequestCostBoundPolicy(
+            Guid.NewGuid(),
+            "OpenAI",
+            model,
+            "Standard",
+            "USD",
+            16384,
+            2048,
+            10m,
+            10m,
+            0m,
+            1,
+            true,
+            now.AddDays(-1),
+            now.AddYears(1),
+            "synthetic-bound-approval");
+        var coverage = new RequestCostBoundCoverageEvidence(
+            costPolicy.PolicyId,
+            costPolicy.ApprovalReference,
+            "synthetic-bound-policy-evidence",
+            Enum.GetValues<BillableCostDimension>().ToFrozenSet(),
+            "synthetic-coverage-evidence",
+            "synthetic-coverage-review",
+            now);
+        services.AddSingleton(new TrustedRequestCostBoundPolicy(costPolicy, coverage));
+        services.AddSingleton<IRequestCostBoundPolicyResolver>(sp =>
+            new RequestCostBoundPolicyResolver(
+                sp.GetServices<TrustedRequestCostBoundPolicy>(),
+                sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<InMemoryBudgetReservationStore>();
+        services.AddSingleton<IBudgetReservationStore>(sp =>
+            sp.GetRequiredService<InMemoryBudgetReservationStore>());
+    }
+
+    internal static void RegisterSyntheticExecutionContext(IServiceCollection services)
+    {
+        services.RemoveAll<IUsageExecutionContext>();
+        services.AddSingleton<IUsageExecutionContext>(sp =>
+            new SyntheticUsageExecutionContext(
+                sp.GetRequiredService<UsageExecutionContext>()));
     }
 
     internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)
@@ -129,6 +230,24 @@ internal static class SyntheticIntegrationTestHost
     {
         services.RemoveAll<HttpMessageHandler>();
         services.AddSingleton(handler);
+    }
+}
+
+internal sealed class SyntheticUsageExecutionContext(
+    UsageExecutionContext inner) : IUsageExecutionContext
+{
+    private static readonly Guid SyntheticExecutionId =
+        Guid.Parse("aa5b7df8-504e-4e56-9a9d-bcb9bb338870");
+
+    public IDisposable BeginScope(Guid executionId, Guid? assignmentId = null) =>
+        inner.BeginScope(executionId, assignmentId);
+
+    public UsageExecutionContextSnapshot GetCurrentSnapshot()
+    {
+        var snapshot = inner.GetCurrentSnapshot();
+        return snapshot.ExecutionId is null
+            ? new UsageExecutionContextSnapshot(SyntheticExecutionId, null)
+            : snapshot;
     }
 }
 

@@ -32,7 +32,8 @@ public sealed class InputTokenBoundPolicyTests
             2048,
             false,
             now,
-            now.AddMinutes(1));
+            now.AddMinutes(1),
+            now);
     }
 
     [Theory]

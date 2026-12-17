@@ -39,7 +39,8 @@ public sealed class ProviderRequestPolicyTransportTests
             maximumOutputTokens,
             false,
             now,
-            now.AddSeconds(lifetimeSeconds));
+            now.AddSeconds(lifetimeSeconds),
+            now);
 
         var context =
             new Mock<IProviderRequestAuthorizationContext>();
@@ -59,7 +60,9 @@ public sealed class ProviderRequestPolicyTransportTests
                 new OpenAIRequestValidator(),
                 terminal,
                 SyntheticRequestPolicy.CreateEvaluator(),
-                SyntheticRequestPolicy.CreateInputBoundEvaluator()));
+                SyntheticRequestPolicy.CreateInputBoundEvaluator(),
+                SyntheticGateReservationService.Create().Object,
+                new Agents.Runtime.Context.UsageExecutionContext()));
 
         using var request = CreateRequest(
             model,
@@ -94,7 +97,8 @@ public sealed class ProviderRequestPolicyTransportTests
             1024,
             false,
             now,
-            now.AddMinutes(1));
+            now.AddMinutes(1),
+            now);
 
         var context =
             new Mock<IProviderRequestAuthorizationContext>();
@@ -114,7 +118,9 @@ public sealed class ProviderRequestPolicyTransportTests
                 new OpenAIRequestValidator(),
                 terminal,
                 SyntheticRequestPolicy.CreateEvaluator(),
-                SyntheticRequestPolicy.CreateInputBoundEvaluator()));
+                SyntheticRequestPolicy.CreateInputBoundEvaluator(),
+                SyntheticGateReservationService.Create().Object,
+                new Agents.Runtime.Context.UsageExecutionContext()));
 
         using var request = CreateRequest(
             authorization.Model,
@@ -128,8 +134,8 @@ public sealed class ProviderRequestPolicyTransportTests
         Assert.Equal(1, terminal.RequestCount);
 
         context.Verify(
-            x => x.TryConsume(authorization.RequestId),
-            Times.Once);
+            x => x.TryConsume(It.IsAny<Guid>()),
+            Times.Never);
     }
 
     private static HttpRequestMessage CreateRequest(

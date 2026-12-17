@@ -138,15 +138,22 @@ public sealed class ApplicationCompositionTests
     }
 
     [Fact]
-    public async Task USGH_005_ContextUsesSameInstance()
+    public async Task USGH_005_SyntheticContextSharesTrustedExecutionState()
     {
         await using var factory = CreateFactory();
         var services = factory.Services;
 
         var concrete = services.GetRequiredService<UsageExecutionContext>();
         var abstraction = services.GetRequiredService<IUsageExecutionContext>();
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
 
-        Assert.Same(concrete, abstraction);
+        using (concrete.BeginScope(executionId, assignmentId))
+        {
+            Assert.Equal(
+                new UsageExecutionContextSnapshot(executionId, assignmentId),
+                abstraction.GetCurrentSnapshot());
+        }
     }
 
     [Theory]

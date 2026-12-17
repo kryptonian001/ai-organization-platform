@@ -4,6 +4,7 @@ using Agents.Runtime.Context;
 using Microsoft.Extensions.AI;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Usage;
+using Organization.Contracts.Financial;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organization.Application.Exceptions;
@@ -17,7 +18,7 @@ namespace Agents.Runtime.Middleware;
 public sealed class UsageTrackingChatClient(
     IChatClient innerClient,
     IUsageRecorder recorder,
-    UsageExecutionContext executionContext,
+    IUsageExecutionContext executionContext,
     string agentName,
     string provider,
     string defaultModel,
@@ -45,9 +46,9 @@ public sealed class UsageTrackingChatClient(
             CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid();
-        var startedAt = DateTimeOffset.UtcNow;
+        var startedAt = GetUtcNow();
         var stopwatch = Stopwatch.StartNew();
-        var context = executionContext.Current;
+        var context = executionContext.GetCurrentSnapshot();
 
         UsageDetails? usage = null;
         string? actualModel = null; 
@@ -62,6 +63,7 @@ public sealed class UsageTrackingChatClient(
         {
             var authorization = CreateAuthorization(
                 requestId,
+                startedAt,
                 context,
                 options,
                 isStreaming: false);
@@ -136,13 +138,13 @@ public sealed class UsageTrackingChatClient(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
             [EnumeratorCancellation]
-            CancellationToken cancellationToken = default)
-    {
-        var requestId = Guid.NewGuid();
-        var startedAt = DateTimeOffset.UtcNow;
-        var stopwatch = Stopwatch.StartNew();
-        var context = executionContext.Current;
-        var accumulator = new StreamingUsageAccumulator(streamingMode);
+                CancellationToken cancellationToken = default)
+            {
+                var requestId = Guid.NewGuid();
+                var startedAt = GetUtcNow();
+                var stopwatch = Stopwatch.StartNew();
+                var context = executionContext.GetCurrentSnapshot();
+                var accumulator = new StreamingUsageAccumulator(streamingMode);
         var tierAccumulator = new StreamingProcessingTierAccumulator();
 
         UsageDetails? usage = null;
@@ -172,6 +174,7 @@ public sealed class UsageTrackingChatClient(
 
                 authorization = CreateAuthorization(
                     requestId,
+                    startedAt,
                     context,
                     options,
                     isStreaming: true);
@@ -353,7 +356,7 @@ public sealed class UsageTrackingChatClient(
 
     private void RecordUsage(
         Guid requestId,
-        UsageExecutionContext.ContextState? context,
+        UsageExecutionContextSnapshot context,
         string requestedModel,
         string? actualModel,
         UsageDetails? usage,
@@ -369,8 +372,8 @@ public sealed class UsageTrackingChatClient(
     {
         var record = new TokenUsageRecord(
             RequestId: requestId,
-            ExecutionId: context?.ExecutionId,
-            AssignmentId: context?.AssignmentId,
+            ExecutionId: context.ExecutionId,
+            AssignmentId: context.AssignmentId,
             AgentName: agentName,
             Provider: provider,
             RequestedModel: requestedModel,
@@ -383,7 +386,7 @@ public sealed class UsageTrackingChatClient(
             ReasoningTokens:
                 usage?.ReasoningTokenCount,
             StartedAt: startedAt,
-            CompletedAt: DateTimeOffset.UtcNow,
+            CompletedAt: GetUtcNow(),
             Duration: duration,
             Status: status,
             ErrorType: errorType,
@@ -689,9 +692,13 @@ public sealed class UsageTrackingChatClient(
         return null;
     }
 
+    private DateTimeOffset GetUtcNow() =>
+        timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+
     private ProviderRequestAuthorization? CreateAuthorization(
         Guid requestId,
-        UsageExecutionContext.ContextState? context,
+        DateTimeOffset requestOccurredAtUtc,
+        UsageExecutionContextSnapshot context,
         ChatOptions? options,
         bool isStreaming)
     {
@@ -725,8 +732,8 @@ public sealed class UsageTrackingChatClient(
 
         var authorization = new ProviderRequestAuthorization(
             RequestId: requestId,
-            ExecutionId: context?.ExecutionId,
-            AssignmentId: context?.AssignmentId,
+            ExecutionId: context.ExecutionId,
+            AssignmentId: context.AssignmentId,
             AgentName: agentName,
             Provider: provider,
             Model: defaultModel,
@@ -735,7 +742,8 @@ public sealed class UsageTrackingChatClient(
             IsStreaming: isStreaming,
             IssuedAt: now,
             ExpiresAt: now.Add(
-                requestPolicy.MaximumAuthorizationLifetime));
+                requestPolicy.MaximumAuthorizationLifetime),
+            RequestOccurredAtUtc: requestOccurredAtUtc);
 
         policyEvaluator.Validate(authorization);
 

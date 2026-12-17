@@ -50,4 +50,7 @@ public interface IBudgetProviderRequestAuthorizationContext
     bool TryBindReservation(Guid requestId, BudgetReservationHandle owner);
     bool TryConsume(Guid requestId, BudgetReservationHandle owner,
         out AuthorizationConsumptionEvidence? evidence);
+    bool TryAuthorizeFirstDispatch(Guid requestId, BudgetReservationHandle owner,
+        Func<DispatchAuthorizationResult> authorize,
+        out DispatchAuthorizationResult? result);
 }

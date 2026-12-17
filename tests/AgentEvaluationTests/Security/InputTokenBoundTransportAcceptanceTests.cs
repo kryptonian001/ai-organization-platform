@@ -150,9 +150,9 @@ public sealed class InputTokenBoundTransportAcceptanceTests
         using var fixture = new Fixture(
             _ => Estimated(estimate),
             estimationPolicy: AllowEstimates());
-        using var response = await fixture.SendAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        fixture.AssertTransmittedOnce();
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => fixture.SendAsync(TestContext.Current.CancellationToken));
+        fixture.AssertNotTransmittedOrConsumed();
     }
 
     [Fact]
@@ -191,8 +191,8 @@ public sealed class InputTokenBoundTransportAcceptanceTests
             Assert.True(MemoryMarshal.TryGetArray(memory, out var segment));
             Assert.NotNull(segment.Array);
             Array.Fill(segment.Array, (byte)'X', segment.Offset, segment.Count);
-            return Estimated(1024);
-        }, estimationPolicy: AllowEstimates());
+            return Verified(1024);
+        });
 
         using var response = await fixture.SendAsync(TestContext.Current.CancellationToken);
         Assert.Equal(PayloadBytes, fixture.Terminal.Payload);
@@ -236,12 +236,9 @@ public sealed class InputTokenBoundTransportAcceptanceTests
             _ => Estimated(1024),
             estimationPolicy: AllowEstimates(),
             streaming: streaming);
-        using var response = await fixture.SendAsync(
-            TestContext.Current.CancellationToken,
-            streaming);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(streaming, fixture.Terminal.Streaming);
-        fixture.AssertTransmittedOnce();
+        await Assert.ThrowsAsync<ProviderRequestRejectedException>(
+            () => fixture.SendAsync(TestContext.Current.CancellationToken, streaming));
+        fixture.AssertNotTransmittedOrConsumed();
     }
 
     [Fact]
@@ -251,7 +248,9 @@ public sealed class InputTokenBoundTransportAcceptanceTests
         using var terminal = new RecordingTerminalHandler();
         Assert.Throws<ArgumentNullException>(() => new OpenAIRequestGateHandler(
             context.Object, new OpenAIRequestValidator(), terminal,
-            SyntheticRequestPolicy.CreateEvaluator(), null!));
+            SyntheticRequestPolicy.CreateEvaluator(), null!,
+            new Mock<Organization.Application.Interfaces.Financial.IBudgetReservationService>().Object,
+            new Agents.Runtime.Context.UsageExecutionContext()));
     }
 
     private static InputTokenBound Verified(long bound) =>
@@ -297,6 +296,8 @@ public sealed class InputTokenBoundTransportAcceptanceTests
     {
         private readonly HttpClient _client;
         private readonly Mock<IProviderRequestAuthorizationContext> _context = new();
+        private readonly Mock<Organization.Application.Interfaces.Financial.IBudgetReservationService> _budgetService =
+            SyntheticGateReservationService.Create();
         private readonly ProviderRequestAuthorization _authorization;
         public RecordingTerminalHandler Terminal { get; } = new();
 
@@ -310,7 +311,7 @@ public sealed class InputTokenBoundTransportAcceptanceTests
             clock ??= new AdjustableTimeProvider();
             var now = clock.GetUtcNow();
             _authorization = new ProviderRequestAuthorization(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-                "SRE", "OpenAI", "gpt-6-luna", "Standard", 2048, streaming, now, now.AddMinutes(1));
+                "SRE", "OpenAI", "gpt-6-luna", "Standard", 2048, streaming, now, now.AddMinutes(1), now);
             _context.SetupGet(x => x.Current).Returns(_authorization);
             _context.Setup(x => x.TryConsume(_authorization.RequestId)).Returns(true);
             var policy = SyntheticRequestPolicy.Create(maximumInputTokens: maximumInputTokens);
@@ -319,7 +320,9 @@ public sealed class InputTokenBoundTransportAcceptanceTests
                 new InputTokenBoundPolicyEvaluator(
                     policy,
                     new Calculator(calculate),
-                    estimationPolicy ?? SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy())));
+                    estimationPolicy ?? SyntheticRequestPolicy.CreateVerifiedOnlyEstimationPolicy()),
+                _budgetService.Object,
+                new Agents.Runtime.Context.UsageExecutionContext()));
         }
 
         public async Task<HttpResponseMessage> SendAsync(
@@ -340,14 +343,29 @@ public sealed class InputTokenBoundTransportAcceptanceTests
         public void AssertTransmittedOnce()
         {
             Assert.Equal(1, Terminal.Count);
-            _context.Verify(x => x.TryConsume(_authorization.RequestId), Times.Once);
-            _context.Verify(x => x.TryConsume(It.IsAny<Guid>()), Times.Once);
+            _context.Verify(x => x.TryConsume(It.IsAny<Guid>()), Times.Never);
+            _budgetService.Verify(x => x.Reserve(
+                _authorization,
+                It.IsAny<InputTokenBound>(),
+                It.IsAny<Organization.Contracts.Financial.UsageExecutionContextSnapshot>()), Times.Once);
+            _budgetService.Verify(x => x.BindAuthorizationToReservation(
+                _authorization.RequestId,
+                It.IsAny<Organization.Contracts.Financial.BudgetReservationHandle>()), Times.Once);
+            _budgetService.Verify(x => x.ConsumeAuthorization(
+                _authorization.RequestId,
+                It.IsAny<Organization.Contracts.Financial.BudgetReservationHandle>()), Times.Once);
+            _budgetService.Verify(x => x.AuthorizeFirstDispatch(
+                It.IsAny<Organization.Contracts.Financial.BudgetReservationHandle>()), Times.Once);
         }
 
         public void AssertNotTransmittedOrConsumed()
         {
             Assert.Equal(0, Terminal.Count);
             _context.Verify(x => x.TryConsume(It.IsAny<Guid>()), Times.Never);
+            _budgetService.Verify(x => x.Reserve(
+                It.IsAny<ProviderRequestAuthorization>(),
+                It.IsAny<InputTokenBound>(),
+                It.IsAny<Organization.Contracts.Financial.UsageExecutionContextSnapshot>()), Times.Never);
         }
 
         public void Dispose() => _client.Dispose();

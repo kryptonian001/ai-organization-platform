@@ -13,9 +13,13 @@ public sealed class InputTokenEstimationEvaluatorTests
 {
     private static readonly byte[] Payload = "{\"model\":\"gpt-6-luna\"}"u8.ToArray();
 
-    private static ProviderRequestAuthorization Authorization() =>
-        new(Guid.NewGuid(), Guid.NewGuid(), null, "CTO", "OpenAI", "gpt-6-luna", "Standard", 2048, false,
-            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1));
+    private static ProviderRequestAuthorization Authorization()
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new ProviderRequestAuthorization(
+            Guid.NewGuid(), Guid.NewGuid(), null, "CTO", "OpenAI", "gpt-6-luna", "Standard", 2048, false,
+            now, now.AddMinutes(1), now);
+    }
 
     [Fact]
     public void VerifiedOnlyAcceptsVerified()
