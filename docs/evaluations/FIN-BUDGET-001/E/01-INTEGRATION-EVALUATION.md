@@ -3,6 +3,8 @@
 **Issue:** #123 (parent #20 remains open)  
 **Branch:** `feature/FIN-BUDGET-001`
 
+**Final verification commit:** [932e57ea95caccb48a2f9b17d098765dc5757329](https://github.com/kryptonian001/ai-organization-platform/commit/932e57ea95caccb48a2f9b17d098765dc5757329)
+
 **Disposition:** **ACCEPTED — minimum enforceable financial boundary verified**
 
 **Scope:** BUD-CF-007; final narrowly scoped application-composition verification.
@@ -11,7 +13,7 @@
 
 - The starting worktree was clean on `feature/FIN-BUDGET-001`, at executable reference `397fe815843ef8830d92e7db0626041619ea52ed`. The accepted starting reference `2b9eaf3724c0e716ae1eaa06ec7451925d3ae720` is a descendant; its only change relative to the executable reference is the added D final-acceptance document. The executable reference is therefore the source and test baseline evaluated here.
 - GitHub Actions [CI #69](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50178594819) succeeded on the executable reference. Its accepted run contains 1,305 current passing tests, zero failures or skips, and a 34-warning, zero-error solution build. CI compared against the prior 1,304-test baseline and reported no regressions. The CI workflow uses `.github/scripts/isolated-dotnet.sh`; it creates a fresh network namespace, enables loopback only, and fails if external routes remain.
-- Final narrow verification: the focused actual-application shared-capacity and tool-loop tests passed **2/2**; the full deterministic suite passed **1,306/1,306, 0 failed, 0 skipped**. This includes the 1,305 accepted baseline identities and one added actual-keyed-client integration test. The existing CI regression comparator and workflow were not changed; the post-push CI run is the final automated identity-comparison evidence.
+- Final narrow verification: the focused actual-application shared-capacity and tool-loop tests passed **2/2**; the full deterministic suite passed **1,306/1,306, 0 failed, 0 skipped**. CI [#72](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50187222032) passed on the final verification commit using the repository's network-isolated wrapper. Its unchanged comparator reports **1,305 baseline tests passed; 1,306 current tests passed; no previously passing identities regressed or disappeared**.
 - A non-incremental solution rebuild completed with **0 errors and 34 warnings**, matching the accepted baseline warning count; no new warnings came from the changed files. No dependency, production source, application configuration, CI workflow, or regression comparator was changed. The only test changes are the two scoped runtime assertions and configurable synthetic limits/terminal observation hook.
 - Environment: `global.json` requests SDK 11.0.100 with latest-patch roll-forward; installed SDK 11.0.101 was used. Tests target `net10.0`; .NET 10.0.16 runtime and restored project dependencies were present. The test project reports xUnit v3 4.0.4 and Microsoft Testing Platform. No dependency changes or live provider calls were made. Local execution was not network-isolated; the CI run's isolation is the evidence for isolation. All exercised application tests use synthetic or rejecting terminal handlers; external provider expenditure was $0.00.
 
