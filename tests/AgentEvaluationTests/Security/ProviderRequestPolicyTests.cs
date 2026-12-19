@@ -24,7 +24,8 @@ public sealed class ProviderRequestPolicyTests
             2048,
             false,
             Now,
-            Now.AddMinutes(2));
+            Now.AddMinutes(2),
+            Now);
     }
 
     private static ProviderRequestPolicyEvaluator Evaluator(

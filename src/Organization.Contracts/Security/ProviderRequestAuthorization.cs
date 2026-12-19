@@ -11,4 +11,5 @@ public sealed record ProviderRequestAuthorization(
     int MaximumOutputTokens,
     bool IsStreaming,
     DateTimeOffset IssuedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset RequestOccurredAtUtc);

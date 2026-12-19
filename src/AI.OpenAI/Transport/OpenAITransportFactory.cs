@@ -1,4 +1,6 @@
-﻿using Organization.Application.Interfaces.Security;
+﻿using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Usage;
 using System.ClientModel.Primitives;
 using Organization.Application.Services.Security;
 
@@ -13,14 +15,18 @@ public sealed class OpenAITransportFactory : IDisposable
         OpenAIRequestValidator validator,
         HttpMessageHandler terminalHandler,
         IProviderRequestPolicyEvaluator policyEvaluator,
-        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator)
+        InputTokenBoundPolicyEvaluator inputTokenBoundPolicyEvaluator,
+        IBudgetReservationService budgetReservationService,
+        IUsageExecutionContext executionContext)
     {
         var gate = new OpenAIRequestGateHandler(
             authorizationContext,
             validator,
             terminalHandler,
             policyEvaluator,
-            inputTokenBoundPolicyEvaluator);
+            inputTokenBoundPolicyEvaluator,
+            budgetReservationService,
+            executionContext);
 
         _httpClient = new HttpClient(gate)
         {

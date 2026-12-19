@@ -5,6 +5,7 @@ using Agents.WebAPI.Configuration;
 using Agents.WebAPI.Extensions;
 using AI.OpenAI;
 using AI.OpenAI.Middleware;
+using AI.OpenAI.Transport;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hosting;
 using Microsoft.Agents.AI.Workflows;
@@ -75,6 +76,11 @@ foreach (var agentName in agentNames)
         (sp, key) =>
         {
             var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+            var policies = sp.GetRequiredService<ImmutableBudgetPolicyCollection>();
+            var registeredAgentKey = (string)key!;
+            if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
+                !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
+                throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
 
             var providerClient = sp.GetRequiredKeyedService<
                 OpenAIProcessingTierChatClient>(key);
@@ -82,7 +88,7 @@ foreach (var agentName in agentNames)
             return new UsageTrackingChatClient(
                 providerClient,
                 sp.GetRequiredService<IUsageRecorder>(),
-                sp.GetRequiredService<UsageExecutionContext>(),
+                sp.GetRequiredService<IUsageExecutionContext>(),
                 (string)key!,
                 "OpenAI",
                 settings.Model,
@@ -105,7 +111,10 @@ foreach (var agentName in agentNames)
                 financialRecorder:
                     sp.GetRequiredService<IFinancialUsageRecorder>(),
                 pricingRegion: "Global",
-                currency: "USD");
+                currency: "USD",
+                organizationIdentity: policies.TrustedOrganizationId,
+                employeeIdentity: employeeId,
+                budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>());
         });
 }
 
@@ -198,6 +207,16 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<
     IRequestCostBoundCalculator,
     RequestCostBoundCalculator>();
+builder.Services.AddSingleton<IRequestCostBoundPolicyResolver>(sp =>
+    new RequestCostBoundPolicyResolver(
+        sp.GetServices<TrustedRequestCostBoundPolicy>(),
+        sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<ImmutableBudgetPolicyCollection>(_ =>
+    throw new InvalidOperationException(
+        "No explicitly approved organization budget policy and identity mapping are configured."));
+builder.Services.AddSingleton<IBudgetReservationStore, InMemoryBudgetReservationStore>();
+builder.Services.AddSingleton<IBudgetReservationService, BudgetReservationService>();
+builder.Services.AddSingleton<ITrustedBudgetSettlementService, TrustedBudgetSettlementService>();
 
 builder.Services.AddSingleton<OutputTokenLimitPolicy>(sp =>
 {
@@ -211,9 +230,11 @@ builder.Services.AddSingleton<OutputTokenLimitPolicy>(sp =>
 builder.Services.AddSingleton<TimeProvider>(
     TimeProvider.System);
 
-builder.Services.AddSingleton<
-    IProviderRequestAuthorizationContext,
-    ProviderRequestAuthorizationContext>();
+builder.Services.AddSingleton<ProviderRequestAuthorizationContext>();
+builder.Services.AddSingleton<IProviderRequestAuthorizationContext>(sp =>
+    sp.GetRequiredService<ProviderRequestAuthorizationContext>());
+builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
+    sp.GetRequiredService<ProviderRequestAuthorizationContext>());
 
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
@@ -231,6 +252,18 @@ _ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
 _ = app.Services.GetRequiredService<IModelPricingCatalog>();
 
 _ = app.Services.GetRequiredService<InputTokenBoundPolicyEvaluator>();
+
+_ = app.Services.GetRequiredService<ImmutableBudgetPolicyCollection>();
+var monetaryPolicyResolver = app.Services.GetRequiredService<IRequestCostBoundPolicyResolver>();
+var openAISettings = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
+_ = monetaryPolicyResolver.Resolve(new RequestCostBoundPolicyQuery(
+    "OpenAI",
+    openAISettings.Model,
+    openAISettings.ProcessingTier,
+    "USD"));
+_ = app.Services.GetRequiredService<IBudgetReservationService>();
+_ = app.Services.GetRequiredService<ITrustedBudgetSettlementService>();
+_ = app.Services.GetRequiredService<OpenAITransportFactory>();
 
 app.UseHttpsRedirection();
 

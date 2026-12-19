@@ -3,9 +3,11 @@ using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
@@ -140,13 +142,27 @@ public sealed class ApplicationCompositionTests
     [Fact]
     public async Task USGH_005_ContextUsesSameInstance()
     {
-        await using var factory = CreateFactory();
+        await using var factory = CreateFactory().WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IUsageExecutionContext>();
+                services.AddSingleton<IUsageExecutionContext>(sp =>
+                    sp.GetRequiredService<UsageExecutionContext>());
+            }));
         var services = factory.Services;
 
         var concrete = services.GetRequiredService<UsageExecutionContext>();
         var abstraction = services.GetRequiredService<IUsageExecutionContext>();
-
         Assert.Same(concrete, abstraction);
+        var executionId = Guid.NewGuid();
+        var assignmentId = Guid.NewGuid();
+
+        using (concrete.BeginScope(executionId, assignmentId))
+        {
+            Assert.Equal(
+                new UsageExecutionContextSnapshot(executionId, assignmentId),
+                abstraction.GetCurrentSnapshot());
+        }
     }
 
     [Theory]

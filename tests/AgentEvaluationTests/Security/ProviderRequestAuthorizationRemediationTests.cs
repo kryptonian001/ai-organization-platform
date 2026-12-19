@@ -19,12 +19,16 @@ public sealed class ProviderRequestAuthorizationRemediationTests
         using (context.BeginScope(inner))
         {
             Assert.Equal(inner, context.Current);
-            Assert.True(context.TryConsume(inner.RequestId));
+            var innerOwner = Owner(inner.RequestId);
+            Assert.True(context.TryBindReservation(inner.RequestId, innerOwner));
+            Assert.True(context.TryConsume(inner.RequestId, innerOwner, out _));
             Assert.Null(context.Current);
         }
 
         Assert.Equal(outer, context.Current);
-        Assert.True(context.TryConsume(outer.RequestId));
+        var outerOwner = Owner(outer.RequestId);
+        Assert.True(context.TryBindReservation(outer.RequestId, outerOwner));
+        Assert.True(context.TryConsume(outer.RequestId, outerOwner, out _));
         Assert.Null(context.Current);
     }
 
@@ -80,10 +84,12 @@ public sealed class ProviderRequestAuthorizationRemediationTests
         var context = new ProviderRequestAuthorizationContext(TimeProvider.System, SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
         var authorization = Authorization(Guid.NewGuid());
         using var scope = context.BeginScope(authorization);
-        Assert.True(context.TryConsume(authorization.RequestId));
+        var owner = Owner(authorization.RequestId);
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
+        Assert.True(context.TryConsume(authorization.RequestId, owner, out _));
 
         var child = Task.Run(
-            () => context.TryConsume(authorization.RequestId),
+            () => context.TryConsume(authorization.RequestId, owner, out _),
             TestContext.Current.CancellationToken);
 
         Assert.False(await child);
@@ -99,7 +105,9 @@ public sealed class ProviderRequestAuthorizationRemediationTests
 
         using (context.BeginScope(first))
         {
-            Assert.True(context.TryConsume(requestId));
+            var owner = Owner(requestId);
+            Assert.True(context.TryBindReservation(requestId, owner));
+            Assert.True(context.TryConsume(requestId, owner, out _));
         }
 
         var issuedAt = DateTimeOffset.UtcNow;
@@ -108,13 +116,16 @@ public sealed class ProviderRequestAuthorizationRemediationTests
             ExecutionId = Guid.NewGuid(),
             AssignmentId = Guid.NewGuid(),
             IssuedAt = issuedAt,
-            ExpiresAt = issuedAt.AddMinutes(2)
+            ExpiresAt = issuedAt.AddMinutes(2),
+            RequestOccurredAtUtc = issuedAt
         };
 
         using (context.BeginScope(recreated))
         {
             Assert.Equal(requestId, context.Current!.RequestId);
-            Assert.True(context.TryConsume(requestId));
+            var owner = Owner(requestId);
+            Assert.True(context.TryBindReservation(requestId, owner));
+            Assert.True(context.TryConsume(requestId, owner, out _));
         }
 
         Assert.Null(context.Current);
@@ -128,22 +139,28 @@ public sealed class ProviderRequestAuthorizationRemediationTests
         var authorization = new ProviderRequestAuthorization(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
             "gpt-6-luna", "Standard", 2048, false,
-            clock.GetUtcNow(), clock.GetUtcNow().AddMinutes(1));
+            clock.GetUtcNow(), clock.GetUtcNow().AddMinutes(1), clock.GetUtcNow());
         using var scope = context.BeginScope(authorization);
+        var owner = Owner(authorization.RequestId);
+        Assert.True(context.TryBindReservation(authorization.RequestId, owner));
 
         clock.Advance(TimeSpan.FromMinutes(1));
 
+        Assert.False(context.TryConsume(authorization.RequestId, owner, out _));
         Assert.False(context.TryConsume(authorization.RequestId));
         Assert.Null(context.Current);
         Assert.False(context.TryConsume(authorization.RequestId));
     }
+
+    private static Organization.Contracts.Financial.BudgetReservationHandle Owner(Guid requestId) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), requestId);
 
     private static ProviderRequestAuthorization Authorization(Guid requestId)
     {
         var now = DateTimeOffset.UtcNow;
         return new ProviderRequestAuthorization(
             requestId, Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
-            "gpt-6-luna", "Standard", 2048, false, now, now.AddMinutes(2));
+            "gpt-6-luna", "Standard", 2048, false, now, now.AddMinutes(2), now);
     }
 
     private sealed class AdjustableTimeProvider : TimeProvider

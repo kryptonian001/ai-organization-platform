@@ -47,6 +47,7 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
     private readonly ConcurrentQueue<string> _requests = new();
     private Func<HttpRequestMessage, string, CancellationToken, Task<SyntheticBillingResponse>>? _requestSpecificResponseFactory;
     private Func<HttpRequestMessage, string, CancellationToken, Task<HttpResponseMessage>>? _rawResponseFactory;
+    private Action<HttpRequestMessage, string>? _beforeSend;
     private SyntheticRequestCheckpoint? _terminalCheckpoint;
     private string? _terminalCheckpointMarker;
 
@@ -81,6 +82,11 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
         Func<HttpRequestMessage, string, CancellationToken, Task<HttpResponseMessage>> factory)
     {
         _rawResponseFactory = factory;
+    }
+
+    public void SetBeforeSend(Action<HttpRequestMessage, string> callback)
+    {
+        _beforeSend = callback;
     }
 
     public void SetTerminalCheckpoint(SyntheticRequestCheckpoint checkpoint)
@@ -139,6 +145,7 @@ internal sealed class SyntheticOpenAIBillingTransport : HttpMessageHandler
             : await request.Content.ReadAsStringAsync(cancellationToken);
 
         _requests.Enqueue(body);
+        _beforeSend?.Invoke(request, body);
 
         if (_terminalCheckpoint is not null &&
             (_terminalCheckpointMarker is null ||

@@ -6,7 +6,9 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using AgentEvaluationTests.Infrastructure;
 using AgentEvaluationTests.Usage;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services.Financial;
 using Organization.Application.Services.Security;
 using Organization.Contracts.Security;
@@ -85,6 +87,14 @@ public sealed class ProviderCompositionArchitectureTests
             IProviderRequestPolicyEvaluator,
             ProviderRequestPolicyEvaluator>();
         services.AddSingleton(SyntheticRequestPolicy.CreateInputBoundEvaluator());
+        var settings = SyntheticIntegrationTestHost.CreateSettings();
+        SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(services, settings);
+        services.AddSingleton<IRequestCostBoundCalculator, RequestCostBoundCalculator>();
+        services.AddSingleton<IBudgetReservationService, BudgetReservationService>();
+        services.AddSingleton<UsageExecutionContext>();
+        services.AddSingleton<IUsageExecutionContext>(sp =>
+            sp.GetRequiredService<UsageExecutionContext>());
+        SyntheticIntegrationTestHost.RegisterSyntheticExecutionContext(services);
 
         var authorizationContext =
             new ProviderRequestAuthorizationContext(
@@ -92,6 +102,8 @@ public sealed class ProviderCompositionArchitectureTests
                 SyntheticRequestPolicy.CreateEvaluator());
 
         services.AddSingleton<IProviderRequestAuthorizationContext>(
+            authorizationContext);
+        services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(
             authorizationContext);
         SyntheticIntegrationTestHost.RegisterTerminalHandler(
             services,
@@ -101,10 +113,13 @@ public sealed class ProviderCompositionArchitectureTests
         var client = provider.GetRequiredKeyedService<
             OpenAIProcessingTierChatClient>("CTO");
         var now = TimeProvider.System.GetUtcNow();
+        var executionId = Guid.NewGuid();
+        using var executionScope = provider.GetRequiredService<UsageExecutionContext>()
+            .BeginScope(executionId);
         using var authorization = authorizationContext.BeginScope(
             new ProviderRequestAuthorization(
                 Guid.NewGuid(),
-                ExecutionId: null,
+                ExecutionId: executionId,
                 AssignmentId: null,
                 AgentName: "CTO",
                 Provider: "OpenAI",
@@ -113,7 +128,8 @@ public sealed class ProviderCompositionArchitectureTests
                 MaximumOutputTokens: 2048,
                 IsStreaming: false,
                 IssuedAt: now,
-                ExpiresAt: now.AddMinutes(2)));
+                ExpiresAt: now.AddMinutes(2),
+                RequestOccurredAtUtc: now));
 
         var response = await client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Synthetic provider composition test.")],

@@ -45,6 +45,10 @@ internal sealed class CheckedInPricingWebApplicationFactory
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(_providerHandler);
+            SyntheticIntegrationTestHost.RegisterSyntheticFinancialAuthority(
+                services,
+                SyntheticIntegrationTestHost.CreateSettings());
+            SyntheticIntegrationTestHost.RegisterSyntheticExecutionContext(services);
             SyntheticIntegrationTestHost.RegisterTerminalHandler(
                 services,
                 _providerHandler);

@@ -220,6 +220,9 @@ public sealed class WorkflowHttpIntegrationTests
     {
         public ConcurrentQueue<ScopeObservation> DisposedScopes { get; } = new();
 
+        public Organization.Contracts.Financial.UsageExecutionContextSnapshot GetCurrentSnapshot() =>
+            inner.GetCurrentSnapshot();
+
         public IDisposable BeginScope(Guid executionId, Guid? assignmentId = null)
         {
             var before = inner.Current;

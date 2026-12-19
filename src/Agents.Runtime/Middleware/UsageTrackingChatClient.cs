@@ -4,6 +4,7 @@ using Agents.Runtime.Context;
 using Microsoft.Extensions.AI;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Usage;
+using Organization.Contracts.Financial;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organization.Application.Exceptions;
@@ -17,7 +18,7 @@ namespace Agents.Runtime.Middleware;
 public sealed class UsageTrackingChatClient(
     IChatClient innerClient,
     IUsageRecorder recorder,
-    UsageExecutionContext executionContext,
+    IUsageExecutionContext executionContext,
     string agentName,
     string provider,
     string defaultModel,
@@ -34,7 +35,9 @@ public sealed class UsageTrackingChatClient(
     IFinancialUsageRecorder? financialRecorder = null,
     string? pricingRegion = null,
     string? currency = null,
-    string? organizationIdentity = null)
+    string? organizationIdentity = null,
+    string? employeeIdentity = null,
+    ITrustedBudgetSettlementService? budgetSettlementService = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -45,9 +48,9 @@ public sealed class UsageTrackingChatClient(
             CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid();
-        var startedAt = DateTimeOffset.UtcNow;
+        var startedAt = GetUtcNow();
         var stopwatch = Stopwatch.StartNew();
-        var context = executionContext.Current;
+        var context = executionContext.GetCurrentSnapshot();
 
         UsageDetails? usage = null;
         string? actualModel = null; 
@@ -62,6 +65,7 @@ public sealed class UsageTrackingChatClient(
         {
             var authorization = CreateAuthorization(
                 requestId,
+                startedAt,
                 context,
                 options,
                 isStreaming: false);
@@ -136,13 +140,13 @@ public sealed class UsageTrackingChatClient(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
             [EnumeratorCancellation]
-            CancellationToken cancellationToken = default)
-    {
-        var requestId = Guid.NewGuid();
-        var startedAt = DateTimeOffset.UtcNow;
-        var stopwatch = Stopwatch.StartNew();
-        var context = executionContext.Current;
-        var accumulator = new StreamingUsageAccumulator(streamingMode);
+                CancellationToken cancellationToken = default)
+            {
+                var requestId = Guid.NewGuid();
+                var startedAt = GetUtcNow();
+                var stopwatch = Stopwatch.StartNew();
+                var context = executionContext.GetCurrentSnapshot();
+                var accumulator = new StreamingUsageAccumulator(streamingMode);
         var tierAccumulator = new StreamingProcessingTierAccumulator();
 
         UsageDetails? usage = null;
@@ -172,6 +176,7 @@ public sealed class UsageTrackingChatClient(
 
                 authorization = CreateAuthorization(
                     requestId,
+                    startedAt,
                     context,
                     options,
                     isStreaming: true);
@@ -353,7 +358,7 @@ public sealed class UsageTrackingChatClient(
 
     private void RecordUsage(
         Guid requestId,
-        UsageExecutionContext.ContextState? context,
+        UsageExecutionContextSnapshot context,
         string requestedModel,
         string? actualModel,
         UsageDetails? usage,
@@ -369,8 +374,8 @@ public sealed class UsageTrackingChatClient(
     {
         var record = new TokenUsageRecord(
             RequestId: requestId,
-            ExecutionId: context?.ExecutionId,
-            AssignmentId: context?.AssignmentId,
+            ExecutionId: context.ExecutionId,
+            AssignmentId: context.AssignmentId,
             AgentName: agentName,
             Provider: provider,
             RequestedModel: requestedModel,
@@ -383,7 +388,7 @@ public sealed class UsageTrackingChatClient(
             ReasoningTokens:
                 usage?.ReasoningTokenCount,
             StartedAt: startedAt,
-            CompletedAt: DateTimeOffset.UtcNow,
+            CompletedAt: GetUtcNow(),
             Duration: duration,
             Status: status,
             ErrorType: errorType,
@@ -392,7 +397,7 @@ public sealed class UsageTrackingChatClient(
             ActualProcessingTier: actualProcessingTier,
             ProviderRequestId: providerRequestId,
             ProviderCompletionId: providerCompletionId,
-            EmployeeIdentity: agentName,
+            EmployeeIdentity: employeeIdentity ?? agentName,
             MetadataEvidence: CreateMetadataEvidence(
                 usage,
                 isStreaming,
@@ -402,79 +407,84 @@ public sealed class UsageTrackingChatClient(
             Currency: currency,
             OrganizationIdentity: organizationIdentity);
 
+        Exception? recordingFailure = null;
+        var usageRecorded = false;
         try
         {
             recorder.Record(record);
+            usageRecorded = true;
         }
         catch (Exception exception)
         {
-            _logger.LogError(
-                "Usage recording failed. " +
-                "RequestId: {RequestId}, " +
-                "ExecutionId: {ExecutionId}, " +
-                "Agent: {AgentName}, " +
-                "ErrorType: {ErrorType}",
-                record.RequestId,
-                record.ExecutionId,
-                record.AgentName,
-                exception.GetType().Name);
-
-            if (status is UsageExecutionStatus.Completed
-                or UsageExecutionStatus.Incomplete)
-            {
-                throw new UsageRecordingException(
-                    "The AI request completed or ended, " +
-                    "but its usage could not be recorded.",
-                    exception);
-            }
-
-            // An existing provider failure or cancellation
-            // must remain the primary exception.
-            return;
+            recordingFailure = exception;
+            _logger.LogError("Usage recording failed. RequestId: {RequestId}, ExecutionId: {ExecutionId}, Agent: {AgentName}, ErrorType: {ErrorType}",
+                requestId, record.ExecutionId, record.AgentName, exception.GetType().Name);
         }
 
-        if (actualCostCalculator is null || financialRecorder is null)
+        if (usageRecorded && actualCostCalculator is not null && financialRecorder is not null)
         {
-            return;
-        }
-
-        try
-        {
-            var financialRecord = actualCostCalculator.Calculate(
-                record,
-                timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow);
-            if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+            try
             {
-                throw new InvalidOperationException(
-                    $"The calculated financial result does not match the recorded usage: {reason}");
+                var financialRecord = actualCostCalculator.Calculate(record, GetUtcNow());
+                if (!FinancialUsageCostRecordValidator.MatchesUsage(record, financialRecord, out var reason))
+                    throw new InvalidOperationException($"Calculated financial result does not match usage: {reason}");
+                if (financialRecorder.RecordFinancial(financialRecord) == FinancialRecordDisposition.ConflictingDuplicate)
+                    throw new InvalidOperationException("A conflicting financial record already exists for this provider request.");
             }
-
-            var disposition = financialRecorder.RecordFinancial(financialRecord);
-            if (disposition == FinancialRecordDisposition.ConflictingDuplicate)
+            catch (Exception exception)
             {
-                throw new InvalidOperationException(
-                    "A conflicting financial record already exists for this provider request.");
+                recordingFailure = exception;
+                _logger.LogError("Financial calculation or recording failed. RequestId: {RequestId}, ExecutionId: {ExecutionId}, Agent: {AgentName}, ErrorType: {ErrorType}",
+                    requestId, record.ExecutionId, record.AgentName, exception.GetType().Name);
             }
         }
-        catch (Exception exception)
+
+        Exception? finalizationFailure = null;
+        if (budgetSettlementService is not null)
         {
-            _logger.LogError(
-                "Financial calculation or recording failed. " +
-                "RequestId: {RequestId}, ExecutionId: {ExecutionId}, " +
-                "Agent: {AgentName}, ErrorType: {ErrorType}",
-                record.RequestId,
-                record.ExecutionId,
-                record.AgentName,
-                exception.GetType().Name);
-
-            if (status is UsageExecutionStatus.Completed or UsageExecutionStatus.Incomplete)
+            try
             {
-                throw new UsageRecordingException(
-                    "The AI request usage was recorded, but its financial result could not be recorded.",
-                    exception);
+                if (!usageRecorded)
+                {
+                    var unresolved = budgetSettlementService.PreserveUnresolved(requestId, "usage-unavailable");
+                    if (unresolved.Disposition == BudgetOperationDisposition.OperationalFailure)
+                        throw new BudgetFinalizationException("Unable to preserve unresolved financial exposure.");
+                }
+                else
+                {
+                    var result = budgetSettlementService.SettleRecordedUsage(requestId);
+                    if (result.Disposition == BudgetSettlementDisposition.OperationalFailure ||
+                        (status == UsageExecutionStatus.Completed && result.Disposition == BudgetSettlementDisposition.Rejected))
+                        throw new BudgetFinalizationException("Budget settlement could not be finalized.");
+                }
             }
+            catch (Exception exception)
+            {
+                finalizationFailure = exception;
+                _logger.LogError("Budget finalization failed. RequestId: {RequestId}, ErrorType: {ErrorType}",
+                    requestId, exception.GetType().Name);
+                try
+                {
+                    var unresolved = budgetSettlementService.PreserveUnresolved(requestId, "settlement-unavailable");
+                    if (unresolved.Disposition == BudgetOperationDisposition.OperationalFailure)
+                        _logger.LogError("Unresolved exposure could not be recorded. RequestId: {RequestId}", requestId);
+                }
+                catch (Exception cleanupException)
+                {
+                    _logger.LogError("Unresolved exposure preservation failed. RequestId: {RequestId}, ErrorType: {ErrorType}",
+                        requestId, cleanupException.GetType().Name);
+                }
+            }
+        }
 
-            // Preserve a provider failure or cancellation as the primary exception.
+        if (status is UsageExecutionStatus.Completed or UsageExecutionStatus.Incomplete)
+        {
+            if (recordingFailure is not null)
+                throw new UsageRecordingException(usageRecorded
+                    ? "The AI request usage was recorded, but its financial result could not be recorded."
+                    : "The AI request completed or ended, but its usage could not be recorded.", recordingFailure);
+            if (finalizationFailure is not null)
+                throw new BudgetFinalizationException("Budget finalization failed.", finalizationFailure);
         }
     }
 
@@ -689,9 +699,13 @@ public sealed class UsageTrackingChatClient(
         return null;
     }
 
+    private DateTimeOffset GetUtcNow() =>
+        timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+
     private ProviderRequestAuthorization? CreateAuthorization(
         Guid requestId,
-        UsageExecutionContext.ContextState? context,
+        DateTimeOffset requestOccurredAtUtc,
+        UsageExecutionContextSnapshot context,
         ChatOptions? options,
         bool isStreaming)
     {
@@ -725,8 +739,8 @@ public sealed class UsageTrackingChatClient(
 
         var authorization = new ProviderRequestAuthorization(
             RequestId: requestId,
-            ExecutionId: context?.ExecutionId,
-            AssignmentId: context?.AssignmentId,
+            ExecutionId: context.ExecutionId,
+            AssignmentId: context.AssignmentId,
             AgentName: agentName,
             Provider: provider,
             Model: defaultModel,
@@ -735,7 +749,8 @@ public sealed class UsageTrackingChatClient(
             IsStreaming: isStreaming,
             IssuedAt: now,
             ExpiresAt: now.Add(
-                requestPolicy.MaximumAuthorizationLifetime));
+                requestPolicy.MaximumAuthorizationLifetime),
+            RequestOccurredAtUtc: requestOccurredAtUtc);
 
         policyEvaluator.Validate(authorization);
 

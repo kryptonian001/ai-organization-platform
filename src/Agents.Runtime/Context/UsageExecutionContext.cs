@@ -1,4 +1,5 @@
 ﻿using Organization.Application.Interfaces.Usage;
+using Organization.Contracts.Financial;
 
 namespace Agents.Runtime.Context;
 
@@ -8,6 +9,14 @@ public sealed class UsageExecutionContext : IUsageExecutionContext
         _current = new();
 
     public ContextState? Current => _current.Value;
+
+    public UsageExecutionContextSnapshot GetCurrentSnapshot()
+    {
+        var current = _current.Value;
+        return new UsageExecutionContextSnapshot(
+            current?.ExecutionId,
+            current?.AssignmentId);
+    }
 
     public IDisposable BeginScope(
         Guid executionId,

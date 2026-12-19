@@ -1,7 +1,15 @@
 ﻿using AgentEvaluationTests.Infrastructure;
+using Agents.Runtime.Context;
 using AI.OpenAI.Middleware;
+using AI.OpenAI.Transport;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Usage;
@@ -51,6 +59,56 @@ public sealed class FinancialCompositionTests
         Assert.Same(actualCalculator, services.GetRequiredService<IActualUsageCostCalculator>());
         Assert.IsType<UsageCostAggregator>(
             aggregator);
+    }
+
+    [Fact]
+    public async Task FIN_BUDGET_C_CompositionSharesFinancialAuthorityAcrossKeyedClients()
+    {
+        await using var factory = new FinancialWebApplicationFactory();
+        var services = factory.Services;
+        var baseAuthorization = services.GetRequiredService<IProviderRequestAuthorizationContext>();
+        var budgetAuthorization = services.GetRequiredService<IBudgetProviderRequestAuthorizationContext>();
+        var store = services.GetRequiredService<IBudgetReservationStore>();
+        var concreteStore = services.GetRequiredService<InMemoryBudgetReservationStore>();
+        var reservationService = services.GetRequiredService<IBudgetReservationService>();
+        var transportFactory = services.GetRequiredService<OpenAITransportFactory>();
+
+        Assert.Same(baseAuthorization, budgetAuthorization);
+        Assert.Same(store, concreteStore);
+        Assert.IsType<BudgetReservationService>(reservationService);
+        Assert.Same(transportFactory, services.GetRequiredService<OpenAITransportFactory>());
+        foreach (var role in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
+        {
+            Assert.NotNull(services.GetRequiredKeyedService<OpenAIProcessingTierChatClient>(role));
+            Assert.Same(transportFactory, services.GetRequiredService<OpenAITransportFactory>());
+        }
+    }
+
+    [Fact]
+    public async Task FIN_BUDGET_C_MissingApprovedAuthorityBlocksApplicationStartup()
+    {
+        var settings = SyntheticIntegrationTestHost.CreateSettings();
+        using var guard = new ExternalProviderRequestGuard();
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                {
+                    configuration.Sources.Clear();
+                    configuration.AddInMemoryCollection(settings);
+                });
+                builder.ConfigureTestServices(services =>
+                {
+                    SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
+                    SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
+                    SyntheticIntegrationTestHost.RegisterTerminalHandler(services, guard);
+                });
+            });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.Services);
+        Assert.Contains("No explicitly approved organization budget policy", exception.Message);
+        Assert.Equal(0, guard.RequestCount);
     }
 
     [Fact]

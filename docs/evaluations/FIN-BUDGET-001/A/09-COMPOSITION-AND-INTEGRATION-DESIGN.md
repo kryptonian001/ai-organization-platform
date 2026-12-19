@@ -1,0 +1,32 @@
+# Composition and integration design
+
+## Dependency direction
+
+Verified references: Contracts is depended on by Application, Infrastructure and AI.OpenAI. Application depends on Contracts; Infrastructure depends on Application and Contracts; Runtime depends on Application and Contracts; AI.OpenAI depends on Application and Contracts; Agents.WebAPI depends on Runtime, AI.OpenAI, Application, Contracts and Infrastructure. Keep dependencies inward: Contracts has no service dependencies; Application owns ports/orchestration and refers to Contracts; Infrastructure implements Application ports; AI.OpenAI calls Application ports but must not depend on Infrastructure; WebAPI is the composition root. Do not add a package.
+
+## Exact integration map for later authorized implementation
+
+| File/surface | Proposed change in B–D | Required invariant |
+|---|---|---|
+| `src/Agents.WebAPI/Program.cs` | Register immutable `BudgetPolicy`/agent map and trusted request-bound policy from strict loaders; one singleton `IBudgetReservationStore` → `InMemoryBudgetReservationStore`, one singleton resolver/service; inject same budget service into all gate and tracking clients. Validate required services/policies at startup. | All four keys (`CTO`, `SRE`, `SoftwareEngineer`, `QAEngineer`) share the same one process-local budget authority; no per-agent store, nullable no-op, feature flag or bypass. |
+| `src/AI.OpenAI/Transport/OpenAIRequestGateHandler.cs` | Mandatory sequence described in document 06; reserve and mark dispatch at final buffered request boundary. | Missing service or rejected reservation means zero terminal sends. Existing payload/policy validation and `TryConsume` remain mandatory. |
+| `src/AI.OpenAI/Transport/OpenAITransportFactory.cs` | Require budget service in construction; construct only mandatory gate around terminal `HttpMessageHandler`. | No alternate transport escapes gate. |
+| `src/AI.OpenAI/OpenAIServiceCollectionExtensions.cs` | Preserve no-retry `ClientRetryPolicy(0)`, redirect-disabled `SocketsHttpHandler`, keyed provider client construction; validate no endpoint/transport override. | Each actual transmission path is gated. Retry count/dispatch semantics are deterministic. |
+| `src/Agents.Runtime/Middleware/UsageTrackingChatClient.cs` | Inject mandatory trusted settlement service in production constructor; retain execution/assignment/request metadata, actual usage and stream failure evidence; call settlement by request ID after usage is recorded. Do not propagate dispatch handle or rely on authorization AsyncLocal after initial stream enumeration. | Per provider-call settlement; absent service is composition failure, not optional skip. Preserve primary provider exception. |
+| `src/Organization.Contracts/Security/ProviderRequestAuthorization.cs` and `IProviderRequestAuthorizationContext`/`ProviderRequestAuthorizationContext` | Add one-time reservation handle binding and handle-aware consumption (or equivalent immutable capability). Current RequestId-only `TryConsume` is insufficient to tie reservation ownership. | Cannot replay auth, consume with another reservation, or bind twice. Existing expiration recheck remains. |
+| `src/Agents.WebAPI/Configuration/` | Add strict immutable budget and trusted monetary bound configuration loaders. | Missing/ambiguous/expired/coverage-unverified settings fail startup; no dollar defaults; keep `InputTokenEstimationPolicyConfiguration` unchanged. |
+| `tests/AgentEvaluationTests/` composition and security tests | Add synthetic host cases with explicit budget store/resolver, barriers and countable terminal handler; assert actual `Program` path and every keyed role. | No live provider. No synthetic fixture registered in production composition. Rejections assert zero sends. Preserve every baseline test identity. |
+
+## Service lifetimes
+
+The existing keyed `IChatClient` and OpenAI transport/factory are singleton registrations, and auth/execution contexts, policies, recorders, calculator and `TimeProvider` are singletons (`Program.cs:40-60,73-109,124-215`; `OpenAIServiceCollectionExtensions.cs:44-60`). Proposed budget configuration, identity mapping, `IRequestCostBoundPolicyResolver`, `IBudgetReservationStore`, `IBudgetReservationService`, and budget audit state are **Singleton**. The store instance shared by every service registration must be exactly the same instance, registered once and projected through interfaces. Any service captured by singleton gate/tracker must also be singleton and thread-safe. Do not inject a scoped store into the transport. If request-specific data is needed, pass immutable arguments/owner handle; do not retain mutable per-call state in singleton fields.
+
+## Fail-closed composition
+
+Required interface registrations are constructor-required, not optional parameters and not `GetService` checks. `Program` resolves/validates service/provider once before `app.Run`; keyed clients and transport factory resolution must also fail if any budget dependency is missing. Remove no-op fallbacks. Existing optional constructor patterns inside `UsageTrackingChatClient` must not become a way to skip production reservation/finalization; test direct client construction must supply explicit test doubles or synthetic composition. Startup must reject an incomplete/unapproved budget policy and real-provider path remains blocked by verified-input requirement even if budget services resolve.
+
+No new middleware layer is optional. No unguarded `IChatClient`, raw provider client, native policy or transport path may transmit. Test-only synthetic transports are explicit test registrations and prove zero network egress; they are not configuration toggles available to production.
+
+## Composition test adjustments
+
+Existing `FinancialCompositionTests` currently prove calculator and recorder registrations, not budget enforcement. In later tasks, extend those assertions to resolve one singleton budget authority through all four keys, assert requests share it, and verify missing services/policy fail startup. The test project excludes `Budget/**`; place budget tests under included `tests/AgentEvaluationTests/Financial/` and prove discovery and execution of every added test. Do not modify project inclusion rules or rename existing tests. Use a synthetic terminal handler to assert zero sends for denied/unknown requests and exactly one send after the first valid dispatch authorization; duplicates always send zero additional times.

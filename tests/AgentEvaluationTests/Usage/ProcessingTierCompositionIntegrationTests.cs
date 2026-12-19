@@ -10,6 +10,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenAI;
+using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
@@ -64,7 +65,11 @@ public sealed class ProcessingTierCompositionIntegrationTests
                     if (authorizationContext is not null)
                     {
                         services.RemoveAll<IProviderRequestAuthorizationContext>();
+                        services.RemoveAll<IBudgetProviderRequestAuthorizationContext>();
                         services.AddSingleton(authorizationContext);
+                        services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
+                            (IBudgetProviderRequestAuthorizationContext)
+                                sp.GetRequiredService<IProviderRequestAuthorizationContext>());
                     }
 
                     if (usageRecorder is not null)
@@ -1036,7 +1041,7 @@ public sealed class ProcessingTierCompositionIntegrationTests
         return null;
     }
 
-    private sealed class RecordingAuthorizationContext : IProviderRequestAuthorizationContext
+    private sealed class RecordingAuthorizationContext : IBudgetProviderRequestAuthorizationContext
     {
         private readonly ProviderRequestAuthorizationContext _inner =
             new(
@@ -1063,10 +1068,19 @@ public sealed class ProcessingTierCompositionIntegrationTests
             return _inner.BeginScope(authorization);
         }
 
-        public bool TryConsume(Guid requestId)
+        public bool TryConsume(Guid requestId) =>
+            _inner.TryConsume(requestId);
+
+        public bool TryBindReservation(Guid requestId, BudgetReservationHandle owner) =>
+            _inner.TryBindReservation(requestId, owner);
+
+        public bool TryConsume(
+            Guid requestId,
+            BudgetReservationHandle owner,
+            out AuthorizationConsumptionEvidence? evidence)
         {
             var current = _inner.Current;
-            var consumed = _inner.TryConsume(requestId);
+            var consumed = _inner.TryConsume(requestId, owner, out evidence);
             if (consumed && current is not null)
             {
                 Consumed.Enqueue(current);
@@ -1074,6 +1088,13 @@ public sealed class ProcessingTierCompositionIntegrationTests
 
             return consumed;
         }
+
+        public bool TryAuthorizeFirstDispatch(
+            Guid requestId,
+            BudgetReservationHandle owner,
+            Func<DispatchAuthorizationResult> authorize,
+            out DispatchAuthorizationResult? result) =>
+            _inner.TryAuthorizeFirstDispatch(requestId, owner, authorize, out result);
     }
 
     private sealed class RecordingFailingUsageRecorder : IUsageRecorder

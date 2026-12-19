@@ -42,7 +42,8 @@ public sealed class OpenAIRequestGateTests
             2048,
             streaming,
             now,
-            now.AddMinutes(2));
+            now.AddMinutes(2),
+            now);
     }
 
     private static HttpRequestMessage Request(
@@ -71,7 +72,9 @@ public sealed class OpenAIRequestGateTests
                 new OpenAIRequestValidator(),
                 handler,
                 SyntheticRequestPolicy.CreateEvaluator(
-                    TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator()));
+                    TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator(),
+                SyntheticGateReservationService.Create(context).Object,
+                new UsageExecutionContext()));
     }
 
     [Fact]

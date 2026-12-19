@@ -48,7 +48,7 @@ public sealed class OpenAIRequestGateRemediationTests
         var now = DateTimeOffset.UtcNow;
         return new ProviderRequestAuthorization(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SRE", "OpenAI",
-            "gpt-6-luna", "Standard", 2048, streaming, now, now.AddMinutes(2));
+            "gpt-6-luna", "Standard", 2048, streaming, now, now.AddMinutes(2), now);
     }
 
     private static HttpRequestMessage Request(
@@ -70,7 +70,9 @@ public sealed class OpenAIRequestGateRemediationTests
             new OpenAIRequestValidator(),
             handler,
             SyntheticRequestPolicy.CreateEvaluator(
-                TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator()));
+                TimeProvider.System), SyntheticRequestPolicy.CreateInputBoundEvaluator(),
+            SyntheticGateReservationService.Create(context).Object,
+            new UsageExecutionContext()));
     }
 
     [Theory]
