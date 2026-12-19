@@ -1,0 +1,25 @@
+{
+    "OrganizationId": "example-organization",
+    "Employees": [
+        {
+            "Id": "example-employee-001",
+            "Role": "CTO",
+            "IsActive": true
+        },
+        {
+            "Id": "example-employee-002",
+            "Role": "SRE",
+            "IsActive": true
+        },
+        {
+            "Id": "example-employee-003",
+            "Role": "SoftwareEngineer",
+            "IsActive": true
+        },
+        {
+            "Id": "example-employee-004",
+            "Role": "QAEngineer",
+            "IsActive": true
+        }
+    ]
+}

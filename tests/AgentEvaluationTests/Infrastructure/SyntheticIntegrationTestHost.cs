@@ -14,6 +14,7 @@ using Organization.Contracts.Financial;
 using Organization.Infrastructure.Financial;
 using Organization.Application.Interfaces.Usage;
 using Agents.Runtime.Context;
+using Organization.Application.Interfaces.Employees;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -135,6 +136,10 @@ internal static class SyntheticIntegrationTestHost
         services.RemoveAll<IBudgetReservationStore>();
         services.RemoveAll<TrustedRequestCostBoundPolicy>();
         services.RemoveAll<IRequestCostBoundPolicyResolver>();
+        services.RemoveAll<IEmployeeDirectoryStore>();
+
+
+        services.AddSingleton<IEmployeeDirectoryStore, SyntheticEmployeeDirectoryStore>();
 
         var now = TimeProvider.System.GetUtcNow();
         var period = BudgetPeriod.FromUtc(now);
@@ -219,6 +224,12 @@ internal static class SyntheticIntegrationTestHost
         services.AddSingleton<IUsageExecutionContext>(sp =>
             new SyntheticUsageExecutionContext(
                 sp.GetRequiredService<UsageExecutionContext>()));
+    }
+
+    internal static void RegisterSyntheticEmployeeDirectoryStore(IServiceCollection services)
+    {
+        services.RemoveAll<IEmployeeDirectoryStore>();
+        services.AddSingleton<IEmployeeDirectoryStore, SyntheticEmployeeDirectoryStore>();
     }
 
     internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)

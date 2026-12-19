@@ -1,0 +1,25 @@
+{
+    "OrganizationId": "gaawcity",
+    "Employees": [
+        {
+            "Id": "employee-001",
+            "Role": "CTO",
+            "IsActive": true
+        },
+        {
+            "Id": "employee-002",
+            "Role": "SRE",
+            "IsActive": true
+        },
+        {
+            "Id": "employee-003",
+            "Role": "SoftwareEngineer",
+            "IsActive": true
+        },
+        {
+            "Id": "employee-004",
+            "Role": "QAEngineer",
+            "IsActive": true
+        }
+    ]
+}

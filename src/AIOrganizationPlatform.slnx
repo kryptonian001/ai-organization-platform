@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/configuration/" />
+  <Folder Name="/configuration/employees/">
+    <File Path="../configuration/employees/employees.example.json" />
+  </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/Agents/">
     <Project Path="Agents.Runtime/Agents.Runtime.csproj" />
@@ -10,6 +14,7 @@
   <Folder Name="/src/Organization/">
     <Project Path="Organization.Application/Organization.Application.csproj" />
     <Project Path="Organization.Contracts/Organization.Contracts.csproj" />
+    <Project Path="Organization.Domain/Organization.Domain.csproj" />
     <Project Path="Organization.Infrastructure/Organization.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
