@@ -1,42 +1,55 @@
+using Microsoft.Extensions.AI;
+
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
 using Agents.WebAPI.Agents;
 using Agents.WebAPI.Configuration;
 using Agents.WebAPI.Extensions;
+
 using AI.OpenAI;
+using AI.OpenAI.Financial;
 using AI.OpenAI.Middleware;
 using AI.OpenAI.Transport;
-using Microsoft.Agents.AI;
-using Microsoft.Agents.AI.Hosting;
-using Microsoft.Agents.AI.Workflows;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.AI;
+
+using Organization.Application.Interfaces.Employees;
+using Organization.Application.Services.Employees;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services;
 using Organization.Application.Services.Delegation;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
-using Organization.Contracts.Models;
-using Organization.Contracts.Models.Delegation;
-using Organization.Contracts.Tools;
+using Organization.Domain.Employees;
+using Organization.Infrastructure.Employees;
 using Organization.Infrastructure.Financial;
 using Organization.Infrastructure.Usage;
 using Organization.Application.Interfaces.Security;
 using Organization.Contracts.Security;
 using Organization.Application.Services.Security;
-using AI.OpenAI.Financial;
+
 
 
 var builder = WebApplication.CreateBuilder(args);
 
-string[] agentNames =
-[
-    "CTO",
-    "SRE",
-    "SoftwareEngineer",
-    "QAEngineer"
-];
+string[] agentNames = Enum.GetNames<EmployeeRole>();
+
+builder.Services.AddSingleton<IEmployeeDirectoryStore>(sp =>
+{
+    var configuration = sp.GetRequiredService<IConfiguration>();
+
+    var path = configuration["Organization:EmployeeManifestPath"];
+
+    if (string.IsNullOrWhiteSpace(path))
+    {
+        throw new InvalidOperationException("No trusted employee manifest configured");
+    }
+
+
+    return new JsonEmployeeDirectoryStore(path);
+});
+
+builder.Services.AddSingleton<EmployeeDirectory>(sp =>
+    sp.GetRequiredService<IEmployeeDirectoryStore>().Load());
 
 builder.Services.AddSingleton<OpenAIRuntimeSettings>(
     sp => OpenAIRuntimeSettings.Load(
@@ -81,6 +94,15 @@ foreach (var agentName in agentNames)
             if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
                 !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
                 throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
+
+            var directory = sp.GetRequiredService<EmployeeDirectory>();
+
+            var employee = directory.RequireActive(registeredAgentKey);
+
+            if (!StringComparer.Ordinal.Equals(employee.Id, employeeId))
+            {
+                throw new InvalidOperationException("Employee identity mismatch");
+            }
 
             var providerClient = sp.GetRequiredKeyedService<
                 OpenAIProcessingTierChatClient>(key);
@@ -253,7 +275,11 @@ _ = app.Services.GetRequiredService<IModelPricingCatalog>();
 
 _ = app.Services.GetRequiredService<InputTokenBoundPolicyEvaluator>();
 
-_ = app.Services.GetRequiredService<ImmutableBudgetPolicyCollection>();
+var employeeDirectory = app.Services.GetRequiredService<EmployeeDirectory>();
+var budgetPolicies = app.Services.GetRequiredService<ImmutableBudgetPolicyCollection>();
+
+EmployeeIdentityBinding.Validate(employeeDirectory, budgetPolicies.IdentityMapping);
+
 var monetaryPolicyResolver = app.Services.GetRequiredService<IRequestCostBoundPolicyResolver>();
 var openAISettings = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
 _ = monetaryPolicyResolver.Resolve(new RequestCostBoundPolicyQuery(
