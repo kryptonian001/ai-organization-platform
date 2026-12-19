@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Organization.Application.Interfaces.Employees;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Services.Financial;
@@ -100,6 +100,7 @@ public sealed class FinancialCompositionTests
                 });
                 builder.ConfigureTestServices(services =>
                 {
+                    SyntheticIntegrationTestHost.RegisterSyntheticEmployeeDirectoryStore(services);
                     SyntheticIntegrationTestHost.RegisterSyntheticPricingScheduleValidator(services);
                     SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
                     SyntheticIntegrationTestHost.RegisterTerminalHandler(services, guard);

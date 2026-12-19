@@ -226,6 +226,12 @@ internal static class SyntheticIntegrationTestHost
                 sp.GetRequiredService<UsageExecutionContext>()));
     }
 
+    internal static void RegisterSyntheticEmployeeDirectoryStore(IServiceCollection services)
+    {
+        services.RemoveAll<IEmployeeDirectoryStore>();
+        services.AddSingleton<IEmployeeDirectoryStore, SyntheticEmployeeDirectoryStore>();
+    }
+
     internal static void RegisterSyntheticPricingScheduleValidator(IServiceCollection services)
     {
         services.RemoveAll<IApprovedPricingScheduleValidator>();
