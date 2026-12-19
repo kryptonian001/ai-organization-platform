@@ -1,0 +1,20 @@
+# EMP-001-R1 — Original acceptance criteria matrix
+
+The only reviewable implementation is an uncommitted saved snapshot. No focused employee test or actual-host test was executed. `EmployeeDirectoryTests.cs` has reported unsaved editor changes, so the table describes its saved version only. The CI referenced in the [verification record](01-TARGETED-CORRECTION-VERIFICATION.md) tested the prior documentation commit, not this implementation. Source inspection is explicitly distinguished from executable evidence.
+
+| Criterion | Disposition | Evidence and observed result |
+|---|---|---|
+| EMP-001-01 — exactly four unique employees load | **FAILED** | `EmployeeDirectoryTests.FixedEmployeesResolveByTrustedKey` (`tests/AgentEvaluationTests/Employees/EmployeeDirectoryTests.cs:10-28`) has four synthetic cases, not run; it does not assert count or unique IDs. `EmployeeDirectory.cs:18-43` enforces roles and IDs on construction, but the real host rejects any nonblank path (`Program.cs:43-46`). |
+| EMP-001-02 — stable IDs across independent reconstruction | **UNVERIFIED** | No saved test reconstructs the JSON adapter or two independent WebAPI hosts. No execution observed; same-singleton references would not establish persistence. |
+| EMP-001-03 — duplicate identities rejected | **PARTIAL** | `EmployeeDirectory.cs:33-39` checks ordinal duplicates; no saved focused duplicate-ID test or observed execution. |
+| EMP-001-04 — missing and duplicate roles rejected | **PARTIAL** | `EmployeeDirectory.cs:20-31` checks role count and set; no saved focused negative test or observed execution. |
+| EMP-001-05 — unknown and incorrectly cased keys rejected | **PARTIAL** | `EmployeeDirectoryTests.UnknownKeysAreRejected` (`EmployeeDirectoryTests.cs:30-40`) covers `CEO`, `cto` and `UnknownEmployee` using a synthetic store; not executed. Ordinal lookup is in `EmployeeDirectory.cs:41-43,51-59`. |
+| EMP-001-06 — inactive employees rejected | **PARTIAL** | `EmployeeDirectory.cs:61-65` and `Program.cs:99-101` contain intended checks; no saved employee-specific inactive test or observed execution. |
+| EMP-001-07 — missing and malformed manifests rejected | **PARTIAL** | `JsonEmployeeDirectoryStore.cs:15-23,29-38,42-73` has strict parsing and file failure paths. Correct root spelling is fixed, but no saved adapter success/negative test was executed; the real host cannot load a nonblank path. |
+| EMP-001-08 — matching financial mappings accepted | **UNVERIFIED** | `EmployeeIdentityBinding.cs:14-30` has matching logic; no saved focused binding or successful actual-JSON-host test and no execution. Existing `ActualFinancialApplicationTests.COST_102_Through_COST_105_RegisteredEmployeeCallsRecordFinancialAttribution` (`tests/AgentEvaluationTests/Financial/ActualFinancialApplicationTests.cs:166-195`) uses synthetic composition and was not run on this snapshot. |
+| EMP-001-09 — mismatched financial mappings rejected | **PARTIAL** | `EmployeeIdentityBinding.cs:14-30` checks organization, count, keys and IDs; no saved employee-binding mismatch test or observed execution. |
+| EMP-001-10 — actual WebAPI resolves all four keyed clients | **FAILED** | The pre-existing `COST_102_Through_COST_105_RegisteredEmployeeCallsRecordFinancialAttribution` is a four-case actual-host synthetic test, but was not run on this snapshot. The production JSON path fails at `Program.cs:43-46`; the synthetic host substitutes the store. |
+| EMP-001-11 — inactive execution denied with zero sends | **UNVERIFIED** | No saved actual-host inactive employee / synthetic send-count test and no observed execution. Source guard alone does not establish zero sends. |
+| EMP-001-12 — mismatched mapping denied with zero sends | **UNVERIFIED** | No saved actual-host employee-mismatch / synthetic send-count test and no observed execution. An unrelated startup failure is not proof of correct mismatch denial. |
+
+`PASSED` is not assigned where only source reasoning or CI for a different revision exists. The full baseline comparison on an exact committed implementation remains required, including duplicate parameterized result multiplicity.
