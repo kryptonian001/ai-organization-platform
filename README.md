@@ -3,8 +3,8 @@
 This repository is an early development prototype for a planned modular .NET
 platform for orchestrating AI software-development agents with role-based
 responsibilities and policy-driven governance. A limited agent workflow,
-delegation path, OpenAI adapter, usage tracking, and estimated-cost components
-are implemented; the broader organizational platform remains planned.
+delegation path, OpenAI adapter, usage tracking, and synthetic process-local
+financial controls are implemented; the broader organizational platform remains planned.
 
 **The platform is not production-ready. Live provider requests and API
 expenditure are not authorized (authorized external API expenditure: $0.00).
@@ -16,18 +16,27 @@ pricing for estimated accounting and does not authorize provider execution.
 
 ## Current implementation status
 
-The Web API prototype currently includes an incident-investigation workflow,
-CTO delegation, keyed agent chat clients, and development-only workflow and
-usage-inspection endpoints. Usage records and the model-pricing catalog are
-in-memory. The financial components capture provider usage metadata, select
-pricing by provider/model/processing tier and effective date, calculate
-token-derived USD amounts, and aggregate calculated, estimated, and unknown
-costs. These amounts are estimates only; they are not invoices, complete
-provider charges, conservative request-cost bounds, or settlement evidence.
-The calculator omits unsupported billing dimensions, and the platform does not
-provide a durable financial ledger, budget enforcement, or production
-settlement. Approval timestamp verification and independent implementation
-verification remain pending.
+The Web API prototype includes a MAF incident-investigation workflow, CTO
+delegation, four keyed agent roles, development-only workflow and usage
+endpoints, and a guarded OpenAI adapter. Assignments are advisory and
+investigative; persistent employees, actionable remediation, independent test
+execution and operational monitoring are not yet established.
+
+The financial MVP is accepted **with documented qualifications** in
+[FIN-BUDGET-001F](docs/evaluations/FIN-BUDGET-001/F/01-FINAL-INDEPENDENT-FINANCIAL-MVP-ACCEPTANCE.md).
+It implements synthetic, process-local conservative request-cost bounds,
+mandatory pre-dispatch reservations, atomic organization/employee limits,
+correlated usage and evidence-qualified settlement. Unknown or incomplete
+evidence retains unresolved exposure; estimated costs are not verified actual
+charges. This is not an invoice, durable ledger, restart-safe or distributed
+budget authority, or production-ready financial protection. Real-provider
+input/billing authority and actual spending budgets are not approved; live
+provider requests and production activation remain prohibited. The accepted
+post-merge regression baseline is 1,306 passing tests (CI #77).
+
+See the proposed [ARCH-007 MAF decision](docs/evaluations/ARCH-007/01-MAF-ARCHITECTURE-DECISION.md)
+for the distinction between framework execution and organization-owned
+identity, delegation, policy, persistence and work acceptance.
 
 ## Project objectives
 
@@ -103,12 +112,8 @@ acknowledgement, retries, and duplicate detection.
 ## Initial organizational structure
 
 - Human Owner / CEO.
-- Chief Technology Officer Agent — the first planned AI employee.
-- Engineering Manager Agent.
-- Software Engineer Agent.
-- Site Reliability Engineer Agent.
-- Quality Assurance Engineer Agent.
-- DevOps Engineer Agent.
+- CTO, SRE, Software Engineer and QA Engineer — four existing advisory MAF agent roles, to be bound to persistent employee identities for the initial MVP.
+- Engineering Manager and DevOps Engineer — deferred expansion roles.
 
 ## Security and governance
 
@@ -156,10 +161,11 @@ current repository layout:
 
 ## Development roadmap
 
-1. Employee foundation.
-2. Reusable agent runtime.
-3. CTO agent implementation.
-4. Operational infrastructure and messaging integration.
-5. Organizational management portal.
-6. Security, reliability, and behavioral validation.
-7. Additional employee provisioning.
+0. Essential framework and governance architecture (ARCH-007 and SEC-GOV-001).
+1. Minimum persistent employee foundation.
+2. Secure execution runtime, minimum action authorization and provider feasibility.
+3. Local operational organization: one website/repository, four employees, one concurrent incident, isolated remediation, independent QA and human release approval.
+4. External infrastructure and messaging (deferred).
+5. Management portal (deferred).
+6. Broader security, reliability and financial durability (deferred or conditional; essential action security belongs in M2).
+7. Organizational expansion (deferred).
