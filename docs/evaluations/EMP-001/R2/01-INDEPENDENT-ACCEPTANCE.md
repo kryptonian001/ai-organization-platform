@@ -1,5 +1,68 @@
 # EMP-001-R2 — Independent acceptance
 
+## Current reevaluation: ACCEPT WITH DOCUMENTED QUALIFICATIONS
+
+**Reviewed revision:** `f5ccb7eafbb7961c3a691c27274f13003ed2841e` on `feature/EMP-001`; issue [#27](https://github.com/kryptonian001/ai-organization-platform/issues/27). This revision includes implementation `396fc9d7fe45ae0ebc3c1f62548aeefff8d93ab7`, finance test correction `ca190e5998a47cb95f07626a4c3e65c04e61918d`, and the 14 new acceptance cases. At the start of this reevaluation the worktree was clean, the local and remote branch tips matched the reviewed revision, and no unsaved-file warning was reported. This report updates and supersedes the earlier evaluation preserved below; it does not authorize merge, closure or production use.
+
+The original R1 evaluation at `fd2084e14c73c97432f50ffed804adf5c145e4c9` was read. The implementation is committed and pushed; [CI #95](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50551437217) and the independently initiated [CI #96](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50551699230) both ran the exact reviewed SHA successfully.
+
+### R1 correction review
+
+| Deficiency | Disposition | Evidence |
+|---|---|---|
+| R1-001 directory composition | **PASSED** | `src/Agents.WebAPI/Program.cs:36-52,278-281` registers the store, constructs the directory through `Load()` and validates the financial binding. `EmployeePersistenceAcceptanceTests.IndependentHostsPreserveEmployeeIdentities` (`tests/AgentEvaluationTests/Employees/EmployeePersistenceAcceptanceTests.cs:195-239,329-412`) passed using the actual production JSON-store registration. |
+| R1-002 JSON property spelling | **PASSED** | `src/Organization.Infrastructure/Employees/JsonEmployeeDirectoryStore.cs:29-38` consistently requires and reads `OrganizationId`. `ValidManifestLoadsFourUniqueEmployees` (`EmployeePersistenceAcceptanceTests.cs:56-85`) passed against that adapter; malformed JSON and three root-property cases passed at lines 152-193. |
+| R1-003 developer default and path validation | **PARTIAL** | `Program.cs:40-48` rejects null/whitespace and uses an explicitly supplied path; the adapter at `JsonEmployeeDirectoryStore.cs:15-23` requires an absolute path. `src/Agents.WebAPI/appsettings.json:1-9` has no manifest default. Actual-host acceptance of an absolute configured path passed through `IndependentHostsPreserveEmployeeIdentities`. Missing configuration, whitespace, relative paths and unreadable files were not individually executed; their denial is source-inspection evidence. |
+| R1-004 employee and regression evidence | **PASSED WITH QUALIFICATIONS** | CI #95 and independent CI #96 executed all 14 new persistence cases and preserved all 1,306 accepted baseline instances. The precise remaining edge-case and process-boundary qualifications are below. |
+| R1-005 immutable revision | **PASSED** | Both CI runs identify `f5ccb7eafbb7961c3a691c27274f13003ed2841e`, which was pushed on the feature branch. |
+
+### Twelve original acceptance criteria
+
+The named tests below are in `AgentEvaluationTests.Employees.EmployeePersistenceAcceptanceTests`, unless a different class is named; their bodies are in `tests/AgentEvaluationTests/Employees/EmployeePersistenceAcceptanceTests.cs`. All named cases passed in both CI #95 and #96. **PASSED** means the specified measured behavior was exercised; it does not imply every imaginable variation was tested.
+
+| Criterion | Disposition | Exact evidence and scope |
+|---|---|---|
+| EMP-001-01 — four unique employees load | **PASSED** | `ValidManifestLoadsFourUniqueEmployees` (lines 56-85) loads the actual JSON store and checks four IDs, distinctness, roles and active state. |
+| EMP-001-02 — stable IDs across independent reconstruction | **PASSED WITH QUALIFICATION** | `IndependentStoresPreserveEmployeeIdentities` (87-114) constructs two stores; `IndependentHostsPreserveEmployeeIdentities` (195-239) disposes the first `WebApplicationFactory<Program>`, constructs a second over the same file, and compares all four IDs and distinct directory instances. These are separate hosts in the same process, not an observed operating-system process restart. |
+| EMP-001-03 — duplicate identities rejected | **PASSED** | `InvalidEmployeeCollectionsAreRejected(scenario: "duplicate-id")` (116-150) uses the real JSON adapter. |
+| EMP-001-04 — missing and duplicate roles rejected | **PASSED** | `InvalidEmployeeCollectionsAreRejected` cases `missing-role` and `duplicate-role` (116-150) use the real adapter. |
+| EMP-001-05 — unknown and incorrectly cased keys rejected | **PASSED** | `EmployeeDirectoryTests.UnknownKeysAreRejected` (`tests/AgentEvaluationTests/Employees/EmployeeDirectoryTests.cs:28-39`) passed for `CEO`, `cto` and `UnknownEmployee`. |
+| EMP-001-06 — inactive employees rejected | **PASSED** | `InactiveEmployeeIsDeniedWithoutProviderSend` (241-272) uses an inactive CTO in the actual JSON-backed WebAPI and checks the specific inactive error. |
+| EMP-001-07 — missing and malformed manifests rejected | **PASSED WITH QUALIFICATION** | `MissingManifestIsRejected`, `MalformedManifestIsRejected` and three `InvalidManifestPropertiesAreRejected` cases (152-193) exercise missing file, malformed JSON, missing root ID, duplicate root ID and unexpected root field. Missing configuration, unreadable file and malformed employee-item fields remain source-only checks. |
+| EMP-001-08 — matching financial mappings accepted | **PASSED** | `IndependentHostsPreserveEmployeeIdentities` (195-239,329-412) starts the actual JSON-backed WebAPI with synthetic matching financial authority and resolves all four intended keyed clients; startup invokes the real `EmployeeIdentityBinding.Validate`. |
+| EMP-001-09 — mismatched financial mappings rejected | **PASSED WITH QUALIFICATION** | `MismatchedEmployeeIdentityDeniesStartup` (274-304) checks a mismatched CTO ID and exact error; `MismatchedOrganizationIdentityDeniesStartup` (306-327) checks organization disagreement. Missing, extra and swapped mapping variations are supported by inspection of `EmployeeIdentityBinding.cs:14-30` and `BudgetContracts.cs:63-106`, but were not individually tested here. |
+| EMP-001-10 — actual WebAPI resolves all four keyed clients | **PASSED** | `IndependentHostsPreserveEmployeeIdentities` and its `VerifyActiveEmployees` helper (195-239,329-349) assert the real JSON store, each ID, and all four `UsageTrackingChatClient` keyed resolutions. |
+| EMP-001-11 — inactive execution denied with zero sends | **PASSED** | `InactiveEmployeeIsDeniedWithoutProviderSend` (241-272) asserts inactive denial and an unchanged, zero synthetic guard request count. |
+| EMP-001-12 — mismatched mapping denied with zero sends | **PASSED** | `MismatchedEmployeeIdentityDeniesStartup` (274-304) checks the identity-binding-specific startup error and unchanged, zero synthetic guard count; organization mismatch also asserts zero (306-327). |
+
+The host fixture at lines 354-412 temporarily replaces financial dependencies with synthetic authorities, then restores the original `IEmployeeDirectoryStore` service descriptor. It verifies `JsonEmployeeDirectoryStore` at lines 329-333, so the passing host results are not solely in-memory directory tests. The guard prevents external sends; the zero-send tests do not assert a real provider outcome.
+
+### Source-level boundaries and remaining qualifications
+
+`EmployeeDirectory.cs:18-49` copies records, enforces one of each enum role and unique ordinal IDs, and freezes the dictionary; `Employee.cs:5-42` enforces defined roles and canonical nonblank identities and exposes get-only state. `EmployeeDirectory.cs:51-67` checks ordinal keys and active state. `EmployeeIdentityBinding.cs:8-30` checks exact organization, cardinality, keys and employee IDs; `Program.cs:85-110,278-281` uses the real binding at startup and checks activity before obtaining the provider client. Missing/additional/swapped mapping variants, noncanonical IDs, bad roles, unreadable files and duplicate/missing/unexpected employee-item properties were not all independently exercised by the new test cases. These are test-depth qualifications, not demonstrated defects. No wider provisioning, permissions or financial redesign is required by this decision.
+
+The manifest is owner-provisioned local configuration; file permissions and cross-host distribution are operational responsibilities and were not independently verified. Restart evidence is limited to separately reconstructed hosts and stores within one process. It is not evidence of mutable employee database management, financial durability or distributed coordination. Existing financial and provider enforcement implementations were not changed by the implementation commits; existing synthetic tests are not authorization for live provider calls or production operations.
+
+### CI, independent rerun and regression
+
+Accepted [CI #88](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50521454799) at `bab5f0a3733e3ce40b90221393d625c3c8fd83f9` recorded 1,306 passing executions, zero failed/skipped, zero build errors and 34 warnings. The prior review inspected its raw logs and CTRF.
+
+Exact-revision [CI #95](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50551437217) completed successfully. Its raw log, both discovery files, CTRF/TRX and comparator artifact were downloaded and inspected. The workflow-selected baseline was `ca190e5998a47cb95f07626a4c3e65c04e61918d` (1,313 passing instances). Current inventory: **1,319 discovery entries**, **1,327 executed, 1,327 passed, zero failed and zero skipped**. The build had **zero errors and 34 warnings**. Comparison to CI #88 warning identities by relative file, line, column and diagnostic found 34 existing, zero added and zero removed. The CI comparator found no regressions against its selected baseline.
+
+The existing comparator was independently run against CI #88's accepted CTRF and CI #95's current CTRF: **1,306 baseline passing instances, 1,327 current passing instances, zero previously passing instances missing or no longer passing**. Its multiset comparison preserves repeated parameterized display-name multiplicity. There were 1,326 distinct current result names; discovery is not execution because some cases expand at runtime. Passing identity preservation does not prove assertions are equivalent.
+
+[CI #96](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50551699230) was separately initiated by the evaluator via `workflow_dispatch` on the same SHA. Its raw log, discovery, CTRF and comparator artifacts were inspected: **1,319 discovered, 1,327 passed, zero failed/skipped; zero build errors and 34 warnings**. All 14 new `EmployeePersistenceAcceptanceTests` cases passed. An independent invocation of the existing comparator against CI #88 again found no lost passing instances. The existing CI script uses a network namespace with loopback only for discovery and execution; restore and build are outside that namespace. The employee cases ran in the full deterministic suite, not a separately filtered run.
+
+Local isolated execution was unavailable in the previous local environment because WSL lacked Linux `bash`, `sudo` and `dotnet`, and the Docker Linux engine was unavailable; CI #96 supplied the separately initiated isolated verification. No unisolated provider-capable execution was substituted. No live provider request was intentionally made, authorized external API expenditure was $0.00, and provider billing telemetry was not inspected.
+
+**Final disposition:** Accept with the above documented qualifications, subject to human approval. Issue #27 remains open; do not merge the branch, close the issue or activate live operations based on this recommendation.
+
+---
+
+## Historical R2 evaluation — superseded
+
+The following record applies only to the earlier revision `ca190e5998a47cb95f07626a4c3e65c04e61918d`. Its rejection and evidence gaps are retained for audit history and are not the current recommendation.
+
 **Recommendation: REJECT — Targeted correction required.** The committed implementation passes the existing deterministic regression suite, but the required executable evidence for the actual JSON adapter, independent-host reconstruction, and employee-specific zero-send denials is absent. These are EMP-001 acceptance gaps, not a request for broader architectural remediation. Human approval is required; do not merge or close issue #27 on this record.
 
 ## Revision, preconditions and scope
