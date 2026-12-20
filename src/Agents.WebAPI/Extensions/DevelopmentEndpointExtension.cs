@@ -19,7 +19,7 @@ public static class DevelopmentEndpointExtension
                 LocalOperatorAuthenticationHandler.PolicyName);
 
         endpoints.MapGet(
-            "/test/usage/{executionId:guid}/cost",
+            "/usage/{executionId:guid}/cost",
             (
                 Guid executionId,
                 IUsageRecorder recorder,
@@ -50,14 +50,14 @@ public static class DevelopmentEndpointExtension
             });
 
         endpoints.MapGet(
-        "/test/usage",
+        "/usage",
         (IUsageRecorder recorder) =>
         {
             return Results.Ok(recorder.GetRecords());
         });
 
         endpoints.MapGet(
-            "/test/usage/{executionId:guid}",
+            "/usage/{executionId:guid}",
             (
                 Guid executionId,
                 IUsageRecorder recorder
@@ -67,7 +67,7 @@ public static class DevelopmentEndpointExtension
                     recorder.GetRecords(executionId));
             });
 
-        endpoints.MapPost("/test/cto/delegate", async (
+        endpoints.MapPost("/cto/delegate", async (
         DelegationRequest request,
         IDelegationService delegationService,
         CancellationToken cancellationToken) =>
@@ -96,7 +96,7 @@ public static class DevelopmentEndpointExtension
             }
         });
 
-        endpoints.MapPost("/test/workflows/incident", async (
+        endpoints.MapPost("/workflows/incident", async (
         [FromKeyedServices("incident-investigation-agent")]
         AIAgent workflowAgent,
         IncidentTestRequest request,
