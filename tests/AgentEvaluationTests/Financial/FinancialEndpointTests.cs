@@ -19,7 +19,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
 
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
@@ -53,7 +53,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
 
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
@@ -77,7 +77,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
             actualModel: FinancialWebApplicationFactory.TestModel, input: 0, output: 0, cached: 0));
@@ -98,7 +98,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
 
         RecordUsage(factory, executionId, FinancialTestData.CreateUsage(actualModel: "unknown-model"));
@@ -118,7 +118,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
 
         var calculated = RecordUsage(factory, executionId, CreateEndpointUsage(
@@ -153,7 +153,7 @@ public sealed class FinancialEndpointTests
         await using var factory =
             new FinancialWebApplicationFactory();
 
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
 
         using var response = await client.GetAsync(
             GetCostUrl(Guid.NewGuid()),
@@ -173,7 +173,7 @@ public sealed class FinancialEndpointTests
         await using var factory =
             new FinancialWebApplicationFactory();
 
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
 
         using var response = await client.GetAsync(
             GetCostUrl(Guid.Empty),
@@ -190,7 +190,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
         RecordUsage(factory, executionId, FinancialTestData.CreateUsage(
             actualModel: FinancialWebApplicationFactory.TestModel));
@@ -217,7 +217,7 @@ public sealed class FinancialEndpointTests
             new FinancialWebApplicationFactory(
                 environment: "Production");
 
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
 
         var executionId = Guid.NewGuid();
 
@@ -245,7 +245,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionA = Guid.NewGuid();
         var executionB = Guid.NewGuid();
         var template = CreateEndpointUsage(actualModel: FinancialWebApplicationFactory.TestModel);
@@ -293,7 +293,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         RecordUsage(factory, Guid.NewGuid(), CreateEndpointUsage(actualModel: FinancialWebApplicationFactory.TestModel));
 
         using var response = await client.GetAsync(GetCostUrl(Guid.NewGuid()), ct);
@@ -414,7 +414,7 @@ public sealed class FinancialEndpointTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var factory = new FinancialWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         var executionId = Guid.NewGuid();
         var usage = RecordUsage(factory, executionId, CreateEndpointUsage(
             actualModel: FinancialWebApplicationFactory.TestModel));

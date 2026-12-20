@@ -369,7 +369,7 @@ public sealed class ActualFinancialApplicationTests
             BillingMetadataEvidence.Unknown(BillingEvidenceSource.MicrosoftExtensionsAi), "CTO",
             "Global", "USD"));
 
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         using var response = await client.GetAsync(
             $"/test/usage/{executionId}/cost",
             TestContext.Current.CancellationToken);

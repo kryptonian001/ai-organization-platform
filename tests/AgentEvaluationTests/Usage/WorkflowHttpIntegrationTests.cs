@@ -127,10 +127,7 @@ public sealed class WorkflowHttpIntegrationTests
     public async Task IncidentEndpointCreatesAndReturnsCorrelatedExecution()
     {
         await using var factory = CreateFactory();
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost")
-        });
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
 
         var executionIds = new List<Guid>();
         for (var i = 0; i < 2; i++)
@@ -180,10 +177,7 @@ public sealed class WorkflowHttpIntegrationTests
     public async Task IncidentEndpointRestoresContextWhenWorkflowFails()
     {
         await using var factory = CreateFactory(fail: true);
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost")
-        });
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
 
         using var response = await client.PostAsJsonAsync(
             "/test/workflows/incident",
