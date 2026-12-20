@@ -19,8 +19,6 @@ using Organization.Application.Interfaces.Employees;
 using Organization.Application.Services.Employees;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
-using Organization.Application.Services;
-using Organization.Application.Services.Delegation;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Financial;
 using Organization.Domain.Employees;
@@ -30,6 +28,9 @@ using Organization.Infrastructure.Usage;
 using Organization.Application.Interfaces.Security;
 using Organization.Contracts.Security;
 using Organization.Application.Services.Security;
+using Organization.Application.Interfaces.Delegation;
+using Organization.Application.Services.Delegation;
+using Organization.Application.Interfaces.Runtime;
 
 
 
@@ -173,7 +174,23 @@ foreach (var agentName in agentNames)
                 currency: "USD",
                 organizationIdentity: policies.TrustedOrganizationId,
                 employeeIdentity: employee.Id,
-                budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>());
+                budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>(),
+                employeeExecutionContext: sp.GetRequiredKeyedService<IEmployeeExecutionContext>(registeredAgentKey));
+        });
+
+    builder.Services.AddKeyedSingleton<
+    IEmployeeExecutionContext>(
+        agentName,
+        (sp, key) =>
+        {
+            var policies = sp.GetRequiredService<
+                ImmutableBudgetPolicyCollection>();
+
+            return new EmployeeExecutionContext(
+                sp.GetRequiredService<EmployeeDirectory>(),
+                policies.IdentityMapping,
+                sp.GetRequiredService<IUsageExecutionContext>(),
+                (string)key!);
         });
 }
 

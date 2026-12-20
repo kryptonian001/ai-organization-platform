@@ -1,26 +1,27 @@
 using AgentEvaluationTests.Delegation;
 using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
+using Agents.WebAPI.Configuration;
+using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Agents.AI;
 using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Usage;
+using Organization.Contracts.Financial;
+using Organization.Contracts.Models;
 using Organization.Contracts.Models.Delegation;
+using Organization.Contracts.Runtime;
+using Organization.Contracts.Usage;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Organization.Contracts.Financial;
-using Organization.Contracts.Models;
-using Organization.Contracts.Usage;
-using Agents.WebAPI.Configuration;
-using Organization.Application.Exceptions;
-using Xunit;
+using static Xunit.Sdk.TestOptionsNames;
 
 namespace AgentEvaluationTests.Financial.PricingMetadata;
 
@@ -64,6 +65,29 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         }
 
         await using var factory = CreateFactory(transport, "Development");
+
+        var roles = new[]
+        {
+            "SRE",
+            "SoftwareEngineer",
+            "QAEngineer",
+            "CTO"
+        };
+
+        var capturedContexts =
+            new List<EmployeeExecutionSnapshot>();
+
+        transport.SetBeforeSend((_, _) =>
+        {
+            var role = roles[capturedContexts.Count];
+
+            var context = factory.Services
+                .GetRequiredKeyedService<
+                    IEmployeeExecutionContext>(role);
+
+            capturedContexts.Add(context.Capture());
+        });
+
         using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         using var response = await client.PostAsJsonAsync(
             "/test/workflows/incident",
@@ -92,6 +116,35 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(UsageCostStatus.Unknown, cost.Status);
             Assert.Null(cost.TotalCost);
         }
+
+        Assert.Equal(4, capturedContexts.Count);
+
+        for (var i = 0; i < roles.Length; i++)
+        {
+            var captured = capturedContexts[i];
+
+            Assert.Equal(
+                roles[i],
+                captured.RegisteredAgentKey);
+
+            Assert.Equal(
+                SyntheticIntegrationTestHost.ExpectedEmployee(roles[i]),
+                captured.EmployeeId);
+
+            Assert.Equal(executionId, captured.ExecutionId);
+
+            Assert.Null(captured.AssignmentId);
+
+            Assert.Equal(
+                "local-human-operator",
+                captured.InitiatingPrincipal);
+
+            Assert.Equal(
+                AdvisoryExecutionPurpose.IncidentInvestigation,
+                captured.Purpose);
+
+            Assert.False(captured.HasResourceAuthority);
+        }
     }
 
     [Fact]
@@ -107,6 +160,29 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             requestId: "req_delegation_assessment");
 
         await using var factory = CreateFactory(transport, "Development");
+
+        var roles = new[]
+        {
+            "CTO",
+            "SRE",
+            "CTO"
+        };
+
+        var capturedContexts =
+            new List<EmployeeExecutionSnapshot>();
+
+        transport.SetBeforeSend((_, _) =>
+        {
+            var role = roles[capturedContexts.Count];
+
+            var context = factory.Services
+                .GetRequiredKeyedService<
+                    IEmployeeExecutionContext>(role);
+
+            capturedContexts.Add(context.Capture());
+        });
+
+
         using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         using var response = await client.PostAsJsonAsync(
             "/test/cto/delegate",
@@ -142,6 +218,39 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
             Assert.Null(record.AssignmentId);
         });
+
+        Assert.Equal(3, capturedContexts.Count);
+
+        Assert.All(capturedContexts, captured =>
+        {
+            Assert.Equal(
+                result.ExecutionId,
+                captured.ExecutionId);
+
+            Assert.Equal(
+                "local-human-operator",
+                captured.InitiatingPrincipal);
+
+            Assert.Equal(
+                AdvisoryExecutionPurpose.Delegation,
+                captured.Purpose);
+
+            Assert.False(captured.HasResourceAuthority);
+        });
+
+        Assert.Equal("CTO", capturedContexts[0].RegisteredAgentKey);
+
+        Assert.Equal("SRE", capturedContexts[1].RegisteredAgentKey);
+
+        Assert.Equal("CTO", capturedContexts[2].RegisteredAgentKey);
+
+        Assert.Null(capturedContexts[0].AssignmentId);
+
+        Assert.Equal(
+            assignment.AssignmentId,
+            capturedContexts[1].AssignmentId);
+
+        Assert.Null(capturedContexts[2].AssignmentId);
     }
 
     [Theory]
@@ -808,5 +917,175 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var runtimeSettings = services.GetRequiredService<OpenAIRuntimeSettings>();
         Assert.Equal("gpt-6-luna", runtimeSettings.Model);
         Assert.Equal(Organization.Contracts.Financial.ProcessingTiers.Standard, runtimeSettings.ProcessingTier);
+    }
+
+    [Theory]
+    [InlineData("CTO")]
+    [InlineData("SRE")]
+    [InlineData("SoftwareEngineer")]
+    [InlineData("QAEngineer")]
+    public async Task RegisteredEmployeeContextBindsTrustedIdentity(
+    string role)
+    {
+        using var transport =
+            new SyntheticOpenAIBillingTransport();
+
+        await using var factory =
+            CreateFactory(transport);
+
+        var services = factory.Services;
+
+        var usageContext =
+            services.GetRequiredService<IUsageExecutionContext>();
+
+        var employeeContext =
+            services.GetRequiredKeyedService<
+                IEmployeeExecutionContext>(role);
+
+        var executionId = Guid.NewGuid();
+
+        var assignmentId = Guid.NewGuid();
+
+        var origin = new AdvisoryExecutionOrigin(
+            "local-human-operator",
+            AdvisoryExecutionPurpose.Delegation);
+
+        using (usageContext.BeginAdvisoryScope(
+            executionId,
+            origin))
+        {
+            using (usageContext.BeginScope(
+                executionId,
+                assignmentId))
+            {
+                var snapshot = employeeContext.Capture();
+
+                Assert.Equal(
+                    "synthetic-organization",
+                    snapshot.OrganizationId);
+
+                Assert.Equal(
+                    SyntheticIntegrationTestHost.ExpectedEmployee(role),
+                    snapshot.EmployeeId);
+
+                Assert.Equal(
+                    role,
+                    snapshot.RegisteredAgentKey);
+
+                Assert.Equal(
+                    executionId,
+                    snapshot.ExecutionId);
+
+                Assert.Equal(
+                    assignmentId,
+                    snapshot.AssignmentId);
+
+                Assert.Equal(
+                    origin.InitiatingPrincipal,
+                    snapshot.InitiatingPrincipal);
+
+                Assert.Equal(
+                    origin.Purpose,
+                    snapshot.Purpose);
+
+                Assert.Null(snapshot.WorkItemId);
+
+                Assert.Null(snapshot.ResourceId);
+
+                Assert.False(snapshot.HasResourceAuthority);
+            }
+        }
+
+        Assert.Null(
+            employeeContext.Capture().InitiatingPrincipal);
+
+        Assert.Equal(0, transport.SendCount);
+    }
+
+    private sealed class MismatchedEmployeeContext
+    : IEmployeeExecutionContext
+    {
+        public EmployeeExecutionSnapshot Capture()
+        {
+            return new EmployeeExecutionSnapshot(
+                "synthetic-organization",
+                "synthetic-employee-sre",
+                "SRE",
+
+                new ExecutionScopeSnapshot(
+                    new UsageExecutionContextSnapshot(
+                        Guid.NewGuid(),
+                        null),
+
+                    null));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MismatchedEmployeeContextCannotDispatch(
+    bool streaming)
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        using var transport =
+            new SyntheticOpenAIBillingTransport();
+
+        await using var baseFactory =
+            CreateFactory(transport);
+
+        await using var factory =
+            baseFactory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAllKeyed<
+                        IEmployeeExecutionContext>("CTO");
+
+                    services.AddKeyedSingleton<
+                        IEmployeeExecutionContext>(
+                            "CTO",
+                            (_, _) =>
+                                new MismatchedEmployeeContext());
+                });
+            });
+
+        var client = factory.Services
+            .GetRequiredKeyedService<IChatClient>("CTO");
+
+        var messages = new[]
+        {
+        new ChatMessage(
+            ChatRole.User,
+            "Synthetic execution context mismatch")
+    };
+
+        var exception = await Assert.ThrowsAsync<
+            InvalidOperationException>(
+            async () =>
+            {
+                if (streaming)
+                {
+                    await foreach (var _ in client
+                        .GetStreamingResponseAsync(
+                            messages,
+                            cancellationToken: ct))
+                    {
+                    }
+                }
+                else
+                {
+                    await client.GetResponseAsync(
+                        messages,
+                        cancellationToken: ct);
+                }
+            });
+
+        Assert.Contains(
+            "Employee execution identity mismatch",
+            exception.Message);
+
+        Assert.Equal(0, transport.SendCount);
     }
 }

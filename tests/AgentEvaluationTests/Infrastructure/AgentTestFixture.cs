@@ -3,12 +3,12 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Organization.Application.Interfaces.Usage;
-using Organization.Application.Services;
-using Organization.Application.Services.Delegation;
 
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
 using Organization.Infrastructure.Usage;
+using Organization.Application.Interfaces.Delegation;
+using Organization.Application.Services.Delegation;
 
 namespace AgentEvaluationTests.Infrastructure;
 
