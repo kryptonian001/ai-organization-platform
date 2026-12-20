@@ -158,7 +158,8 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
             case "duplicate-role":
                 employees[1] = employees[1] with
                 {
-                    Role = employees[0].Role
+                    Role = employees[0].Role,
+                    Capabilities = employees[0].Capabilities.ToArray()
                 };
                 break;
 
@@ -171,6 +172,22 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
 
         Assert.Throws<ArgumentException>(() =>
             new JsonEmployeeDirectoryStore(path).Load());
+
+        var exception = Assert.Throws<ArgumentException>(() => 
+            new JsonEmployeeDirectoryStore(path).Load());
+
+        if (scenario is "duplicate-role" or "missing-role")
+        {
+            Assert.Contains(
+                "exactly one employee",
+                exception.Message);
+        }
+        else if (scenario == "duplicate-id")
+        {
+            Assert.Contains(
+                "Duplicate employee identities",
+                exception.Message);
+        }
     }
 
     [Fact]
@@ -518,6 +535,17 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
                 sre.AgentKey));
 
         Assert.Equal(0, guard.RequestCount);
+
+        var qa = directory.RequireActive("QAEngineer");
+
+        Assert.False(
+            EmployeeReportingPolicy.IsDelegationEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                qa.Id,
+                qa.AgentKey));
     }
 
     [Theory]
@@ -618,6 +646,128 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
         Assert.Equal(0, guard.RequestCount);
     }
 
+    [Fact]
+    public async Task EmptyCapabilityRecipientDeniesDelegation()
+    {
+        var employees = CreateEmployees();
+
+        employees[1] = employees[1] with
+        {
+            Capabilities = []
+        };
+
+        var path = WriteManifest(employees);
+
+        using var guard =
+            new ExternalProviderRequestGuard();
+
+        await using var host =
+            CreateHost(path, guard);
+
+        var directory =
+            host.Services.GetRequiredService<EmployeeDirectory>();
+
+        var cto = directory.RequireActive("CTO");
+        var sre = directory.RequireActive("SRE");
+        var qa = directory.RequireActive("QAEngineer");
+
+        // Establish that the CTO retains delegation eligibility.
+        Assert.True(
+            EmployeeCapabilityPolicy.IsEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                EmployeeCapability.ProposeAssignments));
+
+        Assert.True(sre.IsActive);
+        Assert.Empty(sre.ConfiguredCapabilities);
+
+        // Positive control: another valid direct report is eligible.
+        Assert.True(
+            EmployeeReportingPolicy.IsDelegationEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                qa.Id,
+                qa.AgentKey));
+
+        // Denial must result from the recipient restriction.
+        Assert.False(
+            EmployeeReportingPolicy.IsDelegationEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                sre.Id,
+                sre.AgentKey));
+
+        Assert.Equal(0, guard.RequestCount);
+    }
+
+    [Theory]
+    [InlineData("employees.json", "gaawcity", "employee-")]
+    [InlineData("employees.example.json",
+    "example-organization", "example-employee-")]
+    public void CheckedInManifestsLoadConfiguredEmployees(
+    string filename,
+    string expectedOrganizationId,
+    string employeeIdPrefix)
+    {
+        DirectoryInfo? root =
+            new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (root is not null &&
+               !File.Exists(Path.Combine(
+                   root.FullName,
+                   "src",
+                   "AIOrganizationPlatform.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.NotNull(root);
+
+        var path = Path.Combine(
+            root.FullName,
+            "configuration",
+            "employees",
+            filename);
+
+        var directory =
+            new JsonEmployeeDirectoryStore(path).Load();
+
+        Assert.Equal(
+            expectedOrganizationId,
+            directory.OrganizationId);
+
+        Assert.Equal(4, directory.Employees.Count);
+
+        Assert.Equal(
+            employeeIdPrefix + "001",
+            directory.RequireActive("CTO").Id);
+
+        Assert.Equal(
+            employeeIdPrefix + "002",
+            directory.RequireActive("SRE").Id);
+
+        Assert.Equal(
+            employeeIdPrefix + "003",
+            directory.RequireActive("SoftwareEngineer").Id);
+
+        Assert.Equal(
+            employeeIdPrefix + "004",
+            directory.RequireActive("QAEngineer").Id);
+
+        foreach (var employee in directory.Employees)
+        {
+            Assert.True(
+                employee.ConfiguredCapabilities.SetEquals(
+                    SyntheticEmployeeDirectoryStore
+                        .CapabilitiesFor(employee.Role)));
+        }
+    }
 
     public void Dispose()
     {
