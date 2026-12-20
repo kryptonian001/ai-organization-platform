@@ -161,7 +161,7 @@ public sealed class DelegationService(
                             Status: status,
                             StartedAt: startedAt,
                             CompletedAt: DateTimeOffset.UtcNow);
-            }, result => result.Status == "Complete"
+            }, result => result.Status == "Completed"
                    ? ExecutionLifecycleStatus.Completed
                    : ExecutionLifecycleStatus.Failed,
             cancellationToken);

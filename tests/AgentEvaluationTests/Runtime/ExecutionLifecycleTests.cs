@@ -252,7 +252,8 @@ public sealed class ExecutionLifecycleTests
         var outcomes = await Task.WhenAll(attempts);
 
         Assert.Single(
-            outcomes.Where(accepted => accepted));
+            outcomes,
+            accepted => accepted);
 
         Assert.Single(store.GetAll());
     }

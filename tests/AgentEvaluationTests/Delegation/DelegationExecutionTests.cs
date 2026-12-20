@@ -1,6 +1,6 @@
 ﻿using AgentEvaluationTests.Infrastructure;
 using Organization.Contracts.Models.Delegation;
-using Xunit;
+using Organization.Domain.Executions;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -31,6 +31,28 @@ public sealed class DelegationExecutionTests
 
         // Assert
         Assert.Equal("Completed", result.Status);
+
+        var lifecycle = fixture.LifecycleStore.Get(result.ExecutionId);
+
+        Assert.NotNull(lifecycle);
+
+        Assert.Equal(
+            result.ExecutionId,
+            lifecycle.State.ExecutionId);
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Completed,
+            lifecycle.State.Status);
+
+        Assert.Equal(
+            ExecutionLifecycleReason.AdvisoryCompleted,
+            lifecycle.State.Reason);
+
+        Assert.True(lifecycle.State.IsTerminal);
+
+        Assert.NotNull(lifecycle.State.CompletedAtUtc);
+
+
         Assert.Equal(3, result.Results.Length);
 
         Assert.All(
@@ -150,6 +172,27 @@ public sealed class DelegationExecutionTests
         Assert.False(result.Plan.RequiresDelegation);
         Assert.Empty(result.Results);
         Assert.Equal("Completed", result.Status);
+
+        var lifecycle = fixture.LifecycleStore.Get(result.ExecutionId);
+
+        Assert.NotNull(lifecycle);
+
+        Assert.Equal(
+            result.ExecutionId,
+            lifecycle.State.ExecutionId);
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Completed,
+            lifecycle.State.Status);
+
+        Assert.Equal(
+            ExecutionLifecycleReason.AdvisoryCompleted,
+            lifecycle.State.Reason);
+
+        Assert.True(lifecycle.State.IsTerminal);
+
+        Assert.NotNull(lifecycle.State.CompletedAtUtc);
+
 
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
         Assert.Equal(2, fixture.Tracker.TotalCount);
