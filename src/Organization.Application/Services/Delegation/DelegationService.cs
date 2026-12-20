@@ -1,12 +1,13 @@
 ﻿using Microsoft.Agents.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Organization.Application.Interfaces.Delegation;
 using Organization.Application.Interfaces.Usage;
-using Organization.Application.Services.Delegation;
 using Organization.Contracts.Models.Delegation;
+using Organization.Contracts.Runtime;
 using System.Text.Json;
 
-namespace Organization.Application.Services;
+namespace Organization.Application.Services.Delegation;
 
 
 
@@ -27,9 +28,41 @@ public sealed class DelegationService(
             "QAEngineer"
         };
 
-    public async Task<DelegationResult> ExecuteAsync(
+    public Task<DelegationResult> ExecuteAsync(
         DelegationRequest request,
         CancellationToken cancellationToken = default)
+    {
+        return ExecuteCoreAsync(
+            request,
+            null,
+            cancellationToken);
+    }
+
+    public Task<DelegationResult> ExecuteAsync(
+        DelegationRequest request,
+        AdvisoryExecutionOrigin origin,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+
+        if (origin.Purpose !=
+            AdvisoryExecutionPurpose.Delegation)
+        {
+            throw new ArgumentException(
+                "Invalid delegation execution purpose.",
+                nameof(origin));
+        }
+
+        return ExecuteCoreAsync(
+            request,
+            origin,
+            cancellationToken);
+    }
+
+    private async Task<DelegationResult> ExecuteCoreAsync(
+        DelegationRequest request,
+        AdvisoryExecutionOrigin? origin,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -48,7 +81,11 @@ public sealed class DelegationService(
         var executionId = Guid.NewGuid();
 
         using var executionScope =
-            usageExecutionContext.BeginScope(executionId);
+            origin is null
+                ? usageExecutionContext.BeginScope(executionId)
+                : usageExecutionContext.BeginAdvisoryScope(
+                    executionId,
+                    origin);
 
         var startedAt = DateTimeOffset.UtcNow;
 

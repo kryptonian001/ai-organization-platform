@@ -1,11 +1,13 @@
 ﻿using Agents.WebAPI.Security;
 using Microsoft.Agents.AI;
+using Organization.Application.Interfaces.Delegation;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
-using Organization.Application.Services.Delegation;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Models;
 using Organization.Contracts.Models.Delegation;
+using Organization.Contracts.Runtime;
+using System.Security.Claims;
 
 namespace Agents.WebAPI.Extensions;
 
@@ -70,12 +72,18 @@ public static class DevelopmentEndpointExtension
         endpoints.MapPost("/cto/delegate", async (
         DelegationRequest request,
         IDelegationService delegationService,
+        HttpContext httpContext,
         CancellationToken cancellationToken) =>
         {
             try
             {
+                var origin = CreateAdvisoryOrigin(
+                                httpContext,
+                                AdvisoryExecutionPurpose.Delegation);
+
                 var result = await delegationService.ExecuteAsync(
                     request,
+                    origin,
                     cancellationToken);
 
                 return Results.Ok(result);
@@ -101,10 +109,16 @@ public static class DevelopmentEndpointExtension
         AIAgent workflowAgent,
         IncidentTestRequest request,
         IUsageExecutionContext usageExecutionContext,
+        HttpContext httpContext,
         CancellationToken cancellationToken) =>
         {
             var executionId = Guid.NewGuid();
-            using var executionScope = usageExecutionContext.BeginScope(executionId);
+
+            var origin = CreateAdvisoryOrigin(
+                            httpContext,
+                            AdvisoryExecutionPurpose.IncidentInvestigation);
+
+            using var executionScope = usageExecutionContext.BeginAdvisoryScope(executionId, origin);
             var startedAt = DateTimeOffset.UtcNow;
 
             var response = await workflowAgent.RunAsync(
@@ -289,5 +303,28 @@ public static class DevelopmentEndpointExtension
         //        Response = response.Text
         //    });
         //});
+    }
+
+    private static AdvisoryExecutionOrigin CreateAdvisoryOrigin(
+    HttpContext httpContext,
+    AdvisoryExecutionPurpose purpose)
+    {
+        var principal = httpContext.User;
+
+        var subject = principal.FindFirstValue(
+            ClaimTypes.NameIdentifier);
+
+        if (principal.Identity?.IsAuthenticated != true ||
+            !StringComparer.Ordinal.Equals(
+                subject,
+                LocalOperatorAuthenticationHandler.OperatorSubject))
+        {
+            throw new InvalidOperationException(
+                "Trusted initiating operator is required.");
+        }
+
+        return new AdvisoryExecutionOrigin(
+            subject!,
+            purpose);
     }
 }

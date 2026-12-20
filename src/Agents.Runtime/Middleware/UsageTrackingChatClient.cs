@@ -12,6 +12,7 @@ using Organization.Application.Interfaces.Security;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Services.Financial;
 using Organization.Contracts.Security;
+using Organization.Application.Interfaces.Runtime;
 
 namespace Agents.Runtime.Middleware;
 
@@ -37,7 +38,8 @@ public sealed class UsageTrackingChatClient(
     string? currency = null,
     string? organizationIdentity = null,
     string? employeeIdentity = null,
-    ITrustedBudgetSettlementService? budgetSettlementService = null)
+    ITrustedBudgetSettlementService? budgetSettlementService = null,
+    IEmployeeExecutionContext? employeeExecutionContext = null)
     : DelegatingChatClient(innerClient)
 {    
     private readonly ILogger<UsageTrackingChatClient> _logger = logger ?? NullLogger<UsageTrackingChatClient>.Instance;
@@ -50,7 +52,8 @@ public sealed class UsageTrackingChatClient(
         var requestId = Guid.NewGuid();
         var startedAt = GetUtcNow();
         var stopwatch = Stopwatch.StartNew();
-        var context = executionContext.GetCurrentSnapshot();
+
+        var context = GetInvocationCorrelation();
 
         UsageDetails? usage = null;
         string? actualModel = null; 
@@ -141,12 +144,12 @@ public sealed class UsageTrackingChatClient(
             ChatOptions? options = null,
             [EnumeratorCancellation]
                 CancellationToken cancellationToken = default)
-            {
-                var requestId = Guid.NewGuid();
-                var startedAt = GetUtcNow();
-                var stopwatch = Stopwatch.StartNew();
-                var context = executionContext.GetCurrentSnapshot();
-                var accumulator = new StreamingUsageAccumulator(streamingMode);
+    {
+        var requestId = Guid.NewGuid();
+        var startedAt = GetUtcNow();
+        var stopwatch = Stopwatch.StartNew();
+        var context = GetInvocationCorrelation();
+        var accumulator = new StreamingUsageAccumulator(streamingMode);
         var tierAccumulator = new StreamingProcessingTierAccumulator();
 
         UsageDetails? usage = null;
@@ -755,5 +758,33 @@ public sealed class UsageTrackingChatClient(
         policyEvaluator.Validate(authorization);
 
         return authorization;
+    }
+
+    private UsageExecutionContextSnapshot GetInvocationCorrelation()
+    {
+        if (employeeExecutionContext is null)
+        {
+            return executionContext.GetCurrentSnapshot();
+        }
+
+        var bound = employeeExecutionContext.Capture();
+
+        if (!StringComparer.Ordinal.Equals(
+                bound.RegisteredAgentKey,
+                agentName) ||
+
+            !StringComparer.Ordinal.Equals(
+                bound.EmployeeId,
+                employeeIdentity) ||
+
+            !StringComparer.Ordinal.Equals(
+                bound.OrganizationId,
+                organizationIdentity))
+        {
+            throw new InvalidOperationException(
+                "Employee execution identity mismatch.");
+        }
+
+        return bound.Scope.Correlation;
     }
 }

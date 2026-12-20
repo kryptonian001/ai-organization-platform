@@ -18,6 +18,7 @@ using Moq;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Models;
 using Xunit;
+using Organization.Contracts.Runtime;
 
 namespace AgentEvaluationTests.Usage;
 
@@ -226,6 +227,36 @@ public sealed class WorkflowHttpIntegrationTests
                 var duringDisposal = inner.Current;
                 scope.Dispose();
                 DisposedScopes.Enqueue(new ScopeObservation(executionId, before, duringDisposal, inner.Current));
+            });
+        }
+
+        public ExecutionScopeSnapshot GetExecutionScopeSnapshot()
+        {
+            return inner.GetExecutionScopeSnapshot();
+        }
+
+        public IDisposable BeginAdvisoryScope(
+            Guid executionId,
+            AdvisoryExecutionOrigin origin)
+        {
+            var before = inner.Current;
+
+            var scope = inner.BeginAdvisoryScope(
+                executionId,
+                origin);
+
+            return new ObservedScope(() =>
+            {
+                var duringDisposal = inner.Current;
+
+                scope.Dispose();
+
+                DisposedScopes.Enqueue(
+                    new ScopeObservation(
+                        executionId,
+                        before,
+                        duringDisposal,
+                        inner.Current));
             });
         }
     }

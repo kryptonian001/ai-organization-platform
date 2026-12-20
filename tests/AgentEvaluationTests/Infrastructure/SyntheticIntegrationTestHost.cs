@@ -19,6 +19,7 @@ using Organization.Infrastructure.Financial;
 using System.Collections.Frozen;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using Organization.Contracts.Runtime;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -304,6 +305,25 @@ internal sealed class SyntheticUsageExecutionContext(
             ? new UsageExecutionContextSnapshot(SyntheticExecutionId, null)
             : snapshot;
     }
+    public IDisposable BeginAdvisoryScope(
+    Guid executionId,
+    AdvisoryExecutionOrigin origin)
+    {
+        return inner.BeginAdvisoryScope(
+            executionId,
+            origin);
+    }
+
+    public ExecutionScopeSnapshot GetExecutionScopeSnapshot()
+    {
+        var snapshot = inner.GetExecutionScopeSnapshot();
+
+        return snapshot.Correlation.ExecutionId is null
+            ? new ExecutionScopeSnapshot(
+                GetCurrentSnapshot(),
+                null)
+            : snapshot;
+    }
 }
 
 internal sealed class ExternalProviderRequestGuard : HttpMessageHandler
@@ -331,6 +351,7 @@ internal sealed class ExternalProviderRequestGuard : HttpMessageHandler
         Interlocked.Increment(ref _requestCount);
         return new ExternalProviderRequestBlockedException();
     }
+
 }
 
 internal sealed class ExternalProviderRequestBlockedException()
