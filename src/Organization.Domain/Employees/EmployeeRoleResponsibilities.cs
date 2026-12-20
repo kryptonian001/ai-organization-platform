@@ -4,7 +4,7 @@ namespace Organization.Domain.Employees;
 
 public static class EmployeeRoleResponsibilities
 {
-    public static readonly ImmutableArray<EmployeeResponsibility> CtoResponsibilities =
+    private static readonly ImmutableArray<EmployeeResponsibility> CtoResponsibilities =
     [
         EmployeeResponsibility.TechnicalOversight,
         EmployeeResponsibility.WorkPlanning,
