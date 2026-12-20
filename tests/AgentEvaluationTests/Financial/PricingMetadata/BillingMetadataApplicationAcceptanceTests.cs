@@ -21,7 +21,7 @@ using Organization.Contracts.Usage;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using static Xunit.Sdk.TestOptionsNames;
+using Organization.Domain.Executions;
 
 namespace AgentEvaluationTests.Financial.PricingMetadata;
 
@@ -1087,5 +1087,109 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             exception.Message);
 
         Assert.Equal(0, transport.SendCount);
+    }
+
+    [Fact]
+    public async Task ActiveWorkflowRejectsCompetingDelegation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        using var transport =
+            new SyntheticOpenAIBillingTransport();
+
+        foreach (var role in new[]
+        {
+        "SRE",
+        "SoftwareEngineer",
+        "QAEngineer",
+        "CTO"
+    })
+        {
+            transport.EnqueueJson(
+                OpenAIBillingResponseFixtures.CompleteUsageFixture(),
+                requestId: $"req_lifecycle_{role}");
+        }
+
+        using var checkpoint =
+            new SyntheticRequestCheckpoint();
+
+        transport.SetTerminalCheckpoint(checkpoint);
+
+        await using var factory =
+            CreateFactory(transport, "Development");
+
+        using var workflowClient =
+            SyntheticIntegrationTestHost.CreateOperatorClient(
+                factory);
+
+        using var delegationClient =
+            SyntheticIntegrationTestHost.CreateOperatorClient(
+                factory);
+
+        var firstRequest = workflowClient.PostAsJsonAsync(
+            "/test/workflows/incident",
+            new IncidentTestRequest(
+                "Synthetic lifecycle concurrency incident"),
+            ct);
+
+        try
+        {
+            await checkpoint.WaitUntilEnteredAsync(ct)
+                .WaitAsync(
+                    TimeSpan.FromSeconds(15),
+                    ct);
+
+            Assert.Equal(1, transport.SendCount);
+
+            var lifecycleStore = factory.Services
+                .GetRequiredService<IExecutionLifecycleStore>();
+
+            var running = Assert.Single(
+                lifecycleStore.GetAll());
+
+            Assert.Equal(
+                ExecutionLifecycleStatus.Running,
+                running.State.Status);
+
+            using var competingResponse =
+                await delegationClient.PostAsJsonAsync(
+                    "/test/cto/delegate",
+                    new DelegationRequest(
+                        "Competing synthetic delegation"),
+                    ct);
+
+            Assert.Equal(
+                HttpStatusCode.Conflict,
+                competingResponse.StatusCode);
+
+            // Competing execution must not dispatch.
+            Assert.Equal(1, transport.SendCount);
+
+            Assert.Single(lifecycleStore.GetAll());
+        }
+        finally
+        {
+            checkpoint.Release();
+        }
+
+        using var firstResponse =
+            await firstRequest.WaitAsync(
+                TimeSpan.FromSeconds(30),
+                ct);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            firstResponse.StatusCode);
+
+        Assert.Equal(4, transport.SendCount);
+
+        var completed = Assert.Single(
+            factory.Services
+                .GetRequiredService<IExecutionLifecycleStore>()
+                .GetAll());
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Completed,
+            completed.State.Status);
     }
 }

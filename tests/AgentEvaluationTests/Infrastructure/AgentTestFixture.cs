@@ -9,6 +9,9 @@ using Agents.Runtime.Middleware;
 using Organization.Infrastructure.Usage;
 using Organization.Application.Interfaces.Delegation;
 using Organization.Application.Services.Delegation;
+using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Services.Runtime;
+using Organization.Infrastructure.Runtime;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -27,9 +30,25 @@ public sealed class AgentTestFixture : IAsyncDisposable
 
     public InvocationTracker Tracker { get; } = new();
 
+    public IExecutionLifecycleStore LifecycleStore =>
+    (_provider ??
+        throw new InvalidOperationException(
+            "The fixture has not been built."))
+    .GetRequiredService<IExecutionLifecycleStore>();
+
     public AgentTestFixture()
     {
         _services.AddLogging();
+
+        _services.AddSingleton<TimeProvider>(
+            TimeProvider.System);
+
+        _services.AddSingleton<
+            IExecutionLifecycleStore,
+            InMemoryExecutionLifecycleStore>();
+
+        _services.AddSingleton<
+            ExecutionLifecycleRunner>();
 
         _services.AddScoped<
             IDelegationService,

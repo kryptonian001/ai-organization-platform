@@ -2,6 +2,7 @@
 using Microsoft.Extensions.AI;
 using Organization.Contracts.Models.Delegation;
 using Xunit;
+using Organization.Domain.Executions;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -65,6 +66,19 @@ public sealed class DelegationFailureTests
         Assert.Equal("Failed", assignment.Status);
         Assert.Equal("Failed", result.Status);
         Assert.Equal(1, fixture.Tracker.Count("SRE"));
+
+        var lifecycle = fixture.LifecycleStore.Get(
+            result.ExecutionId);
+
+        Assert.NotNull(lifecycle);
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Failed,
+            lifecycle.State.Status);
+
+        Assert.Equal(
+            ExecutionLifecycleReason.UnsuccessfulResult,
+            lifecycle.State.Reason);
     }
 
     [Fact]
@@ -141,6 +155,17 @@ public sealed class DelegationFailureTests
 
         Assert.Equal(1, fixture.Tracker.Count("CTO"));
         Assert.Equal(1, fixture.Tracker.TotalCount);
+
+        var lifecycle = Assert.Single(
+            fixture.LifecycleStore.GetAll());
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Failed,
+            lifecycle.State.Status);
+
+        Assert.Equal(
+            ExecutionLifecycleReason.ExecutionException,
+            lifecycle.State.Reason);
     }
 
     [Fact]
@@ -182,5 +207,16 @@ public sealed class DelegationFailureTests
 
         Assert.Equal(1, fixture.Tracker.Count("SRE"));
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
+
+        var lifecycle = Assert.Single(
+            fixture.LifecycleStore.GetAll());
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Failed,
+            lifecycle.State.Status);
+
+        Assert.Equal(
+            ExecutionLifecycleReason.ExecutionException,
+            lifecycle.State.Reason);
     }
 }
