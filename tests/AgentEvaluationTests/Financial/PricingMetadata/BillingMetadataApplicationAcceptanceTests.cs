@@ -64,7 +64,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         }
 
         await using var factory = CreateFactory(transport, "Development");
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         using var response = await client.PostAsJsonAsync(
             "/test/workflows/incident",
             new IncidentTestRequest("Synthetic financial workflow"),
@@ -107,7 +107,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             requestId: "req_delegation_assessment");
 
         await using var factory = CreateFactory(transport, "Development");
-        using var client = factory.CreateClient();
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
         using var response = await client.PostAsJsonAsync(
             "/test/cto/delegate",
             new DelegationRequest("Investigate the synthetic website failure."),

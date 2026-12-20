@@ -30,4 +30,49 @@ public static class EmployeeIdentityBinding
             }
         }
     }
+
+    public static Employee ResolveActive(
+    EmployeeDirectory directory,
+    BudgetIdentityMapping mapping,
+    string registeredAgentKey)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+
+        ArgumentNullException.ThrowIfNull(mapping);
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(
+            registeredAgentKey);
+
+        if (!StringComparer.Ordinal.Equals(
+                directory.OrganizationId,
+                mapping.OrganizationId))
+        {
+            throw new InvalidOperationException(
+                "Organization identity mismatch.");
+        }
+
+        if (!mapping.AgentToEmployee.ContainsKey(
+                registeredAgentKey) ||
+            !mapping.TryResolveEmployeeId(
+                registeredAgentKey,
+                out var employeeId))
+        {
+            throw new InvalidOperationException(
+                $"No trusted employee mapping exists " +
+                $"for agent '{registeredAgentKey}'.");
+        }
+
+        var employee =
+            directory.RequireActive(registeredAgentKey);
+
+        if (!StringComparer.Ordinal.Equals(
+                employee.Id,
+                employeeId))
+        {
+            throw new InvalidOperationException(
+                "Employee identity mismatch");
+        }
+
+        return employee;
+    }
 }

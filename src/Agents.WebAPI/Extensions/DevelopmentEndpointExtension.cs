@@ -1,4 +1,5 @@
-﻿using Microsoft.Agents.AI;
+﻿using Agents.WebAPI.Security;
+using Microsoft.Agents.AI;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Application.Services.Delegation;
@@ -12,9 +13,13 @@ public static class DevelopmentEndpointExtension
 {
     public static void MapDevelopmentEndpoints(this WebApplication app)
     {
+        var endpoints = app
+            .MapGroup("/test")
+            .RequireAuthorization(
+                LocalOperatorAuthenticationHandler.PolicyName);
 
-        app.MapGet(
-            "/test/usage/{executionId:guid}/cost",
+        endpoints.MapGet(
+            "/usage/{executionId:guid}/cost",
             (
                 Guid executionId,
                 IUsageRecorder recorder,
@@ -44,15 +49,15 @@ public static class DevelopmentEndpointExtension
                 return Results.Ok(summary);
             });
 
-        app.MapGet(
-        "/test/usage",
+        endpoints.MapGet(
+        "/usage",
         (IUsageRecorder recorder) =>
         {
             return Results.Ok(recorder.GetRecords());
         });
 
-        app.MapGet(
-            "/test/usage/{executionId:guid}",
+        endpoints.MapGet(
+            "/usage/{executionId:guid}",
             (
                 Guid executionId,
                 IUsageRecorder recorder
@@ -62,7 +67,7 @@ public static class DevelopmentEndpointExtension
                     recorder.GetRecords(executionId));
             });
 
-        app.MapPost("/test/cto/delegate", async (
+        endpoints.MapPost("/cto/delegate", async (
         DelegationRequest request,
         IDelegationService delegationService,
         CancellationToken cancellationToken) =>
@@ -91,7 +96,7 @@ public static class DevelopmentEndpointExtension
             }
         });
 
-        app.MapPost("/test/workflows/incident", async (
+        endpoints.MapPost("/workflows/incident", async (
         [FromKeyedServices("incident-investigation-agent")]
         AIAgent workflowAgent,
         IncidentTestRequest request,

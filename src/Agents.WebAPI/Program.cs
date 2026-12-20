@@ -1,10 +1,14 @@
 using Microsoft.Extensions.AI;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
+
 
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
 using Agents.WebAPI.Agents;
 using Agents.WebAPI.Configuration;
 using Agents.WebAPI.Extensions;
+using Agents.WebAPI.Security;
 
 using AI.OpenAI;
 using AI.OpenAI.Financial;
@@ -29,7 +33,37 @@ using Organization.Application.Services.Security;
 
 
 
+
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services
+    .AddAuthentication(
+        LocalOperatorAuthenticationHandler.SchemeName)
+    .AddScheme<
+        AuthenticationSchemeOptions,
+        LocalOperatorAuthenticationHandler>(
+            LocalOperatorAuthenticationHandler.SchemeName,
+            _ => { });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(
+        LocalOperatorAuthenticationHandler.PolicyName,
+        policy =>
+        {
+            policy.AddAuthenticationSchemes(
+                LocalOperatorAuthenticationHandler.SchemeName);
+
+            policy.RequireAuthenticatedUser();
+
+            policy.RequireClaim(
+                ClaimTypes.NameIdentifier,
+                LocalOperatorAuthenticationHandler.OperatorSubject);
+        });
+});
+
+
 
 string[] agentNames = Enum.GetNames<EmployeeRole>();
 
@@ -91,13 +125,16 @@ foreach (var agentName in agentNames)
             var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
             var policies = sp.GetRequiredService<ImmutableBudgetPolicyCollection>();
             var registeredAgentKey = (string)key!;
-            if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
-                !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
-                throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
 
             var directory = sp.GetRequiredService<EmployeeDirectory>();
 
-            var employee = directory.RequireActive(registeredAgentKey);
+            var employee = EmployeeIdentityBinding.ResolveActive(directory,
+                            policies.IdentityMapping,
+                            registeredAgentKey);
+
+            if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
+                !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
+                throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
 
             if (!StringComparer.Ordinal.Equals(employee.Id, employeeId))
             {
@@ -135,7 +172,7 @@ foreach (var agentName in agentNames)
                 pricingRegion: "Global",
                 currency: "USD",
                 organizationIdentity: policies.TrustedOrganizationId,
-                employeeIdentity: employeeId,
+                employeeIdentity: employee.Id,
                 budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>());
         });
 }
@@ -259,6 +296,7 @@ builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
     sp.GetRequiredService<ProviderRequestAuthorizationContext>());
 
 var app = builder.Build();
+
 _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
 
 _ = app.Services.GetRequiredService<ProviderRequestPolicy>();
@@ -292,6 +330,10 @@ _ = app.Services.GetRequiredService<ITrustedBudgetSettlementService>();
 _ = app.Services.GetRequiredService<OpenAITransportFactory>();
 
 app.UseHttpsRedirection();
+
+app.UseAuthentication();
+
+app.UseAuthorization();
 
 // Map endpoints for OpenAI responses and conversations (also required for DevUI)
 //app.MapOpenAIResponses();

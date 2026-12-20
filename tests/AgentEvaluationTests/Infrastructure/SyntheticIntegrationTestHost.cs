@@ -1,20 +1,24 @@
-using System.Collections.Frozen;
+using Agents.Runtime.Context;
 using Agents.WebAPI.Configuration;
+using Agents.WebAPI.Security;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Organization.Application.Interfaces.Security;
-using Organization.Application.Services.Security;
-using Organization.Contracts.Security;
-using Organization.Application.Interfaces.Financial;
-using Organization.Application.Services.Financial;
-using Organization.Contracts.Financial;
-using Organization.Infrastructure.Financial;
-using Organization.Application.Interfaces.Usage;
-using Agents.Runtime.Context;
 using Organization.Application.Interfaces.Employees;
+using Organization.Application.Interfaces.Financial;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Interfaces.Usage;
+using Organization.Application.Services.Financial;
+using Organization.Application.Services.Security;
+using Organization.Contracts.Financial;
+using Organization.Contracts.Security;
+using Organization.Infrastructure.Financial;
+using System.Collections.Frozen;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -41,8 +45,7 @@ internal static class SyntheticIntegrationTestHost
             ["OpenAI:Model"] = model,
             ["OpenAI:ApiKey"] = apiKey,
             ["OpenAI:ProcessingTier"] = "Standard",
-            [PricingPrefix + "PricingId"] =
-                "d10ab7f2-1c94-48ec-b48b-5cbcd595f879",
+            [PricingPrefix + "PricingId"] = "d10ab7f2-1c94-48ec-b48b-5cbcd595f879",
             [PricingPrefix + "Provider"] = "OpenAI",
             [PricingPrefix + "Model"] = model,
             [PricingPrefix + "Currency"] = "USD",
@@ -91,8 +94,17 @@ internal static class SyntheticIntegrationTestHost
             ["Security:InputTokenEstimationPolicy:Mode"] = "VerifiedOnly",
             ["Security:InputTokenEstimationPolicy:SafetyPercentage"] = "125",
             ["Security:InputTokenEstimationPolicy:FramingAllowanceTokens"] = "256",
+            [LocalOperatorAuthenticationHandler.CredentialDigestConfigurationKey] = OperatorCredentialDigest,
         };
     }
+
+    internal static readonly string OperatorToken =
+    new('A', 64);
+
+    internal static string OperatorCredentialDigest =>
+        Convert.ToHexString(
+            SHA256.HashData(
+                Convert.FromHexString(OperatorToken)));
 
     internal static void Configure(
         IWebHostBuilder builder,
@@ -254,6 +266,25 @@ internal static class SyntheticIntegrationTestHost
     {
         services.RemoveAll<HttpMessageHandler>();
         services.AddSingleton(handler);
+    }
+
+    internal static HttpClient CreateOperatorClient(
+    WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+
+                AllowAutoRedirect = false
+            });
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(
+                "Bearer",
+                OperatorToken);
+
+        return client;
     }
 }
 
