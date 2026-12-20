@@ -218,7 +218,7 @@ public sealed class EmployeeReportingPolicyTests
             .Select(e => new Employee(
                 e.Id,
                 e.Role,
-                e.Role != EmployeeRole.CTO && e.IsActive,
+                e.Role != inactiveRole && e.IsActive,
                 e.ConfiguredCapabilities));
 
         var directory = new EmployeeDirectory(
