@@ -31,6 +31,8 @@ using Organization.Application.Services.Security;
 using Organization.Application.Interfaces.Delegation;
 using Organization.Application.Services.Delegation;
 using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Services.Runtime;
+using Organization.Infrastructure.Runtime;
 
 
 
@@ -311,6 +313,10 @@ builder.Services.AddSingleton<IProviderRequestAuthorizationContext>(sp =>
     sp.GetRequiredService<ProviderRequestAuthorizationContext>());
 builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
     sp.GetRequiredService<ProviderRequestAuthorizationContext>());
+
+builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
+
+builder.Services.AddSingleton<ExecutionLifecycleRunner>();
 
 var app = builder.Build();
 

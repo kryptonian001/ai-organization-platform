@@ -6,6 +6,8 @@ using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Runtime;
 using System.Text.Json;
+using Organization.Application.Services.Runtime;
+using Organization.Domain.Executions;
 
 namespace Organization.Application.Services.Delegation;
 
@@ -14,7 +16,8 @@ namespace Organization.Application.Services.Delegation;
 public sealed class DelegationService(
     IServiceProvider serviceProvider,
     ILogger<DelegationService> logger,
-    IUsageExecutionContext usageExecutionContext)
+    IUsageExecutionContext usageExecutionContext,
+    ExecutionLifecycleRunner lifecycleRunner)
     : IDelegationService
 {
     private const int MaxAssignments = 5;
@@ -80,75 +83,88 @@ public sealed class DelegationService(
 
         var executionId = Guid.NewGuid();
 
-        using var executionScope =
-            origin is null
-                ? usageExecutionContext.BeginScope(executionId)
-                : usageExecutionContext.BeginAdvisoryScope(
-                    executionId,
-                    origin);
-
-        var startedAt = DateTimeOffset.UtcNow;
-
-        logger.LogInformation(
-            "Starting delegation execution {ExecutionId}",
-            executionId);
-
-        var cto = serviceProvider
-            .GetRequiredKeyedService<AIAgent>("CTO");
-
-        var plan = await CreatePlanAsync(
-            cto,
-            request.Objective,
-            cancellationToken);
-
-        ValidatePlan(plan);
-
-        var results = new List<AssignmentResult>();
-
-        foreach (var assignment in plan.Assignments
-                     .OrderBy(x => x.Sequence))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var result = await ExecuteAssignmentAsync(
-                executionId,
-                request.Objective,
-                assignment,
-                results,
-                cancellationToken);
-
-            results.Add(result);
-
-            if (result.Status != "Completed")
+        return await lifecycleRunner.RunAsync(executionId, AdvisoryExecutionPurpose.Delegation, origin,
+            async () =>
             {
-                break;
-            }
-        }
+                using var executionScope =
+                    origin is null
+                        ? usageExecutionContext.BeginScope(executionId)
+                        : usageExecutionContext.BeginAdvisoryScope(
+                            executionId,
+                            origin);
 
-        var assessment = await CreateExecutiveAssessmentAsync(
-            cto,
-            request.Objective,
-            plan,
-            results,
+                var startedAt = DateTimeOffset.UtcNow;
+
+                logger.LogInformation(
+                    "Starting delegation execution {ExecutionId}",
+                    executionId);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var cto = serviceProvider
+                    .GetRequiredKeyedService<AIAgent>("CTO");
+
+                var plan = await CreatePlanAsync(
+                    cto,
+                    request.Objective,
+                    cancellationToken);
+
+                ValidatePlan(plan);
+
+                var results = new List<AssignmentResult>();
+
+                foreach (var assignment in plan.Assignments
+                             .OrderBy(x => x.Sequence))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var result = await ExecuteAssignmentAsync(
+                        executionId,
+                        request.Objective,
+                        assignment,
+                        results,
+                        cancellationToken);
+
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    results.Add(result);
+
+                    if (result.Status != "Completed")
+                    {
+                        break;
+                    }
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var assessment = await CreateExecutiveAssessmentAsync(
+                    cto,
+                    request.Objective,
+                    plan,
+                    results,
+                    cancellationToken);
+
+                var status = results.Any(x => x.Status == "Failed")
+                    ? "Failed"
+                    : "Completed";
+
+                logger.LogInformation(
+                    "Delegation execution {ExecutionId} ended with {Status}",
+                    executionId,
+                    status);
+
+                return new DelegationResult(
+                            ExecutionId: executionId,
+                            Plan: plan,
+                            Results: results.ToArray(),
+                            ExecutiveAssessment: assessment,
+                            Status: status,
+                            StartedAt: startedAt,
+                            CompletedAt: DateTimeOffset.UtcNow);
+            }, result => result.Status == "Complete"
+                   ? ExecutionLifecycleStatus.Completed
+                   : ExecutionLifecycleStatus.Failed,
             cancellationToken);
-
-        var status = results.Any(x => x.Status == "Failed")
-            ? "Failed"
-            : "Completed";
-
-        logger.LogInformation(
-            "Delegation execution {ExecutionId} ended with {Status}",
-            executionId,
-            status);
-
-        return new DelegationResult(
-            ExecutionId: executionId,
-            Plan: plan,
-            Results: results.ToArray(),
-            ExecutiveAssessment: assessment,
-            Status: status,
-            StartedAt: startedAt,
-            CompletedAt: DateTimeOffset.UtcNow);
     }
 
     private static async Task<DelegationPlan> CreatePlanAsync(
@@ -335,6 +351,8 @@ public sealed class DelegationService(
 
             var session = await employee.CreateSessionAsync(
                 cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var response = await employee.RunAsync(
                 prompt,

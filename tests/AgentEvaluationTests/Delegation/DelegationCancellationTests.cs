@@ -1,6 +1,7 @@
 ﻿using AgentEvaluationTests.Infrastructure;
 using Organization.Contracts.Models.Delegation;
 using Xunit;
+using Organization.Domain.Executions;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -86,6 +87,17 @@ public sealed class DelegationCancellationTests
                 fixture.Tracker.Count("SoftwareEngineer"));
 
             Assert.Equal(1, fixture.Tracker.Count("CTO"));
+
+            var lifecycle = Assert.Single(
+                fixture.LifecycleStore.GetAll());
+
+            Assert.Equal(
+                ExecutionLifecycleStatus.Cancelled,
+                lifecycle.State.Status);
+
+            Assert.Equal(
+                ExecutionLifecycleReason.Cancellation,
+                lifecycle.State.Reason);
         }
         finally
         {

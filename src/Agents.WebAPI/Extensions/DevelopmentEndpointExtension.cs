@@ -8,6 +8,9 @@ using Organization.Contracts.Models;
 using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Runtime;
 using System.Security.Claims;
+using Organization.Application.Exceptions;
+using Organization.Application.Services.Runtime;
+using Organization.Domain.Executions;
 
 namespace Agents.WebAPI.Extensions;
 
@@ -95,6 +98,13 @@ public static class DevelopmentEndpointExtension
                     Error = "Invalid delegation request."
                 });
             }
+            catch (ExecutionBusyException)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "Another organizational execution is active."
+                });
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(
@@ -105,38 +115,70 @@ public static class DevelopmentEndpointExtension
         });
 
         endpoints.MapPost("/workflows/incident", async (
-        [FromKeyedServices("incident-investigation-agent")]
-        AIAgent workflowAgent,
-        IncidentTestRequest request,
-        IUsageExecutionContext usageExecutionContext,
-        HttpContext httpContext,
-        CancellationToken cancellationToken) =>
+            [FromKeyedServices("incident-investigation-agent")]
+            AIAgent workflowAgent,
+
+            IncidentTestRequest request,
+
+            IUsageExecutionContext usageExecutionContext,
+
+            ExecutionLifecycleRunner lifecycleRunner,
+
+            HttpContext httpContext,
+
+            CancellationToken cancellationToken) =>
         {
             var executionId = Guid.NewGuid();
 
             var origin = CreateAdvisoryOrigin(
-                            httpContext,
-                            AdvisoryExecutionPurpose.IncidentInvestigation);
+                httpContext,
+                AdvisoryExecutionPurpose.IncidentInvestigation);
 
-            using var executionScope = usageExecutionContext.BeginAdvisoryScope(executionId, origin);
-            var startedAt = DateTimeOffset.UtcNow;
-
-            var response = await workflowAgent.RunAsync(
-                request.IncidentDetails,
-                cancellationToken: cancellationToken);
-
-            var completedAt = DateTimeOffset.UtcNow;
-
-            return Results.Ok(new
+            try
             {
-                Workflow = "incident-investigation",
-                ExecutionId = executionId,
-                StartedAt = startedAt,
-                CompletedAt = completedAt,
-                DurationMilliseconds =
-                    (completedAt - startedAt).TotalMilliseconds,
-                Response = response.Text
-            });
+                return await lifecycleRunner.RunAsync<IResult>(
+                    executionId,
+                    AdvisoryExecutionPurpose.IncidentInvestigation,
+                    origin,
+
+                    async () =>
+                    {
+                        using var executionScope =
+                            usageExecutionContext.BeginAdvisoryScope(
+                                executionId,
+                                origin);
+
+                        var startedAt = DateTimeOffset.UtcNow;
+
+                        var response = await workflowAgent.RunAsync(
+                            request.IncidentDetails,
+                            cancellationToken: cancellationToken);
+
+                        var completedAt = DateTimeOffset.UtcNow;
+
+                        return Results.Ok(new
+                        {
+                            Workflow = "incident-investigation",
+                            ExecutionId = executionId,
+                            StartedAt = startedAt,
+                            CompletedAt = completedAt,
+                            DurationMilliseconds =
+                                (completedAt - startedAt).TotalMilliseconds,
+                            Response = response.Text
+                        });
+                    },
+
+                    _ => ExecutionLifecycleStatus.Completed,
+
+                    cancellationToken);
+            }
+            catch (ExecutionBusyException)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "Another organizational execution is active."
+                });
+            }
         });
 
         //app.MapGet("/test/cto/assessment", async (

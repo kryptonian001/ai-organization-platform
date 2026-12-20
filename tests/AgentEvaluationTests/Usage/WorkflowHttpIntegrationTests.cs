@@ -19,6 +19,8 @@ using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Models;
 using Xunit;
 using Organization.Contracts.Runtime;
+using Organization.Application.Interfaces.Runtime;
+using Organization.Domain.Executions;
 
 namespace AgentEvaluationTests.Usage;
 
@@ -172,6 +174,30 @@ public sealed class WorkflowHttpIntegrationTests
             Assert.Null(observation.Before);
             Assert.Null(observation.After);
         });
+
+        var lifecycles = factory.Services
+            .GetRequiredService<IExecutionLifecycleStore>();
+
+        Assert.Equal(2, lifecycles.GetAll().Count);
+
+        foreach (var executionId in executionIds)
+        {
+            var lifecycle = lifecycles.Get(executionId);
+
+            Assert.NotNull(lifecycle);
+
+            Assert.Equal(
+                ExecutionLifecycleStatus.Completed,
+                lifecycle.State.Status);
+
+            Assert.Equal(
+                "local-human-operator",
+                lifecycle.InitiatingPrincipal);
+
+            Assert.Equal(
+                AdvisoryExecutionPurpose.IncidentInvestigation,
+                lifecycle.Purpose);
+        }
     }
 
     [Fact]
@@ -195,6 +221,17 @@ public sealed class WorkflowHttpIntegrationTests
         var record = Assert.Single(factory.Services.GetRequiredService<IUsageRecorder>()
             .GetRecords(observation.ExecutionId));
         Assert.Equal("SRE", record.AgentName);
+
+
+        var lifecycle = factory.Services
+            .GetRequiredService<IExecutionLifecycleStore>()
+            .Get(observation.ExecutionId);
+
+        Assert.NotNull(lifecycle);
+
+        Assert.Equal(
+            ExecutionLifecycleStatus.Failed,
+            lifecycle.State.Status);
     }
 
     [Fact]
