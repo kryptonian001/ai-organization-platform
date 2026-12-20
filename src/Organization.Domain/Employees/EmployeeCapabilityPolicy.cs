@@ -43,12 +43,20 @@ public static class EmployeeCapabilityPolicy
             return false;
         }
 
-        return IsRoleEligible(employee.Role,
-            capability);
+        return employee.ConfiguredCapabilities.Contains(capability) &&
+                IsRoleEligible(employee.Role, capability);
     }
 
-    private static bool IsRoleEligible(EmployeeRole role, EmployeeCapability capability)
+    internal static bool IsRoleEligible(EmployeeRole role, 
+                            EmployeeCapability capability)
     {
+        if (!Enum.IsDefined(role) ||
+            !Enum.IsDefined(capability))
+        {
+            return false;
+        }
+
+
         if (capability is
             EmployeeCapability.ReadAssignedContext or
             EmployeeCapability.ReadAssignedEvidence or

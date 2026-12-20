@@ -1,22 +1,84 @@
-﻿using Castle.Components.DictionaryAdapter;
-using Organization.Application.Interfaces.Employees;
+﻿using Organization.Application.Interfaces.Employees;
 using Organization.Domain.Employees;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace AgentEvaluationTests.Infrastructure;
 
-internal sealed class SyntheticEmployeeDirectoryStore : IEmployeeDirectoryStore
+internal sealed class SyntheticEmployeeDirectoryStore
+    : IEmployeeDirectoryStore
 {
-    public EmployeeDirectory Load() => 
-        new ("synthetic-organization",
+    public EmployeeDirectory Load() =>
+        new(
+            "synthetic-organization",
             [
+                CreateEmployee(
+                    "synthetic-employee-cto",
+                    EmployeeRole.CTO),
 
-                new Employee("synthetic-employee-cto", EmployeeRole.CTO, true),
-                new Employee("synthetic-employee-sre", EmployeeRole.SRE, true),
-                new Employee("synthetic-employee-software", EmployeeRole.SoftwareEngineer, true),
-                new Employee("synthetic-employee-qa", EmployeeRole.QAEngineer, true)
-            ]
-        );
+                CreateEmployee(
+                    "synthetic-employee-sre",
+                    EmployeeRole.SRE),
+
+                CreateEmployee(
+                    "synthetic-employee-software",
+                    EmployeeRole.SoftwareEngineer),
+
+                CreateEmployee(
+                    "synthetic-employee-qa",
+                    EmployeeRole.QAEngineer)
+            ]);
+
+    private static Employee CreateEmployee(
+        string id,
+        EmployeeRole role) =>
+        new(id, role, true, CapabilitiesFor(role));
+
+    internal static EmployeeCapability[] CapabilitiesFor(
+        EmployeeRole role)
+    {
+        EmployeeCapability[] common =
+        [
+            EmployeeCapability.ReadAssignedContext,
+            EmployeeCapability.ReadAssignedEvidence,
+            EmployeeCapability.RequestEscalation
+        ];
+
+        return role switch
+        {
+            EmployeeRole.CTO =>
+            [
+                .. common,
+                EmployeeCapability.ClassifyIncident,
+                EmployeeCapability.ProposeAssignments,
+                EmployeeCapability.AssessReleaseReadiness
+            ],
+
+            EmployeeRole.SRE =>
+            [
+                .. common,
+                EmployeeCapability.ReadWebsiteDiagnostics,
+                EmployeeCapability.ReportIncidentFindings
+            ],
+
+            EmployeeRole.SoftwareEngineer =>
+            [
+                .. common,
+                EmployeeCapability.ReadApprovedRepositoryRevision,
+                EmployeeCapability.ProposeRemediation,
+                EmployeeCapability.ApplyIsolatedRemediation,
+                EmployeeCapability.RunImplementationChecks
+            ],
+
+            EmployeeRole.QAEngineer =>
+            [
+                .. common,
+                EmployeeCapability.ReadApprovedRepositoryRevision,
+                EmployeeCapability.ReviewCandidateDiff,
+                EmployeeCapability.RunIndependentValidationChecks,
+                EmployeeCapability.RecordValidationEvidence
+            ],
+
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(role))
+        };
+    }
 }

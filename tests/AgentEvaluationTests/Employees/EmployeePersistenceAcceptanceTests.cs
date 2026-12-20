@@ -22,14 +22,38 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
     private sealed record EmployeeRecord(
         string Id,
         string Role,
-        bool IsActive);
+        bool IsActive,
+        string[] Capabilities);
+
+    private static EmployeeRecord CreateEmployeeRecord(
+    string id,
+    EmployeeRole role) =>
+    new(
+        id,
+        role.ToString(),
+        true,
+        SyntheticEmployeeDirectoryStore
+            .CapabilitiesFor(role)
+            .Select(c => c.ToString())
+            .ToArray());
 
     private static EmployeeRecord[] CreateEmployees() =>
     [
-        new("synthetic-employee-cto", "CTO", true),
-        new("synthetic-employee-sre", "SRE", true),
-        new("synthetic-employee-software", "SoftwareEngineer", true),
-        new("synthetic-employee-qa", "QAEngineer", true)
+        CreateEmployeeRecord(
+            "synthetic-employee-cto",
+            EmployeeRole.CTO),
+
+        CreateEmployeeRecord(
+            "synthetic-employee-sre",
+            EmployeeRole.SRE),
+
+        CreateEmployeeRecord(
+            "synthetic-employee-software",
+            EmployeeRole.SoftwareEngineer),
+
+        CreateEmployeeRecord(
+            "synthetic-employee-qa",
+            EmployeeRole.QAEngineer)
     ];
 
     private string WriteManifest(
@@ -339,6 +363,14 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
 
         foreach (var expected in CreateEmployees())
         {
+            var employee =
+                    directory.RequireActive(expected.Role);
+
+            Assert.True(
+                employee.ConfiguredCapabilities.SetEquals(
+                    expected.Capabilities.Select(
+                        name => Enum.Parse<EmployeeCapability>(name))));
+
             Assert.Equal(
                 expected.Id,
                 directory.RequireActive(expected.Role).Id);
@@ -412,6 +444,180 @@ public sealed class EmployeePersistenceAcceptanceTests : IDisposable
                 });
             });
     }
+
+    [Fact]
+    public async Task ConfiguredCapabilitiesRestrictEligibility()
+    {
+        var employees = CreateEmployees();
+
+        employees[0] = employees[0] with
+        {
+            Capabilities =
+            [
+                "ReadAssignedContext"
+            ]
+        };
+
+        employees[1] = employees[1] with
+        {
+            Capabilities = []
+        };
+
+        var path = WriteManifest(employees);
+
+        using var guard =
+            new ExternalProviderRequestGuard();
+
+        await using var host =
+            CreateHost(path, guard);
+
+        var directory =
+            host.Services.GetRequiredService<EmployeeDirectory>();
+
+        var cto = directory.RequireActive("CTO");
+
+        Assert.True(
+            EmployeeCapabilityPolicy.IsEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                EmployeeCapability.ReadAssignedContext));
+
+        Assert.False(
+            EmployeeCapabilityPolicy.IsEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                EmployeeCapability.ProposeAssignments));
+
+        var sre = directory.RequireActive("SRE");
+
+        Assert.Empty(sre.ConfiguredCapabilities);
+
+        foreach (var capability in
+                 Enum.GetValues<EmployeeCapability>())
+        {
+            Assert.False(
+                EmployeeCapabilityPolicy.IsEligible(
+                    directory,
+                    directory.OrganizationId,
+                    sre.Id,
+                    sre.AgentKey,
+                    capability));
+        }
+
+        Assert.False(
+            EmployeeReportingPolicy.IsDelegationEligible(
+                directory,
+                directory.OrganizationId,
+                cto.Id,
+                cto.AgentKey,
+                sre.Id,
+                sre.AgentKey));
+
+        Assert.Equal(0, guard.RequestCount);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("incorrect-case")]
+    [InlineData("numeric-name")]
+    [InlineData("duplicate")]
+    [InlineData("cross-role")]
+    [InlineData("missing")]
+    [InlineData("not-array")]
+    [InlineData("null")]
+    public async Task InvalidCapabilitiesDenyApplicationStartup(
+    string scenario)
+    {
+        var path = WriteManifest();
+
+        var manifest =
+            System.Text.Json.Nodes.JsonNode.Parse(
+                File.ReadAllText(path))!.AsObject();
+
+        var employee =
+            manifest["Employees"]!.AsArray()[0]!.AsObject();
+
+        switch (scenario)
+        {
+            case "unknown":
+                employee["Capabilities"] =
+                    JsonSerializer.SerializeToNode(
+                        new[] { "UnknownCapability" });
+                break;
+
+            case "incorrect-case":
+                employee["Capabilities"] =
+                    JsonSerializer.SerializeToNode(
+                        new[] { "readassignedcontext" });
+                break;
+
+            case "numeric-name":
+                employee["Capabilities"] =
+                    JsonSerializer.SerializeToNode(
+                        new[] { "1" });
+                break;
+
+            case "duplicate":
+                employee["Capabilities"] =
+                    JsonSerializer.SerializeToNode(
+                        new[]
+                        {
+                        "ReadAssignedContext",
+                        "ReadAssignedContext"
+                        });
+                break;
+
+            case "cross-role":
+                employee["Capabilities"] =
+                    JsonSerializer.SerializeToNode(
+                        new[] { "ApplyIsolatedRemediation" });
+                break;
+
+            case "missing":
+                employee.Remove("Capabilities");
+                break;
+
+            case "not-array":
+                employee["Capabilities"] = "ReadAssignedContext";
+                break;
+
+            case "null":
+                employee["Capabilities"] = null;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(
+                    nameof(scenario));
+        }
+
+        File.WriteAllText(
+            path,
+            manifest.ToJsonString());
+
+        using var guard =
+            new ExternalProviderRequestGuard();
+
+        await using var host =
+            CreateHost(path, guard);
+
+        if (scenario is "duplicate" or "cross-role")
+        {
+            Assert.Throws<ArgumentException>(
+                () => host.Services);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(
+                () => host.Services);
+        }
+
+        Assert.Equal(0, guard.RequestCount);
+    }
+
 
     public void Dispose()
     {

@@ -110,7 +110,8 @@ public sealed class EmployeeCapabilityPolicyTests
                 e.Id,
                 e.Role,
                 e.Role != EmployeeRole.CTO &&
-                e.IsActive));
+                e.Role != EmployeeRole.CTO && e.IsActive,
+                e.ConfiguredCapabilities));
 
         var directory = new EmployeeDirectory(
             original.OrganizationId,
@@ -184,5 +185,45 @@ public sealed class EmployeeCapabilityPolicyTests
         }
 
         return expected;
+    }
+
+    [Fact]
+    public void ConfiguredCapabilitiesAreDefensivelyCopied()
+    {
+        EmployeeCapability[] capabilities =
+        [
+            EmployeeCapability.ReadAssignedContext
+        ];
+
+        var employee = new Employee(
+            "employee-001",
+            EmployeeRole.CTO,
+            true,
+            capabilities);
+
+        capabilities[0] =
+            EmployeeCapability.ProposeAssignments;
+
+        IReadOnlySet<EmployeeCapability> configuredCapabilities =
+            employee.ConfiguredCapabilities;
+
+        Assert.Contains(
+            EmployeeCapability.ReadAssignedContext,
+            configuredCapabilities);
+
+        Assert.DoesNotContain(
+            EmployeeCapability.ProposeAssignments,
+            configuredCapabilities);
+    }
+
+    [Fact]
+    public void UndefinedConfiguredCapabilityIsRejected()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            new Employee(
+                "employee-001",
+                EmployeeRole.CTO,
+                true,
+                [(EmployeeCapability)999]));
     }
 }
