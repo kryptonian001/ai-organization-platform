@@ -4,13 +4,14 @@
 **Branch requested:** `feature/RUN-001`
 **Accepted baseline:** [CI #139](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50589402589), 1,409 passing executions
 **Implementation SHA:** `2f9444d9170744e4789aa2c90fb78d0f5793b407` (`Implement RUN-001 employee execution context`)
-**Remote branch:** `feature/RUN-001`, verified at the same SHA as local `HEAD`
+**Candidate SHA match:** local `HEAD` and remote `feature/RUN-001` matched this SHA before the independent run
 **Independent verification:** [CI workflow_dispatch #50665193405](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50665193405), exact `headSha`
+**R1 documentation commit:** `5e8285c716951da4aa8f99a02f6e39e7b5491fe2` (documentation only)
 **Disposition: ACCEPT WITH DOCUMENTED QUALIFICATIONS**
 
 ## Conclusion
 
-The implementation is committed and pushed; local `HEAD`, `origin/feature/RUN-001`, `git ls-remote`, and GitHub's commit API all resolve to `2f9444d9170744e4789aa2c90fb78d0f5793b407`. I independently dispatched the existing network-isolated CI workflow against that branch after verifying its tip. CI #50665193405 completed successfully for the exact implementation SHA.
+Before dispatch, local `HEAD`, `origin/feature/RUN-001`, `git ls-remote`, and GitHub's commit API all resolved to the committed and pushed implementation SHA `2f9444d9170744e4789aa2c90fb78d0f5793b407`. I independently dispatched the existing network-isolated CI workflow against that verified branch. CI #50665193405 completed successfully for the exact implementation SHA. Afterward, I pushed this evaluation document only as commit `5e8285c716951da4aa8f99a02f6e39e7b5491fe2`; the current local and remote branch tips match that documentation commit, whose parent is the implementation SHA.
 
 The run reports **1,421 passed, 0 failed, 0 skipped**, with **0 build errors and 34 warnings** in both the workflow-selected baseline and candidate builds. I ran the unchanged repository comparator directly between the accepted CI #139 current CTRF report (1,409 passes) and this candidate's current report: all 1,409 previously passing instances remain passing, preserving reported identity multiplicity. All focused execution-context, identity-binding, mismatch-denial, actual workflow, and delegation test instances passed. These are synthetic/network-isolated tests; no live provider call was made.
 
