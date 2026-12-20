@@ -110,7 +110,9 @@ public static class EmployeeReportingPolicy
                     e.AgentKey,
                     recipientAgentKey));
 
-        if (recipient is null || !recipient.IsActive)
+        if (recipient is null ||
+            !recipient.IsActive ||
+            recipient.ConfiguredCapabilities.Count == 0)
         {
             return false;
         }

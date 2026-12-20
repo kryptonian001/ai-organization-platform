@@ -1,11 +1,16 @@
-﻿namespace Organization.Domain.Employees;
+﻿using System.Collections.Frozen;
+
+namespace Organization.Domain.Employees;
 
 public sealed class Employee
 {
+    public FrozenSet<EmployeeCapability> ConfiguredCapabilities { get; }
+
     public Employee(
         string id,
         EmployeeRole role,
-        bool isActive)
+        bool isActive,
+        IEnumerable<EmployeeCapability> configuredCapabilities)
     {
         Id = ValidateIdentity(id);
 
@@ -14,8 +19,35 @@ public sealed class Employee
             throw new ArgumentOutOfRangeException(nameof(role));
         }
 
+        ArgumentNullException.ThrowIfNull(
+            configuredCapabilities);
+
+        var capabilities = configuredCapabilities.ToArray();
+
+        if(capabilities.Distinct().Count() != 
+            capabilities.Length)
+        {
+            throw new ArgumentException(
+                "Duplicate employee capabilities are prohibited.", nameof(configuredCapabilities));
+        }
+
+        foreach (var capability in capabilities)
+        {
+            if (!EmployeeCapabilityPolicy.IsRoleEligible(
+                    role,
+                    capability))
+            {
+                throw new ArgumentException(
+                    $"Capability '{capability}' is not permitted " +
+                    $"for employee role '{role}'.",
+                    nameof(configuredCapabilities));
+            }
+        }
+
         Role = role;
         IsActive = isActive;
+
+        ConfiguredCapabilities = capabilities.ToFrozenSet();
     }
 
     public string Id { get; }

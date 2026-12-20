@@ -13,10 +13,25 @@ public sealed class EmployeeReportingPolicyTests
     {
         Employee[] employees =
         [
-            new("owner-appointed-cto", EmployeeRole.CTO, true),
-            new("operations-001", EmployeeRole.SRE, true),
-            new("engineering-001", EmployeeRole.SoftwareEngineer, true),
-            new("quality-001", EmployeeRole.QAEngineer, true)
+            new("owner-appointed-cto",
+                EmployeeRole.CTO,
+                true,
+                []),
+
+            new("operations-001",
+                EmployeeRole.SRE,
+                true,
+                []),
+
+            new("engineering-001",
+                EmployeeRole.SoftwareEngineer,
+                true,
+                []),
+
+            new("quality-001",
+                EmployeeRole.QAEngineer,
+                true,
+                [])
         ];
 
         var directory = new EmployeeDirectory(
@@ -203,7 +218,8 @@ public sealed class EmployeeReportingPolicyTests
             .Select(e => new Employee(
                 e.Id,
                 e.Role,
-                e.Role != inactiveRole && e.IsActive));
+                e.Role != inactiveRole && e.IsActive,
+                e.ConfiguredCapabilities));
 
         var directory = new EmployeeDirectory(
             original.OrganizationId,
