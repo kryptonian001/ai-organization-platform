@@ -21,7 +21,9 @@ using Organization.Contracts.Usage;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Organization.Domain.Employees;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace AgentEvaluationTests.Financial.PricingMetadata;
 
@@ -259,6 +261,89 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             capturedContexts[1].AssignmentId);
 
         Assert.Null(capturedContexts[2].AssignmentId);
+    }
+
+    [Fact]
+    public async Task DelegationEscalationStopsLaterProviderSends()
+    {
+        using var transport = new SyntheticOpenAIBillingTransport();
+        var plan = DelegationTestData.CreatePlan(
+            DelegationTestData.CreateAssignment(1, "SRE"),
+            DelegationTestData.CreateAssignment(2, "SoftwareEngineer"));
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: JsonSerializer.Serialize(plan)),
+            requestId: "req_escalation_plan");
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: "REQUEST_ESCALATION"),
+            requestId: "req_escalation_sre");
+        transport.EnqueueJson(SyntheticOpenAIResponses.Completion(content: "Synthetic executive assessment"),
+            requestId: "req_escalation_assessment");
+        await using var factory = CreateFactory(transport, "Development");
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(factory);
+
+        using var response = await client.PostAsJsonAsync("/test/cto/delegate",
+            new DelegationRequest("Investigate the synthetic website failure."),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<DelegationResult>(
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(result);
+        Assert.Equal("Failed", result.Status);
+        Assert.Equal("Synthetic executive assessment", result.ExecutiveAssessment);
+        Assert.Equal(2, result.Plan.Assignments.Length);
+        var resultAssignment = Assert.Single(result.Results);
+        Assert.Equal("SRE", resultAssignment.EmployeeRole);
+        Assert.Equal("Failed", resultAssignment.Status);
+        Assert.Equal(3, transport.SendCount);
+        Assert.DoesNotContain(transport.Requests, request => request.Contains("You are a Senior Software Engineer.", StringComparison.Ordinal));
+
+        var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(result.ExecutionId);
+        var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(result.ExecutionId);
+        Assert.Equal(3, usage.Count);
+        Assert.Equal(3, financial.Count);
+        Assert.Equal(2, usage.Count(record => record.AgentName == "CTO"));
+        Assert.DoesNotContain(usage, record => record.AgentName == "SoftwareEngineer");
+        foreach (var record in usage)
+        {
+            var cost = Assert.Single(financial, item => item.RequestId == record.RequestId);
+            Assert.Equal(record.ExecutionId, cost.ExecutionId);
+            Assert.Equal(record.AssignmentId, cost.AssignmentId);
+            Assert.Equal(record.EmployeeIdentity, cost.EmployeeIdentity);
+            Assert.Equal(record.ProviderRequestId, cost.ProviderRequestId);
+            Assert.Equal(record.ProviderCompletionId, cost.ProviderCompletionId);
+            Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, cost.Status);
+            Assert.Null(cost.TotalCost);
+        }
+        var sreUsage = Assert.Single(usage, record => record.AgentName == "SRE");
+        Assert.Equal("synthetic-employee-sre", sreUsage.EmployeeIdentity);
+        Assert.Equal(resultAssignment.AssignmentId, sreUsage.AssignmentId);
+        Assert.All(usage.Where(record => record.AgentName == "CTO"), record =>
+        {
+            Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
+            Assert.Null(record.AssignmentId);
+        });
+        var work = factory.Services.GetRequiredService<IExecutionLifecycleStore>().GetWorkItem(result.ExecutionId);
+        Assert.NotNull(work);
+        Assert.Equal(ExecutionLifecycleStatus.Failed, work.Execution.State.Status);
+        Assert.True(work.Execution.State.IsTerminal);
+        Assert.False(work.Work.IsAccepted);
+        Assert.Equal(sreUsage.ExecutionId, work.Work.ExecutionId);
+        Assert.Equal(new[] { WorkAssignmentStatus.Failed, WorkAssignmentStatus.NotExecuted },
+            work.Work.Assignments.Select(assignment => assignment.Status));
+        var storedAssignment = work.Work.Assignments[0];
+        Assert.Equal(sreUsage.AssignmentId, storedAssignment.AssignmentId);
+        Assert.Equal(sreUsage.EmployeeIdentity, storedAssignment.EmployeeId);
+        Assert.Equal(sreUsage.AgentName, storedAssignment.AgentKey);
+        Assert.Equal("SoftwareEngineer", work.Work.Assignments[1].AgentKey);
+        var escalation = Assert.Single(work.Work.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.Employee);
+        Assert.Equal(EscalationReason.EmployeeRequested, escalation.Reason);
+        Assert.Equal(sreUsage.AssignmentId, escalation.AssignmentId);
+        Assert.Equal(sreUsage.EmployeeIdentity, escalation.RelatedEmployeeId);
+        Assert.Equal("synthetic-employee-cto", escalation.TargetEmployeeId);
+        var ownerReview = Assert.Single(work.Work.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.HumanOwner);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
+        Assert.Equal(2, work.Work.Escalations.Length);
     }
 
     [Theory]

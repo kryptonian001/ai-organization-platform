@@ -2,6 +2,7 @@
 using Microsoft.Extensions.AI;
 using Organization.Contracts.Models.Delegation;
 using Xunit;
+using Organization.Domain.Employees;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
 
@@ -121,6 +122,18 @@ public sealed class DelegationFailureTests
         Assert.Equal(new[] { WorkAssignmentStatus.Failed, WorkAssignmentStatus.NotExecuted, WorkAssignmentStatus.NotExecuted },
             work.Work.Assignments.Select(assignment => assignment.Status));
         Assert.Equal(result.Results[0].AssignmentId, work.Work.Assignments[0].AssignmentId);
+        var failedAssignment = work.Work.Assignments[0];
+        var escalation = Assert.Single(work.Work.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.Employee);
+        Assert.Equal(EscalationReason.AssignmentFailed, escalation.Reason);
+        Assert.Equal(failedAssignment.AssignmentId, escalation.AssignmentId);
+        Assert.Equal(failedAssignment.EmployeeId, escalation.RelatedEmployeeId);
+        Assert.Equal("synthetic-employee-cto", failedAssignment.AssignedByEmployeeId);
+        Assert.Equal(failedAssignment.AssignedByEmployeeId, escalation.TargetEmployeeId);
+        var ownerReview = Assert.Single(work.Work.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.HumanOwner);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
+        Assert.Equal(2, work.Work.Escalations.Length);
 
         Assert.Equal(
             0, fixture.Tracker.Count("SoftwareEngineer"));
@@ -173,6 +186,14 @@ public sealed class DelegationFailureTests
         Assert.Equal(
             ExecutionLifecycleReason.ExecutionException,
             lifecycle.State.Reason);
+
+        var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+        Assert.NotNull(work);
+        Assert.False(work.Work.PlanRecorded);
+        Assert.Empty(work.Work.Assignments);
+        var ownerReview = Assert.Single(work.Work.Escalations);
+        Assert.Equal(ReportingAuthorityKind.HumanOwner, ownerReview.TargetKind);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
     }
 
     [Fact]
@@ -225,5 +246,12 @@ public sealed class DelegationFailureTests
         Assert.Equal(
             ExecutionLifecycleReason.ExecutionException,
             lifecycle.State.Reason);
+
+        var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+        Assert.NotNull(work);
+        Assert.Equal(WorkAssignmentStatus.Completed, Assert.Single(work.Work.Assignments).Status);
+        var ownerReview = Assert.Single(work.Work.Escalations);
+        Assert.Equal(ReportingAuthorityKind.HumanOwner, ownerReview.TargetKind);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
     }
 }

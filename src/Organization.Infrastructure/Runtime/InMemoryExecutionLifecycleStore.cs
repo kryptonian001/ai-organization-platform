@@ -130,8 +130,15 @@ public sealed class InMemoryExecutionLifecycleStore(
                         "Delegation has no recorded assignment plan.");
                 }
 
-                _workItems[executionId] =
-                    work.EndExecution(next);
+                var endedWork = work.EndExecution(next);
+
+                if (next == ExecutionLifecycleStatus.Failed &&
+                    current.Purpose == AdvisoryExecutionPurpose.Delegation)
+                {
+                    endedWork = endedWork.RecordOwnerReview();
+                }
+
+                _workItems[executionId] = endedWork;
             }
 
             records.Add(updated);
@@ -219,13 +226,15 @@ public sealed class InMemoryExecutionLifecycleStore(
     public void FinishAssignment(
         Guid executionId,
         Guid assignmentId,
-        WorkAssignmentStatus outcome)
+        WorkAssignmentStatus outcome,
+        EscalationReason? escalationReason = null)
     {
         UpdateWork(
             executionId,
             work => work.FinishAssignment(
                 assignmentId,
-                outcome));
+                outcome,
+                escalationReason));
     }
 
     private void UpdateWork(

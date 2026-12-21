@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using Organization.Domain.Executions;
+using Organization.Domain.Employees;
 
 namespace Organization.Domain.WorkItems;
 
@@ -31,6 +32,12 @@ public sealed record WorkItem
         get;
         private init;
     } = ImmutableArray<WorkAssignment>.Empty;
+
+    public ImmutableArray<EscalationRecord> Escalations
+    {
+        get;
+        private init;
+    } = ImmutableArray<EscalationRecord>.Empty;
 
     // Completion is not acceptance.
     public bool IsAccepted => false;
@@ -148,7 +155,8 @@ public sealed record WorkItem
 
     public WorkItem FinishAssignment(
         Guid assignmentId,
-        WorkAssignmentStatus outcome)
+        WorkAssignmentStatus outcome,
+        EscalationReason? escalationReason = null)
     {
         var index = FindAssignment(assignmentId);
         var assignment = Assignments[index];
@@ -168,6 +176,38 @@ public sealed record WorkItem
                 nameof(outcome));
         }
 
+        if (outcome == WorkAssignmentStatus.Completed &&
+            escalationReason is not null)
+        {
+            throw new ArgumentException(
+                "Completed assignments cannot record failure escalation.");
+        }
+
+        var escalations = Escalations;
+
+        if (outcome == WorkAssignmentStatus.Failed)
+        {
+            var reason = escalationReason ??
+                         EscalationReason.AssignmentFailed;
+
+            if (reason is not
+                (EscalationReason.AssignmentFailed or
+                 EscalationReason.EmployeeRequested or
+                 EscalationReason.EmployeeRequestDenied))
+            {
+                throw new ArgumentException(
+                    "Invalid assignment escalation reason.");
+            }
+
+            escalations = escalations.Add(
+                new EscalationRecord(
+                    AssignmentId: assignment.AssignmentId,
+                    RelatedEmployeeId: assignment.EmployeeId,
+                    TargetKind: ReportingAuthorityKind.Employee,
+                    TargetEmployeeId: assignment.AssignedByEmployeeId,
+                    Reason: reason));
+        }
+
         return this with
         {
             Assignments = Assignments.SetItem(
@@ -175,7 +215,30 @@ public sealed record WorkItem
                 assignment with
                 {
                     Status = outcome
-                })
+                }),
+
+            Escalations = escalations
+        };
+    }
+
+    public WorkItem RecordOwnerReview()
+    {
+        if (Escalations.Any(escalation =>
+                escalation.TargetKind ==
+                    ReportingAuthorityKind.HumanOwner))
+        {
+            return this;
+        }
+
+        return this with
+        {
+            Escalations = Escalations.Add(
+                new EscalationRecord(
+                    AssignmentId: null,
+                    RelatedEmployeeId: null,
+                    TargetKind: ReportingAuthorityKind.HumanOwner,
+                    TargetEmployeeId: null,
+                    Reason: EscalationReason.HumanReviewRequired))
         };
     }
 
@@ -203,9 +266,26 @@ public sealed record WorkItem
                 "A terminal execution status is required.");
         }
 
-        return this with
+        var work = this;
+
+        if (executionStatus ==
+            ExecutionLifecycleStatus.Failed)
         {
-            Assignments = Assignments.Select(
+            var running = Assignments.SingleOrDefault(
+                assignment => assignment.Status ==
+                    WorkAssignmentStatus.Running);
+
+            if (running is not null)
+            {
+                work = FinishAssignment(
+                    running.AssignmentId,
+                    WorkAssignmentStatus.Failed);
+            }
+        }
+
+        return work with
+        {
+            Assignments = work.Assignments.Select(
                 assignment => assignment.Status switch
                 {
                     WorkAssignmentStatus.Planned =>
@@ -218,10 +298,8 @@ public sealed record WorkItem
                     WorkAssignmentStatus.Running =>
                         assignment with
                         {
-                            Status = executionStatus ==
-                                ExecutionLifecycleStatus.Cancelled
-                                    ? WorkAssignmentStatus.Cancelled
-                                    : WorkAssignmentStatus.Failed
+                            Status =
+                                WorkAssignmentStatus.Cancelled
                         },
 
                     _ => assignment
