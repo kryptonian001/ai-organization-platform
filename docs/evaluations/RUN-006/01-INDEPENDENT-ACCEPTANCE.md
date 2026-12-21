@@ -1,6 +1,65 @@
 # RUN-006 - Independent architectural and implementation acceptance
 
-**Disposition: BLOCKED — PRECONDITIONS NOT MET.** Human owner approval remains pending. This is a preliminary review of an uncommitted working tree, not acceptance of an implementation revision.
+## Final evaluation - 2026-12-21
+
+**Disposition: QUALIFIED ACCEPTANCE RECOMMENDATION; HUMAN APPROVAL PENDING.** The committed implementation satisfies the scoped functional and regression evidence below. The prior missing-commit and CI blockers are resolved. Actual provider billing and all network activity outside the isolated test processes remain unverified; this is not unconditional financial acceptance, human approval, or permission to merge or activate the feature.
+
+### Revision and independently dispatched CI
+
+- The human implementation commit is `134575cc90cc2319caf324fbbd8727935f993770` (`Implement RUN-006 controlled delegation and escalation`). Before dispatch, local `HEAD` and the live `origin` branch ref `refs/heads/feature/RUN-006` both resolved to this SHA; they were rechecked after CI. The implementation is a descendant of accepted starting main `b5d40159094482d1eb69ed0c33d8b373e81f10fe`. The prior review commit `9cea8777ceb5f57c0bc874e885c7a9ad915ff026` is its parent and contains only the blocked evaluation document.
+- Independently dispatched the existing `Continuous integration` workflow using `workflow_dispatch` on `feature/RUN-006`. [CI #176, run 50928569274, attempt 1](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50928569274) records the exact implementation SHA, completed successfully, and reports success for checkout, restore, both builds, comparator tests, isolated discovery and both test executions, regression comparison, and artifact publication. The run was created at 23:47:17 UTC and completed at 23:49:08 UTC on 2026-12-21.
+- The immutable diff from the accepted starting main contains the review document, five production files (including two new domain files), the lifecycle store interface, and seven test files (including one new file); no dependency, configuration, or workflow change. Review of the test diff found no removed original test assertions or test identities. This is scoped diff evidence, not proof of every possible application behavior.
+
+### Verified results compared with CI #172
+
+| Evidence | [CI #172](https://github.com/kryptonian001/ai-organization-platform/actions/runs/50715690797), accepted main | Independent CI #176, implementation |
+|---|---:|---:|
+| Current test instances passed | 1,444 | 1,450 |
+| Failed / skipped / pending / other (CTRF) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Current solution build warnings / errors | 34 / 0 | 34 / 0 |
+| Baseline solution build warnings / errors | 34 / 0 | 34 / 0 |
+| Previously passing #172 instances preserved | Starting baseline | 1,444 of 1,444; zero missing |
+
+Both current CTRF reports and TRX counters were inspected: #172 has 1,444 executed/passed; #176 has 1,450 executed/passed; neither reports failures or non-executions. The current-build warning annotations matched by file, diagnostic and message after ignoring shifted line/column numbers; the count is unchanged at 34. No claim is made that warning coordinates are unchanged.
+
+CI #176 automatically selected `9cea8777ceb5f57c0bc874e885c7a9ad915ff026` as its baseline, not the #172 SHA; its baseline run passed 1,444 tests and its comparator passed. Separately, the repository's `compare_test_results.py` was run on the **actual #172 current CTRF** and **#176 current CTRF**: 1,444 baseline passing instances, 1,450 current passing instances, none missing or no longer passing. The six additional passing instances are the two allowed/denied escalation theory cases, nested-delegation rejection, ordinary-text marker handling, the actual-host synthetic escalation test, and the WorkItem escalation-invariant test. This is a name-and-passing-multiplicity comparison, not a proof of assertion equivalence; the immutable test diff was also reviewed as described above.
+
+Evidence is published as the run artifacts `ci-evidence-50715690797-1` and `ci-evidence-50928569274-1`, containing discovery, CTRF, TRX, test output and regression evidence. Their advertised expiration dates are 2027-01-20 02:40:24 UTC and 2027-01-20 23:49:02 UTC respectively; the linked CI logs and artifacts are subject to GitHub retention. The #176 artifact SHA-256 digest reported by GitHub is `d84816042098d9b6217286ad508dbd6ae9ae328ef6748cc381f6b187f9f7d5db`.
+
+### Acceptance review at the implementation SHA
+
+The committed implementation, relevant tests and immutable diff were reviewed against the historical matrix below. All 14 scoped criteria have supporting source and passing isolated suite evidence, **subject to the qualifications in that matrix**, specifically:
+
+1. Nested delegation is rejected before new admission or sends within the inspected execution context; this is not a general authentication boundary.
+2. Assignment count, roles, sequences and required fields are validated and self-delegation is rejected; there is no new total plan-text or resource bound.
+3. Recorded directory employee identity and key bind dispatch, but service overloads are not authenticated ingress or generalized action authorization.
+4. Exact escalation requests are capability-checked and both allowed and denied cases fail safely; the denied case has no separate actual-host test.
+5. The supervisor target comes from the recorded trusted assignment, not a model-selected recipient.
+6. Escalation records and snapshots are immutable process-local evidence, not a durable archive.
+7. Failure or escalation stops later assignments.
+8. The final CTO advisory assessment is preserved, including on failure, unless cancelled or it throws.
+9. Owner review evidence is not approval.
+10. Cancellation during the employee call adds no escalation, without requiring earlier evidence to be erased.
+11. Escalation does not itself create retries, recursion, operational permissions or a new execution; the existing final CTO advisory invocation still occurs.
+12. The actual host's synthetic transport verifies three sends, no later worker send, and usage/financial identity correlation; it does not individually assert all seeded provider IDs or host-test denied capability.
+13. Exact ordinal marker matching and ordinary prose are covered; whitespace, case and other near-marker variants are not independently covered by the new tests.
+14. All 1,444 baseline passing instances are preserved and six new instances pass; the comparator cannot establish assertion equivalence by itself.
+
+In-memory storage remains the mechanism, with the task-scoped escalation and owner-review additions. The code review and successful full deterministic suite support the requested scope, but do not establish unrelated behavior exhaustively. ARCH-007 and SEC-GOV-001 alignment is limited as described below; #78 is not independently satisfied or closed. The issue states remain open: #40 is M2 / In Progress with project status In Progress; #78 is M2 / Backlog with project status Todo.
+
+### Network and financial evidence
+
+The approved workflow invokes `.github/scripts/isolated-dotnet.sh` for both discovery and both test runs. It creates a fresh network namespace, enables only loopback, checks for IPv4/IPv6 routes and fails closed if setup fails. All those steps succeeded, supporting **zero live external provider requests from the isolated test processes**; actual-host sends in the focused test use a synthetic transport. Restore, build, setup and artifact publication run outside that namespace. No live or billable provider call was intentionally requested for this evaluation. No independent complete network audit or provider billing telemetry was available, so zero live provider requests across the entire workflow and actual API expenditure of **$0.00 remain UNVERIFIED**, not inferred from synthetic financial records. Authorized external API expenditure remains $0.00; financial confirmation requires a human with provider billing evidence.
+
+Human owner review and explicit approval are still required. Do not merge, close #40 or #78, enable live provider calls, expand financial scope, or activate production based on this recommendation. Escalation evidence does not provide notification, approval enforcement, durable persistence, resume, general tool authorization or prompt-injection defense.
+
+---
+
+## Historical preliminary review - superseded 2026-12-21
+
+The following is retained as a contemporaneous record. Its `BLOCKED`, `PARTIAL`, `FAIL`, and `UNVERIFIED` labels and next steps describe the earlier uncommitted inspection, not the current disposition above.
+
+**Historical disposition: BLOCKED — PRECONDITIONS NOT MET.** Human owner approval remains pending. This was a preliminary review of an uncommitted working tree, not acceptance of an implementation revision.
 
 - Issue: [RUN-006 #40](https://github.com/kryptonian001/ai-organization-platform/issues/40); overlapping [SEC-005 #78](https://github.com/kryptonian001/ai-organization-platform/issues/78).
 - Branch at inspection: `feature/RUN-006`.
