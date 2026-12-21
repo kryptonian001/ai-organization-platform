@@ -11,6 +11,8 @@ using System.Security.Claims;
 using Organization.Application.Exceptions;
 using Organization.Application.Services.Runtime;
 using Organization.Domain.Executions;
+using Organization.Application.Runtime;
+using Organization.Domain.Employees;
 
 namespace Agents.WebAPI.Extensions;
 
@@ -126,7 +128,8 @@ public static class DevelopmentEndpointExtension
 
             HttpContext httpContext,
 
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            EmployeeDirectory employeeDirectory) =>
         {
             var executionId = Guid.NewGuid();
 
@@ -170,7 +173,7 @@ public static class DevelopmentEndpointExtension
 
                     _ => ExecutionLifecycleStatus.Completed,
 
-                    cancellationToken);
+                    cancellationToken, new WorkItemSeed(employeeDirectory.OrganizationId, request.IncidentDetails ?? string.Empty));
             }
             catch (ExecutionBusyException)
             {

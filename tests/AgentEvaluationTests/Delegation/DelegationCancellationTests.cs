@@ -2,6 +2,7 @@
 using Organization.Contracts.Models.Delegation;
 using Xunit;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -98,6 +99,11 @@ public sealed class DelegationCancellationTests
             Assert.Equal(
                 ExecutionLifecycleReason.Cancellation,
                 lifecycle.State.Reason);
+
+            var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+            Assert.NotNull(work);
+            Assert.Equal(new[] { WorkAssignmentStatus.Cancelled, WorkAssignmentStatus.NotExecuted },
+                work.Work.Assignments.Select(assignment => assignment.Status));
         }
         finally
         {

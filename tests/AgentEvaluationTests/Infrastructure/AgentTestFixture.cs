@@ -12,6 +12,7 @@ using Organization.Application.Services.Delegation;
 using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Services.Runtime;
 using Organization.Infrastructure.Runtime;
+using Organization.Domain.Employees;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -36,9 +37,12 @@ public sealed class AgentTestFixture : IAsyncDisposable
             "The fixture has not been built."))
     .GetRequiredService<IExecutionLifecycleStore>();
 
-    public AgentTestFixture()
+    public AgentTestFixture(EmployeeDirectory? employeeDirectory = null)
     {
         _services.AddLogging();
+
+        _services.AddSingleton(
+            employeeDirectory ?? new SyntheticEmployeeDirectoryStore().Load());
 
         _services.AddSingleton<TimeProvider>(
             TimeProvider.System);

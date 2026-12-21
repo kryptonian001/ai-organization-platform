@@ -197,6 +197,17 @@ public sealed class WorkflowHttpIntegrationTests
             Assert.Equal(
                 AdvisoryExecutionPurpose.IncidentInvestigation,
                 lifecycle.Purpose);
+
+            var work = lifecycles.GetWorkItem(executionId);
+            Assert.NotNull(work);
+            Assert.Equal(executionId, work.Execution.State.ExecutionId);
+            Assert.Equal(executionId, work.Work.Id);
+            Assert.Equal(executionId, work.Work.ExecutionId);
+            Assert.Equal("synthetic-organization", work.Work.OrganizationId);
+            Assert.Equal("Synthetic incident", work.Work.Objective);
+            Assert.False(work.Work.PlanRecorded);
+            Assert.Empty(work.Work.Assignments);
+            Assert.False(work.Work.IsAccepted);
         }
     }
 

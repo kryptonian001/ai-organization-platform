@@ -2,6 +2,7 @@
 using Organization.Application.Interfaces.Runtime;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
+using Organization.Application.Runtime;
 
 namespace Organization.Application.Services.Runtime;
 
@@ -15,13 +16,13 @@ public sealed class ExecutionLifecycleRunner(
         AdvisoryExecutionOrigin? origin,
         Func<Task<T>> operation,
         Func<T, ExecutionLifecycleStatus> classifyOutcome,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, WorkItemSeed? workItem = null)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(classifyOutcome);
 
         // Admission must occur before employee execution.
-        store.Start(executionId, purpose, origin);
+        store.Start(executionId, purpose, origin, workItem);
 
         T result;
         ExecutionLifecycleStatus outcome;

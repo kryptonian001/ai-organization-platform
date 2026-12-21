@@ -9,6 +9,12 @@ using System.Text.Json;
 using Organization.Application.Services.Runtime;
 using Organization.Domain.Executions;
 
+using System.Collections.Immutable;
+using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Runtime;
+using Organization.Domain.Employees;
+using Organization.Domain.WorkItems;
+
 namespace Organization.Application.Services.Delegation;
 
 
@@ -17,7 +23,9 @@ public sealed class DelegationService(
     IServiceProvider serviceProvider,
     ILogger<DelegationService> logger,
     IUsageExecutionContext usageExecutionContext,
-    ExecutionLifecycleRunner lifecycleRunner)
+    ExecutionLifecycleRunner lifecycleRunner,
+    IExecutionLifecycleStore lifecycleStore,
+    EmployeeDirectory employeeDirectory)
     : IDelegationService
 {
     private const int MaxAssignments = 5;
@@ -101,6 +109,19 @@ public sealed class DelegationService(
 
                 cancellationToken.ThrowIfCancellationRequested();
 
+                var delegator = employeeDirectory.RequireActive("CTO");
+
+                if (!EmployeeCapabilityPolicy.IsEligible(
+                        employeeDirectory,
+                        employeeDirectory.OrganizationId,
+                        delegator.Id,
+                        delegator.AgentKey,
+                        EmployeeCapability.ProposeAssignments))
+                {
+                    throw new InvalidOperationException(
+                        "CTO assignment planning is not eligible.");
+                }
+
                 var cto = serviceProvider
                     .GetRequiredKeyedService<AIAgent>("CTO");
 
@@ -111,6 +132,45 @@ public sealed class DelegationService(
 
                 ValidatePlan(plan);
 
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var workAssignments = plan.Assignments
+                    .OrderBy(a => a.Sequence)
+                    .Select(assignment =>
+                    {
+                        var employee = employeeDirectory.RequireActive(
+                            assignment.EmployeeRole);
+
+                        if (!EmployeeReportingPolicy.IsDelegationEligible(
+                                employeeDirectory,
+                                employeeDirectory.OrganizationId,
+                                delegator.Id,
+                                delegator.AgentKey,
+                                employee.Id,
+                                employee.AgentKey))
+                        {
+                            throw new InvalidOperationException(
+                                "Employee delegation is not eligible.");
+                        }
+
+                        return new WorkAssignment(
+                            AssignmentId: Guid.NewGuid(),
+                            Sequence: assignment.Sequence,
+                            AssignedByEmployeeId: delegator.Id,
+                            EmployeeId: employee.Id,
+                            AgentKey: employee.AgentKey,
+                            Title: assignment.Title,
+                            Objective: assignment.Objective,
+                            AcceptanceCriteria:
+                                assignment.AcceptanceCriteria.ToImmutableArray(),
+                            Constraints:
+                                assignment.Constraints.ToImmutableArray(),
+                            Status: WorkAssignmentStatus.Planned);
+                    })
+                    .ToArray();
+
+                lifecycleStore.RecordPlan(executionId,workAssignments);
+
                 var results = new List<AssignmentResult>();
 
                 foreach (var assignment in plan.Assignments
@@ -118,14 +178,26 @@ public sealed class DelegationService(
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
+                    var workAssignment = workAssignments[assignment.Sequence - 1];
+
+                    lifecycleStore.StartAssignment(executionId, workAssignment.AssignmentId);
+
                     var result = await ExecuteAssignmentAsync(
                         executionId,
+                        workAssignment.AssignmentId,
                         request.Objective,
                         assignment,
                         results,
                         cancellationToken);
 
                     cancellationToken.ThrowIfCancellationRequested();
+
+                    lifecycleStore.FinishAssignment(executionId, workAssignment.AssignmentId, result.Status switch
+                    {
+                        "Completed" => WorkAssignmentStatus.Completed,
+                        "Failed" => WorkAssignmentStatus.Failed,
+                        _ => throw new InvalidOperationException("Unknown assignment result status")
+                    });
 
                     results.Add(result);
 
@@ -164,7 +236,7 @@ public sealed class DelegationService(
             }, result => result.Status == "Completed"
                    ? ExecutionLifecycleStatus.Completed
                    : ExecutionLifecycleStatus.Failed,
-            cancellationToken);
+            cancellationToken, new WorkItemSeed(employeeDirectory.OrganizationId, request.Objective));
     }
 
     private static async Task<DelegationPlan> CreatePlanAsync(
@@ -290,13 +362,12 @@ public sealed class DelegationService(
 
     private async Task<AssignmentResult> ExecuteAssignmentAsync(
         Guid executionId,
+        Guid assignmentId,
         string originalObjective,
         EmployeeAssignment assignment,
         IReadOnlyList<AssignmentResult> previousResults,
         CancellationToken cancellationToken)
     {
-        var assignmentId = Guid.NewGuid();
-
         using var assignmentScope =
             usageExecutionContext.BeginScope(
                 executionId,
