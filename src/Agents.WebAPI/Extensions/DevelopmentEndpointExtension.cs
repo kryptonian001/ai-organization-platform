@@ -143,7 +143,6 @@ public static class DevelopmentEndpointExtension
                     executionId,
                     AdvisoryExecutionPurpose.IncidentInvestigation,
                     origin,
-                    new WorkItemSeed(employeeDirectory.OrganizationId, request.IncidentDetails ?? string.Empty),
 
                     async () =>
                     {
@@ -174,7 +173,7 @@ public static class DevelopmentEndpointExtension
 
                     _ => ExecutionLifecycleStatus.Completed,
 
-                    cancellationToken);
+                    cancellationToken, new WorkItemSeed(employeeDirectory.OrganizationId, request.IncidentDetails ?? string.Empty));
             }
             catch (ExecutionBusyException)
             {

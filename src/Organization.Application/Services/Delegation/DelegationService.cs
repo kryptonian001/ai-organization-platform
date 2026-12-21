@@ -92,7 +92,6 @@ public sealed class DelegationService(
         var executionId = Guid.NewGuid();
 
         return await lifecycleRunner.RunAsync(executionId, AdvisoryExecutionPurpose.Delegation, origin,
-            new WorkItemSeed(employeeDirectory.OrganizationId, request.Objective),
             async () =>
             {
                 using var executionScope =
@@ -237,7 +236,7 @@ public sealed class DelegationService(
             }, result => result.Status == "Completed"
                    ? ExecutionLifecycleStatus.Completed
                    : ExecutionLifecycleStatus.Failed,
-            cancellationToken);
+            cancellationToken, new WorkItemSeed(employeeDirectory.OrganizationId, request.Objective));
     }
 
     private static async Task<DelegationPlan> CreatePlanAsync(

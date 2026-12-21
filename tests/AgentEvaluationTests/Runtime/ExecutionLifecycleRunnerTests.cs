@@ -22,14 +22,14 @@ public sealed class ExecutionLifecycleRunnerTests
             executionId,
             AdvisoryExecutionPurpose.IncidentInvestigation,
             null,
-            null!,
             () =>
             {
                 invoked = true;
                 return Task.FromResult("Unexpected");
             },
             _ => ExecutionLifecycleStatus.Completed,
-            TestContext.Current.CancellationToken));
+            TestContext.Current.CancellationToken,
+            null!));
 
         Assert.False(invoked);
         Assert.Null(store.Get(executionId));
@@ -63,10 +63,10 @@ public sealed class ExecutionLifecycleRunnerTests
                 executionId,
                 AdvisoryExecutionPurpose.Delegation,
                 null,
-                new WorkItemSeed("synthetic-organization", "Investigate incident"),
                 () => Task.FromException<string>(original),
                 _ => ExecutionLifecycleStatus.Completed,
-                TestContext.Current.CancellationToken));
+                TestContext.Current.CancellationToken,
+                new WorkItemSeed("synthetic-organization", "Investigate incident")));
 
         Assert.Same(original, observed);
 
@@ -109,7 +109,6 @@ public sealed class ExecutionLifecycleRunnerTests
                 executionId,
                 AdvisoryExecutionPurpose.Delegation,
                 null,
-                new WorkItemSeed("synthetic-organization", "Investigate incident"),
 
                 () =>
                 {
@@ -120,7 +119,8 @@ public sealed class ExecutionLifecycleRunnerTests
 
                 _ => ExecutionLifecycleStatus.Completed,
 
-                source.Token));
+                source.Token,
+                new WorkItemSeed("synthetic-organization", "Investigate incident")));
 
         Assert.Equal(0, invocations);
 
@@ -146,10 +146,10 @@ public sealed class ExecutionLifecycleRunnerTests
             executionId,
             AdvisoryExecutionPurpose.Delegation,
             null,
-            new WorkItemSeed("synthetic-organization", "Investigate incident"),
             () => Task.FromResult("Review required"),
             _ => ExecutionLifecycleStatus.AwaitingHuman,
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken,
+            new WorkItemSeed("synthetic-organization", "Investigate incident"));
 
         Assert.Equal("Review required", result);
 

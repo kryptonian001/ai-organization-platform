@@ -14,10 +14,10 @@ public sealed class ExecutionLifecycleRunner(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
         AdvisoryExecutionOrigin? origin,
-        WorkItemSeed workItem,
         Func<Task<T>> operation,
         Func<T, ExecutionLifecycleStatus> classifyOutcome,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken,
+        WorkItemSeed workItem)
     {
         ArgumentNullException.ThrowIfNull(workItem);
         ArgumentNullException.ThrowIfNull(operation);
