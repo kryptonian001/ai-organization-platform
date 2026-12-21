@@ -1,6 +1,7 @@
 ﻿using Organization.Application.Runtime;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace Organization.Application.Interfaces.Runtime;
 
@@ -9,7 +10,8 @@ public interface IExecutionLifecycleStore
     ExecutionLifecycleRecord Start(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
-        AdvisoryExecutionOrigin? origin = null);
+        AdvisoryExecutionOrigin? origin = null,
+        WorkItemSeed? workItem = null);
 
     ExecutionLifecycleRecord Transition(
         Guid executionId,
@@ -22,4 +24,19 @@ public interface IExecutionLifecycleStore
 
     IReadOnlyList<ExecutionLifecycleRecord> GetHistory(
         Guid executionId);
+
+    WorkItemSnapshot? GetWorkItem(Guid executionId);
+
+    void RecordPlan(
+        Guid executionId,
+        IEnumerable<WorkAssignment> assignments);
+
+    void StartAssignment(
+        Guid executionId,
+        Guid assignmentId);
+
+    void FinishAssignment(
+        Guid executionId,
+        Guid assignmentId,
+        WorkAssignmentStatus outcome);
 }

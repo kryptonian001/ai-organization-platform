@@ -213,6 +213,14 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var sreUsage = Assert.Single(usage, record => record.AgentName == "SRE");
         Assert.Equal("synthetic-employee-sre", sreUsage.EmployeeIdentity);
         Assert.Equal(assignment.AssignmentId, sreUsage.AssignmentId);
+        var work = factory.Services.GetRequiredService<IExecutionLifecycleStore>()
+            .GetWorkItem(result.ExecutionId);
+        Assert.NotNull(work);
+        var storedAssignment = Assert.Single(work.Work.Assignments);
+        Assert.Equal(sreUsage.ExecutionId, work.Work.ExecutionId);
+        Assert.Equal(sreUsage.AssignmentId, storedAssignment.AssignmentId);
+        Assert.Equal(sreUsage.EmployeeIdentity, storedAssignment.EmployeeId);
+        Assert.Equal(sreUsage.AgentName, storedAssignment.AgentKey);
         Assert.All(usage.Where(record => record.AgentName == "CTO"), record =>
         {
             Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
@@ -1151,6 +1159,12 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                 ExecutionLifecycleStatus.Running,
                 running.State.Status);
 
+            var runningWork = lifecycleStore.GetWorkItem(running.State.ExecutionId);
+            Assert.NotNull(runningWork);
+            Assert.Equal(running.State.ExecutionId, runningWork.Work.Id);
+            Assert.Equal(running.State.ExecutionId, runningWork.Work.ExecutionId);
+            Assert.Equal("Synthetic lifecycle concurrency incident", runningWork.Work.Objective);
+
             using var competingResponse =
                 await delegationClient.PostAsJsonAsync(
                     "/test/cto/delegate",
@@ -1166,6 +1180,8 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(1, transport.SendCount);
 
             Assert.Single(lifecycleStore.GetAll());
+            Assert.Equal(running.State.ExecutionId, lifecycleStore.GetAll()[0].State.ExecutionId);
+            Assert.Equal(runningWork, lifecycleStore.GetWorkItem(running.State.ExecutionId));
         }
         finally
         {

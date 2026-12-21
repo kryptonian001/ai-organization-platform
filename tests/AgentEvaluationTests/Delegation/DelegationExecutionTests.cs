@@ -1,6 +1,8 @@
 ﻿using AgentEvaluationTests.Infrastructure;
 using Organization.Contracts.Models.Delegation;
+using Organization.Domain.Employees;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -59,6 +61,19 @@ public sealed class DelegationExecutionTests
             result.Results,
             assignment => Assert.Equal(
                 "Completed", assignment.Status));
+
+        var work = fixture.LifecycleStore.GetWorkItem(result.ExecutionId);
+        Assert.NotNull(work);
+        Assert.True(work.Work.PlanRecorded);
+        Assert.False(work.Work.IsAccepted);
+        Assert.Equal(result.Results.Select(a => a.AssignmentId),
+            work.Work.Assignments.Select(a => a.AssignmentId));
+        Assert.Equal(result.Results.Select(a => a.EmployeeRole),
+            work.Work.Assignments.Select(a => a.AgentKey));
+        Assert.Equal(new[] { "synthetic-employee-sre", "synthetic-employee-software", "synthetic-employee-qa" },
+            work.Work.Assignments.Select(a => a.EmployeeId));
+        Assert.All(work.Work.Assignments,
+            assignment => Assert.Equal(WorkAssignmentStatus.Completed, assignment.Status));
 
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
         Assert.Equal(1, fixture.Tracker.Count("SRE"));
@@ -193,8 +208,48 @@ public sealed class DelegationExecutionTests
 
         Assert.NotNull(lifecycle.State.CompletedAtUtc);
 
+        var work = fixture.LifecycleStore.GetWorkItem(result.ExecutionId);
+        Assert.NotNull(work);
+        Assert.True(work.Work.PlanRecorded);
+        Assert.Empty(work.Work.Assignments);
+        Assert.False(work.Work.IsAccepted);
 
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
         Assert.Equal(2, fixture.Tracker.TotalCount);
+    }
+
+    [Fact]
+    public async Task IneligibleEmployeePreventsPlanAdmission()
+    {
+        var original = new SyntheticEmployeeDirectoryStore().Load();
+        var directory = new EmployeeDirectory(original.OrganizationId,
+            original.Employees.Select(employee => employee.Role == EmployeeRole.SRE
+                ? new Employee(employee.Id, employee.Role, true, [])
+                : employee));
+        await using var fixture = new AgentTestFixture(directory);
+        var plan = DelegationTestData.CreatePlan(
+            DelegationTestData.CreateAssignment(1, "SoftwareEngineer"),
+            DelegationTestData.CreateAssignment(2, "SRE"));
+        DelegationTestData.RegisterCto(fixture, plan);
+        DelegationTestData.RegisterEmployees(fixture);
+        var service = fixture.Build();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ExecuteAsync(new DelegationRequest("Investigate incident."),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("Employee delegation is not eligible.", error.Message);
+        Assert.Equal(1, fixture.Tracker.Count("CTO"));
+        Assert.Equal(1, fixture.Tracker.TotalCount);
+        Assert.Equal(0, fixture.Tracker.Count("SRE"));
+        Assert.Equal(0, fixture.Tracker.Count("SoftwareEngineer"));
+        Assert.Equal(0, fixture.Tracker.Count("QAEngineer"));
+        var lifecycle = Assert.Single(fixture.LifecycleStore.GetAll());
+        Assert.Equal(ExecutionLifecycleStatus.Failed, lifecycle.State.Status);
+        Assert.Equal(ExecutionLifecycleReason.ExecutionException, lifecycle.State.Reason);
+        var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+        Assert.NotNull(work);
+        Assert.False(work.Work.PlanRecorded);
+        Assert.Empty(work.Work.Assignments);
     }
 }

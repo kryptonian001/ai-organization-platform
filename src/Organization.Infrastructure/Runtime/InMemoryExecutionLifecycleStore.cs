@@ -3,6 +3,7 @@ using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Runtime;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace Organization.Infrastructure.Runtime;
 
@@ -12,17 +13,18 @@ public sealed class InMemoryExecutionLifecycleStore(
 {
     private readonly object _sync = new();
 
-    private readonly Dictionary<
-        Guid,
-        List<ExecutionLifecycleRecord>>
-        _history = [];
+    private readonly Dictionary<Guid,List<ExecutionLifecycleRecord>> _history = [];
+
+    private readonly Dictionary<Guid, WorkItem> _workItems = [];
+
 
     private Guid? _activeExecutionId;
 
     public ExecutionLifecycleRecord Start(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
-        AdvisoryExecutionOrigin? origin = null)
+        AdvisoryExecutionOrigin? origin = null,
+        WorkItemSeed? workItem = null)
     {
         if (!Enum.IsDefined(purpose))
         {
@@ -64,6 +66,16 @@ public sealed class InMemoryExecutionLifecycleStore(
                 state,
                 purpose,
                 origin?.InitiatingPrincipal);
+
+            if (workItem is not null)
+            {
+                _workItems.Add(
+                    executionId,
+                    WorkItem.Create(
+                        executionId,
+                        workItem.OrganizationId,
+                        workItem.Objective));
+            }
 
             _history.Add(
                 executionId,
@@ -107,6 +119,21 @@ public sealed class InMemoryExecutionLifecycleStore(
             {
                 State = nextState
             };
+
+            if (nextState.IsTerminal &&
+                _workItems.TryGetValue(executionId, out var work))
+            {
+                if (next == ExecutionLifecycleStatus.Completed &&
+                    current.Purpose == AdvisoryExecutionPurpose.Delegation &&
+                    !work.PlanRecorded)
+                {
+                    throw new InvalidOperationException(
+                        "Delegation has no recorded assignment plan.");
+                }
+
+                _workItems[executionId] =
+                    work.EndExecution(next);
+            }
 
             records.Add(updated);
 
@@ -152,6 +179,86 @@ public sealed class InMemoryExecutionLifecycleStore(
                 out var records)
                     ? records.ToArray()
                     : Array.Empty<ExecutionLifecycleRecord>();
+        }
+    }
+
+    public WorkItemSnapshot? GetWorkItem(Guid executionId)
+    {
+        lock (_sync)
+        {
+            if (!_workItems.TryGetValue(
+                    executionId,
+                    out var work))
+            {
+                return null;
+            }
+
+            return new WorkItemSnapshot(
+                _history[executionId][^1],
+                work);
+        }
+    }
+
+    public void RecordPlan(
+        Guid executionId,
+        IEnumerable<WorkAssignment> assignments)
+    {
+        UpdateWork(
+            executionId,
+            work => work.RecordPlan(assignments));
+    }
+
+    public void StartAssignment(
+        Guid executionId,
+        Guid assignmentId)
+    {
+        UpdateWork(
+            executionId,
+            work => work.StartAssignment(assignmentId));
+    }
+
+    public void FinishAssignment(
+        Guid executionId,
+        Guid assignmentId,
+        WorkAssignmentStatus outcome)
+    {
+        UpdateWork(
+            executionId,
+            work => work.FinishAssignment(
+                assignmentId,
+                outcome));
+    }
+
+    private void UpdateWork(
+        Guid executionId,
+        Func<WorkItem, WorkItem> update)
+    {
+        lock (_sync)
+        {
+            if (_activeExecutionId != executionId ||
+                !_workItems.TryGetValue(
+                    executionId,
+                    out var work) ||
+                !_history.TryGetValue(
+                    executionId,
+                    out var history))
+            {
+                throw new InvalidOperationException(
+                    "Active work item is required.");
+            }
+
+            var execution = history[^1];
+
+            if (execution.State.Status !=
+                    ExecutionLifecycleStatus.Running ||
+                execution.Purpose !=
+                    AdvisoryExecutionPurpose.Delegation)
+            {
+                throw new InvalidOperationException(
+                    "Assignment modifications are prohibited.");
+            }
+
+            _workItems[executionId] = update(work);
         }
     }
 }

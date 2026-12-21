@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Organization.Contracts.Models.Delegation;
 using Xunit;
 using Organization.Domain.Executions;
+using Organization.Domain.WorkItems;
 
 namespace AgentEvaluationTests.Delegation;
 
@@ -114,6 +115,12 @@ public sealed class DelegationFailureTests
 
         Assert.Equal("Failed", result.Status);
         Assert.Single(result.Results);
+
+        var work = fixture.LifecycleStore.GetWorkItem(result.ExecutionId);
+        Assert.NotNull(work);
+        Assert.Equal(new[] { WorkAssignmentStatus.Failed, WorkAssignmentStatus.NotExecuted, WorkAssignmentStatus.NotExecuted },
+            work.Work.Assignments.Select(assignment => assignment.Status));
+        Assert.Equal(result.Results[0].AssignmentId, work.Work.Assignments[0].AssignmentId);
 
         Assert.Equal(
             0, fixture.Tracker.Count("SoftwareEngineer"));
