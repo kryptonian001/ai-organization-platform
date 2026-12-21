@@ -1,4 +1,5 @@
 ﻿using Organization.Application.Exceptions;
+using Organization.Application.Runtime;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
 using Organization.Infrastructure.Runtime;
@@ -8,6 +9,8 @@ namespace AgentEvaluationTests.Runtime;
 
 public sealed class ExecutionLifecycleTests
 {
+    private static WorkItemSeed Seed() => new("synthetic-organization", "Investigate incident");
+
     [Theory]
     [InlineData(
         ExecutionLifecycleStatus.Completed,
@@ -30,7 +33,9 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             firstId,
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
+        store.RecordPlan(firstId, []);
 
         var completed = store.Transition(
             firstId,
@@ -52,7 +57,8 @@ public sealed class ExecutionLifecycleTests
 
         var second = store.Start(
             Guid.NewGuid(),
-            AdvisoryExecutionPurpose.IncidentInvestigation);
+            AdvisoryExecutionPurpose.IncidentInvestigation,
+            Seed());
 
         Assert.Equal(
             ExecutionLifecycleStatus.Running,
@@ -70,14 +76,16 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             firstId,
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
 
         var secondId = Guid.NewGuid();
 
         Assert.Throws<ExecutionBusyException>(() =>
             store.Start(
                 secondId,
-                AdvisoryExecutionPurpose.IncidentInvestigation));
+                AdvisoryExecutionPurpose.IncidentInvestigation,
+                Seed()));
 
         Assert.Null(store.Get(secondId));
 
@@ -97,7 +105,8 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             executionId,
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
 
         var waiting = store.Transition(
             executionId,
@@ -111,7 +120,8 @@ public sealed class ExecutionLifecycleTests
         Assert.Throws<ExecutionBusyException>(() =>
             store.Start(
                 Guid.NewGuid(),
-                AdvisoryExecutionPurpose.IncidentInvestigation));
+                AdvisoryExecutionPurpose.IncidentInvestigation,
+                Seed()));
 
         Assert.Throws<InvalidOperationException>(() =>
             store.Transition(
@@ -144,7 +154,8 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             Guid.NewGuid(),
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
     }
 
     [Fact]
@@ -158,7 +169,9 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             executionId,
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
+        store.RecordPlan(executionId, []);
 
         store.Transition(
             executionId,
@@ -174,7 +187,8 @@ public sealed class ExecutionLifecycleTests
         Assert.Throws<InvalidOperationException>(() =>
             store.Start(
                 executionId,
-                AdvisoryExecutionPurpose.Delegation));
+                AdvisoryExecutionPurpose.Delegation,
+                Seed()));
 
         Assert.Equal(
             ExecutionLifecycleStatus.Completed,
@@ -196,7 +210,8 @@ public sealed class ExecutionLifecycleTests
 
         store.Start(
             executionId,
-            AdvisoryExecutionPurpose.Delegation);
+            AdvisoryExecutionPurpose.Delegation,
+            Seed());
 
         Assert.Throws<ArgumentException>(() =>
             store.Transition(
@@ -233,7 +248,8 @@ public sealed class ExecutionLifecycleTests
             {
                 store.Start(
                     Guid.NewGuid(),
-                    AdvisoryExecutionPurpose.Delegation);
+                    AdvisoryExecutionPurpose.Delegation,
+                    Seed());
 
                 return true;
             }

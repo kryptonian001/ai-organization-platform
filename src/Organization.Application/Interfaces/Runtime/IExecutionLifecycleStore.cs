@@ -10,8 +10,8 @@ public interface IExecutionLifecycleStore
     ExecutionLifecycleRecord Start(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
-        AdvisoryExecutionOrigin? origin = null,
-        WorkItemSeed? workItem = null);
+        WorkItemSeed workItem,
+        AdvisoryExecutionOrigin? origin = null);
 
     ExecutionLifecycleRecord Transition(
         Guid executionId,

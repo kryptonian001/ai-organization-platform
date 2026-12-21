@@ -14,15 +14,17 @@ public sealed class ExecutionLifecycleRunner(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
         AdvisoryExecutionOrigin? origin,
+        WorkItemSeed workItem,
         Func<Task<T>> operation,
         Func<T, ExecutionLifecycleStatus> classifyOutcome,
-        CancellationToken cancellationToken = default, WorkItemSeed? workItem = null)
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(workItem);
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(classifyOutcome);
 
         // Admission must occur before employee execution.
-        store.Start(executionId, purpose, origin, workItem);
+        store.Start(executionId, purpose, workItem, origin);
 
         T result;
         ExecutionLifecycleStatus outcome;

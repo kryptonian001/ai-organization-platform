@@ -23,9 +23,11 @@ public sealed class InMemoryExecutionLifecycleStore(
     public ExecutionLifecycleRecord Start(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
-        AdvisoryExecutionOrigin? origin = null,
-        WorkItemSeed? workItem = null)
+        WorkItemSeed workItem,
+        AdvisoryExecutionOrigin? origin = null)
     {
+        ArgumentNullException.ThrowIfNull(workItem);
+
         if (!Enum.IsDefined(purpose))
         {
             throw new ArgumentOutOfRangeException(
@@ -67,15 +69,12 @@ public sealed class InMemoryExecutionLifecycleStore(
                 purpose,
                 origin?.InitiatingPrincipal);
 
-            if (workItem is not null)
-            {
-                _workItems.Add(
-                    executionId,
-                    WorkItem.Create(
-                        executionId,
-                        workItem.OrganizationId,
-                        workItem.Objective));
-            }
+            var work = WorkItem.Create(
+                executionId,
+                workItem.OrganizationId,
+                workItem.Objective);
+
+            _workItems.Add(executionId, work);
 
             _history.Add(
                 executionId,
@@ -120,9 +119,9 @@ public sealed class InMemoryExecutionLifecycleStore(
                 State = nextState
             };
 
-            if (nextState.IsTerminal &&
-                _workItems.TryGetValue(executionId, out var work))
+            if (nextState.IsTerminal)
             {
+                var work = _workItems[executionId];
                 if (next == ExecutionLifecycleStatus.Completed &&
                     current.Purpose == AdvisoryExecutionPurpose.Delegation &&
                     !work.PlanRecorded)

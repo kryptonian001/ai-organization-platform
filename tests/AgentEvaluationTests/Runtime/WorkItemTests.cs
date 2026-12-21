@@ -23,6 +23,79 @@ public sealed class WorkItemTests
         return (store, executionId);
     }
 
+    [Theory]
+    [InlineData(AdvisoryExecutionPurpose.Delegation)]
+    [InlineData(AdvisoryExecutionPurpose.IncidentInvestigation)]
+    public void NullSeedIsRejectedWithoutAdmission(AdvisoryExecutionPurpose purpose)
+    {
+        var store = new InMemoryExecutionLifecycleStore(TimeProvider.System);
+        var executionId = Guid.NewGuid();
+
+        Assert.Throws<ArgumentNullException>(() => store.Start(executionId, purpose, null!));
+        Assert.Null(store.Get(executionId));
+        Assert.Null(store.GetWorkItem(executionId));
+        Assert.Empty(store.GetHistory(executionId));
+        Assert.Empty(store.GetAll());
+
+        store.Start(executionId, purpose, new WorkItemSeed("synthetic-organization", "Investigate incident"));
+        var admitted = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+        Assert.Equal(executionId, admitted.Work.Id);
+        Assert.Equal(executionId, admitted.Execution.State.ExecutionId);
+        Assert.Single(store.GetAll());
+    }
+
+    [Fact]
+    public void InvalidSeedDoesNotLeaveAnOrphanOrOccupyTheSlot()
+    {
+        var store = new InMemoryExecutionLifecycleStore(TimeProvider.System);
+        var executionId = Guid.NewGuid();
+
+        Assert.Throws<ArgumentException>(() => store.Start(executionId,
+            AdvisoryExecutionPurpose.Delegation, new WorkItemSeed("", "Investigate incident")));
+        Assert.Null(store.Get(executionId));
+        Assert.Null(store.GetWorkItem(executionId));
+        Assert.Empty(store.GetHistory(executionId));
+        Assert.Empty(store.GetAll());
+
+        store.Start(executionId, AdvisoryExecutionPurpose.Delegation,
+            new WorkItemSeed("synthetic-organization", "Investigate incident"));
+        Assert.NotNull(store.GetWorkItem(executionId));
+        Assert.Single(store.GetAll());
+    }
+
+    [Fact]
+    public void DuplicateAdmissionCannotReplaceWorkItem()
+    {
+        var (store, executionId) = CreateStore();
+        var original = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+        var replacement = new WorkItemSeed("other-organization", "Different objective");
+
+        Assert.Throws<InvalidOperationException>(() => store.Start(executionId,
+            AdvisoryExecutionPurpose.Delegation, replacement));
+        Assert.Equal(original, store.GetWorkItem(executionId));
+        Assert.Single(store.GetAll());
+
+        store.RecordPlan(executionId, []);
+        store.Transition(executionId, ExecutionLifecycleStatus.Completed, ExecutionLifecycleReason.AdvisoryCompleted);
+        var completed = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+        Assert.Throws<InvalidOperationException>(() => store.Start(executionId,
+            AdvisoryExecutionPurpose.Delegation, replacement));
+        Assert.Equal(completed, store.GetWorkItem(executionId));
+        Assert.Single(store.GetAll());
+    }
+
+    [Fact]
+    public void DelegationCannotCompleteWithoutRecordedPlan()
+    {
+        var (store, executionId) = CreateStore();
+        var running = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+
+        Assert.Throws<InvalidOperationException>(() => store.Transition(executionId,
+            ExecutionLifecycleStatus.Completed, ExecutionLifecycleReason.AdvisoryCompleted));
+        Assert.Equal(running, store.GetWorkItem(executionId));
+        Assert.Single(store.GetHistory(executionId));
+    }
+
     [Fact]
     public void SuccessfulAssignmentRetainsEvidenceIdentity()
     {
