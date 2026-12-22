@@ -272,8 +272,24 @@ public sealed class ExecutionAuditTests
             },
             events[^1].Assignments.Select(assignment => assignment.Status));
         Assert.Equal(3, earlierSnapshot.Length);
-        Assert.Equal(WorkAssignmentStatus.Running,
-            Assert.Single(earlierSnapshot[^1].Assignments).Status);
+        Assert.Collection(
+            earlierSnapshot[^1].Assignments,
+            first =>
+            {
+                Assert.Equal(assignments[0].AssignmentId,
+                    first.AssignmentId);
+
+                Assert.Equal(WorkAssignmentStatus.Running,
+                    first.Status);
+            },
+            second =>
+            {
+                Assert.Equal(assignments[1].AssignmentId,
+                    second.AssignmentId);
+
+                Assert.Equal(WorkAssignmentStatus.Planned,
+                    second.Status);
+            });
         Assert.Equal(WorkAssignmentStatus.Planned,
             earlierSnapshot[1].Assignments[1].Status);
         Assert.Equal(ExecutionLifecycleStatus.Cancelled,
@@ -548,9 +564,12 @@ public sealed class ExecutionAuditTests
             new[]
             {
                 "AssignmentId", "AssignedByEmployeeId", "EmployeeId", "Sequence", "Status"
-            },
-            root.GetProperty("Events")[1].GetProperty("Assignments")[0]
-                .EnumerateObject().Select(property => property.Name).OrderBy(name => name));
+            }.OrderBy(name => name, StringComparer.Ordinal),
+            root.GetProperty("Events")[1]
+                .GetProperty("Assignments")[0]
+                .EnumerateObject()
+                .Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(
             new[]
             {
