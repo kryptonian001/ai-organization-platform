@@ -31,6 +31,8 @@ public sealed class DelegationService(
     private const int MaxAssignments = 5;
     private const int MaxObjectiveLength = 8000;
 
+    private const string EscalationRequest = "REQUEST_ESCALATION";
+
     private static readonly HashSet<string> AllowedEmployees =
         new(StringComparer.Ordinal)
         {
@@ -87,6 +89,21 @@ public sealed class DelegationService(
         {
             throw new ArgumentException(
                 "The objective exceeds the allowed length.");
+        }
+
+        var currentScope =
+            usageExecutionContext.GetExecutionScopeSnapshot();
+
+        var currentExecutionId =
+            currentScope.Correlation.ExecutionId;
+
+        if (currentScope.Origin is not null ||
+            currentScope.Correlation.AssignmentId is not null ||
+            (currentExecutionId is Guid existingExecutionId &&
+             lifecycleStore.Get(existingExecutionId) is not null))
+        {
+            throw new InvalidOperationException(
+                "Nested delegation is prohibited.");
         }
 
         var executionId = Guid.NewGuid();
@@ -184,7 +201,7 @@ public sealed class DelegationService(
 
                     var result = await ExecuteAssignmentAsync(
                         executionId,
-                        workAssignment.AssignmentId,
+                        workAssignment,
                         request.Objective,
                         assignment,
                         results,
@@ -192,12 +209,47 @@ public sealed class DelegationService(
 
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    lifecycleStore.FinishAssignment(executionId, workAssignment.AssignmentId, result.Status switch
+                    EscalationReason? escalationReason = null;
+
+                    if (result.Status == "Completed" &&
+                        StringComparer.Ordinal.Equals(
+                            result.Output,
+                            EscalationRequest))
                     {
-                        "Completed" => WorkAssignmentStatus.Completed,
-                        "Failed" => WorkAssignmentStatus.Failed,
-                        _ => throw new InvalidOperationException("Unknown assignment result status")
-                    });
+                        var eligible = EmployeeCapabilityPolicy.IsEligible(
+                            employeeDirectory,
+                            employeeDirectory.OrganizationId,
+                            workAssignment.EmployeeId,
+                            workAssignment.AgentKey,
+                            EmployeeCapability.RequestEscalation);
+
+                        escalationReason = eligible
+                            ? EscalationReason.EmployeeRequested
+                            : EscalationReason.EmployeeRequestDenied;
+
+                        result = result with
+                        {
+                            Status = "Failed",
+
+                            Output = eligible
+                                ? "Employee requested supervisor review."
+                                : "Employee escalation request was denied."
+                        };
+                    }
+
+                    lifecycleStore.FinishAssignment(
+                        executionId,
+                        workAssignment.AssignmentId,
+                        result.Status switch
+                        {
+                            "Completed" => WorkAssignmentStatus.Completed,
+
+                            "Failed" => WorkAssignmentStatus.Failed,
+
+                            _ => throw new InvalidOperationException(
+                                "Unknown assignment result status.")
+                        },
+                        escalationReason);
 
                     results.Add(result);
 
@@ -362,12 +414,14 @@ public sealed class DelegationService(
 
     private async Task<AssignmentResult> ExecuteAssignmentAsync(
         Guid executionId,
-        Guid assignmentId,
+        WorkAssignment workAssignment,
         string originalObjective,
         EmployeeAssignment assignment,
         IReadOnlyList<AssignmentResult> previousResults,
         CancellationToken cancellationToken)
     {
+        var assignmentId = workAssignment.AssignmentId;
+
         using var assignmentScope =
             usageExecutionContext.BeginScope(
                 executionId,
@@ -386,7 +440,7 @@ public sealed class DelegationService(
         {
             var employee = serviceProvider
                 .GetRequiredKeyedService<AIAgent>(
-                    assignment.EmployeeRole);
+                    workAssignment.AgentKey);
 
             var context = JsonSerializer.Serialize(new
             {
@@ -415,6 +469,17 @@ public sealed class DelegationService(
 
                 Report findings, recommendations, risks,
                 assumptions and missing evidence.
+
+                Do not delegate your assignment to another employee.
+                Do not initiate another organizational execution.
+
+                If you cannot complete your assignment and require
+                supervisor assistance, return exactly:
+
+                REQUEST_ESCALATION
+
+                Do not specify a recipient, claim approval or request
+                an operational action through the escalation response.
 
                 Assignment context:
                 {{context}}

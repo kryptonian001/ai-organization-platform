@@ -135,6 +135,31 @@ public sealed class WorkItemTests
     }
 
     [Fact]
+    public void CompletedAssignmentCannotCreateFailureEscalation()
+    {
+        var (store, executionId) = CreateStore();
+        var assignment = Assignment(1, "SRE");
+        store.RecordPlan(executionId, [assignment]);
+        store.StartAssignment(executionId, assignment.AssignmentId);
+        var running = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+
+        Assert.Throws<ArgumentException>(() => store.FinishAssignment(executionId, assignment.AssignmentId,
+            WorkAssignmentStatus.Completed, EscalationReason.AssignmentFailed));
+
+        var unchanged = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+        Assert.Equal(running, unchanged);
+        Assert.Equal(WorkAssignmentStatus.Running, Assert.Single(unchanged.Work.Assignments).Status);
+        Assert.Empty(unchanged.Work.Escalations);
+        store.FinishAssignment(executionId, assignment.AssignmentId, WorkAssignmentStatus.Failed);
+        var failed = Assert.IsType<WorkItemSnapshot>(store.GetWorkItem(executionId));
+        Assert.Equal(WorkAssignmentStatus.Failed, Assert.Single(failed.Work.Assignments).Status);
+        Assert.Single(failed.Work.Escalations);
+        Assert.Equal(WorkAssignmentStatus.Running, Assert.Single(running.Work.Assignments).Status);
+        Assert.Empty(running.Work.Escalations);
+        Assert.Equal(running, unchanged);
+    }
+
+    [Fact]
     public void FailurePreservesCompletedAndUnexecutedAssignments()
     {
         var (store, executionId) = CreateStore();

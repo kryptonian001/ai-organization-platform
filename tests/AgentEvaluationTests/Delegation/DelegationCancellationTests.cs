@@ -104,6 +104,7 @@ public sealed class DelegationCancellationTests
             Assert.NotNull(work);
             Assert.Equal(new[] { WorkAssignmentStatus.Cancelled, WorkAssignmentStatus.NotExecuted },
                 work.Work.Assignments.Select(assignment => assignment.Status));
+            Assert.Empty(work.Work.Escalations);
         }
         finally
         {

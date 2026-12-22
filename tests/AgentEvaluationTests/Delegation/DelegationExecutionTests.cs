@@ -74,6 +74,7 @@ public sealed class DelegationExecutionTests
             work.Work.Assignments.Select(a => a.EmployeeId));
         Assert.All(work.Work.Assignments,
             assignment => Assert.Equal(WorkAssignmentStatus.Completed, assignment.Status));
+        Assert.Empty(work.Work.Escalations);
 
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
         Assert.Equal(1, fixture.Tracker.Count("SRE"));

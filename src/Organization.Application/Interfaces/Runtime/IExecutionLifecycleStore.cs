@@ -38,5 +38,6 @@ public interface IExecutionLifecycleStore
     void FinishAssignment(
         Guid executionId,
         Guid assignmentId,
-        WorkAssignmentStatus outcome);
+        WorkAssignmentStatus outcome,
+        EscalationReason? escalationReason = null);
 }

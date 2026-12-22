@@ -1,5 +1,7 @@
 ﻿using AgentEvaluationTests.Infrastructure;
 using Organization.Contracts.Models.Delegation;
+using Organization.Domain.Employees;
+using Organization.Domain.WorkItems;
 using Xunit;
 
 namespace AgentEvaluationTests.Delegation;
@@ -140,6 +142,15 @@ public sealed class DelegationValidationTests
 
         Assert.Equal(
             0, fixture.Tracker.Count("QAEngineer"));
+
+        var lifecycle = Assert.Single(fixture.LifecycleStore.GetAll());
+        var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+        Assert.NotNull(work);
+        Assert.False(work.Work.PlanRecorded);
+        Assert.Empty(work.Work.Assignments);
+        var ownerReview = Assert.Single(work.Work.Escalations);
+        Assert.Equal(ReportingAuthorityKind.HumanOwner, ownerReview.TargetKind);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
     }
 
     [Fact]
