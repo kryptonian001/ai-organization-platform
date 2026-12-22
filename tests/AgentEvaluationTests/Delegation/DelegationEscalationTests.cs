@@ -1,5 +1,6 @@
 using AgentEvaluationTests.Infrastructure;
 using Organization.Application.Interfaces.Delegation;
+using Organization.Application.Runtime;
 using Organization.Contracts.Models.Delegation;
 using Organization.Domain.Employees;
 using Organization.Domain.Executions;
@@ -78,6 +79,15 @@ public sealed class DelegationEscalationTests
         Assert.Null(ownerReview.RelatedEmployeeId);
         Assert.Null(ownerReview.TargetEmployeeId);
         Assert.Equal(2, snapshot.Work.Escalations.Length);
+        var failureAudit = Assert.Single(fixture.LifecycleStore.GetAuditTrail(result.ExecutionId),
+            entry => entry.Kind == ExecutionAuditKind.AssignmentFinished);
+        Assert.Equal(assigned.AssignmentId, failureAudit.ChangedAssignmentId);
+        var auditEscalation = Assert.Single(failureAudit.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.Employee);
+        Assert.Equal(expectedReason, auditEscalation.Reason);
+        Assert.Equal(assigned.AssignmentId, auditEscalation.AssignmentId);
+        Assert.Equal(assigned.EmployeeId, auditEscalation.RelatedEmployeeId);
+        Assert.Equal(cto.Id, auditEscalation.TargetEmployeeId);
         Assert.Equal(2, fixture.Tracker.Count("CTO"));
         Assert.Equal(1, fixture.Tracker.Count("SRE"));
         Assert.Equal(0, fixture.Tracker.Count("SoftwareEngineer"));

@@ -13,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Usage;
+using Organization.Application.Runtime;
+using Organization.Application.Services.Runtime;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Models;
 using Organization.Contracts.Models.Delegation;
@@ -54,6 +56,33 @@ public sealed class BillingMetadataApplicationAcceptanceTests
                     SyntheticIntegrationTestHost.RegisterSyntheticInputTokenBoundCalculator(services);
                 });
             });
+    }
+
+    private static ExecutionAuditReport AssertUsageAuditReferences(
+        ExecutionAuditReader reader,
+        Guid executionId,
+        IReadOnlyList<TokenUsageRecord> usage)
+    {
+        var report = Assert.IsType<ExecutionAuditReport>(reader.Get(executionId));
+        Assert.Equal(executionId, report.ExecutionId);
+        Assert.Equal(usage.Count, report.UsageReferences.Length);
+        Assert.Equal(
+            usage.Select(record => record.RequestId).OrderBy(id => id),
+            report.UsageReferences.Select(reference => reference.RequestId).OrderBy(id => id));
+
+        foreach (var record in usage)
+        {
+            var reference = Assert.Single(report.UsageReferences,
+                candidate => candidate.RequestId == record.RequestId);
+            Assert.Equal(record.ExecutionId, reference.ExecutionId);
+            Assert.Equal(record.AssignmentId, reference.AssignmentId);
+            Assert.Equal(record.EmployeeIdentity, reference.EmployeeIdentity);
+            Assert.Equal(record.StartedAt, reference.StartedAt);
+            Assert.Equal(record.CompletedAt, reference.CompletedAt);
+            Assert.Equal(record.Status, reference.Status);
+        }
+
+        return report;
     }
 
     [Fact]
@@ -102,11 +131,16 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var executionId = payload.RootElement.GetProperty("executionId").GetGuid();
         var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(executionId);
         var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(executionId);
+        var auditReader = factory.Services.GetRequiredService<ExecutionAuditReader>();
 
         Assert.Equal(4, transport.SendCount);
         Assert.Equal(4, usage.Count);
         Assert.Equal(4, financial.Count);
         Assert.All(usage, record => Assert.Null(record.AssignmentId));
+        var auditReport = AssertUsageAuditReferences(auditReader, executionId, usage);
+        Assert.All(auditReport.UsageReferences, reference =>
+            Assert.Equal(UsageCorrelationStatus.Unassigned, reference.CorrelationStatus));
+        Assert.Empty(auditReport.Events.SelectMany(entry => entry.Assignments));
         foreach (var record in usage)
         {
             var cost = Assert.Single(financial, item => item.RequestId == record.RequestId);
@@ -198,6 +232,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var assignment = Assert.Single(result.Results);
         var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(result.ExecutionId);
         var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(result.ExecutionId);
+        var auditReader = factory.Services.GetRequiredService<ExecutionAuditReader>();
 
         Assert.Equal(3, transport.SendCount);
         Assert.Equal(3, usage.Count);
@@ -228,6 +263,15 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal("synthetic-employee-cto", record.EmployeeIdentity);
             Assert.Null(record.AssignmentId);
         });
+        var auditReport = AssertUsageAuditReferences(auditReader, result.ExecutionId, usage);
+        var matchedUsage = Assert.Single(auditReport.UsageReferences,
+            reference => reference.AssignmentId == assignment.AssignmentId);
+        Assert.Equal(UsageCorrelationStatus.MatchedAssignment, matchedUsage.CorrelationStatus);
+        Assert.Equal(2, auditReport.UsageReferences.Count(reference =>
+            reference.CorrelationStatus == UsageCorrelationStatus.Unassigned));
+        Assert.Contains(auditReport.Events.SelectMany(entry => entry.Assignments),
+            reference => reference.AssignmentId == assignment.AssignmentId &&
+                         reference.EmployeeId == "synthetic-employee-sre");
 
         Assert.Equal(3, capturedContexts.Count);
 
@@ -298,6 +342,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
 
         var usage = factory.Services.GetRequiredService<IUsageRecorder>().GetRecords(result.ExecutionId);
         var financial = factory.Services.GetRequiredService<IFinancialUsageRecorder>().GetFinancialRecords(result.ExecutionId);
+        var auditReader = factory.Services.GetRequiredService<ExecutionAuditReader>();
         Assert.Equal(3, usage.Count);
         Assert.Equal(3, financial.Count);
         Assert.Equal(2, usage.Count(record => record.AgentName == "CTO"));
@@ -344,6 +389,25 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             record => record.TargetKind == ReportingAuthorityKind.HumanOwner);
         Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
         Assert.Equal(2, work.Work.Escalations.Length);
+
+        var auditReport = AssertUsageAuditReferences(auditReader, result.ExecutionId, usage);
+        Assert.Equal(UsageCorrelationStatus.MatchedAssignment,
+            Assert.Single(auditReport.UsageReferences,
+                reference => reference.AssignmentId == storedAssignment.AssignmentId).CorrelationStatus);
+        Assert.Equal(2, auditReport.UsageReferences.Count(reference =>
+            reference.CorrelationStatus == UsageCorrelationStatus.Unassigned));
+        var failureAudit = Assert.Single(auditReport.Events, entry =>
+            entry.Kind == ExecutionAuditKind.AssignmentFinished);
+        Assert.Equal(storedAssignment.AssignmentId, failureAudit.ChangedAssignmentId);
+        var failureEscalation = Assert.Single(failureAudit.Escalations,
+            record => record.TargetKind == ReportingAuthorityKind.Employee);
+        Assert.Equal(escalation, failureEscalation);
+        var terminalAudit = Assert.Single(auditReport.Events, entry =>
+            entry.Kind == ExecutionAuditKind.LifecycleChanged &&
+            entry.LifecycleStatus == ExecutionLifecycleStatus.Failed);
+        Assert.Equal(work.Work.Assignments.Select(item => item.Status),
+            terminalAudit.Assignments.Select(item => item.Status));
+        Assert.Equal(work.Work.Escalations.ToArray(), terminalAudit.Escalations.ToArray());
     }
 
     [Theory]

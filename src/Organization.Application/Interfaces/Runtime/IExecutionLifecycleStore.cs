@@ -2,11 +2,14 @@
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
+using System.Collections.Immutable;
 
 namespace Organization.Application.Interfaces.Runtime;
 
 public interface IExecutionLifecycleStore
 {
+    ImmutableArray<ExecutionAuditEntry> GetAuditTrail(Guid executionId);
+
     ExecutionLifecycleRecord Start(
         Guid executionId,
         AdvisoryExecutionPurpose purpose,
