@@ -316,6 +316,8 @@ builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
 
 builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
 
+builder.Services.AddSingleton<ExecutionAuditReader>();
+
 builder.Services.AddSingleton<ExecutionLifecycleRunner>();
 
 var app = builder.Build();

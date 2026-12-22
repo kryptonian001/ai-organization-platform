@@ -4,6 +4,7 @@ using Organization.Application.Runtime;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
+using System.Collections.Immutable;
 
 namespace Organization.Infrastructure.Runtime;
 
@@ -16,6 +17,8 @@ public sealed class InMemoryExecutionLifecycleStore(
     private readonly Dictionary<Guid,List<ExecutionLifecycleRecord>> _history = [];
 
     private readonly Dictionary<Guid, WorkItem> _workItems = [];
+
+    private readonly Dictionary<Guid, List<ExecutionAuditEntry>> _auditHistory = [];
 
 
     private Guid? _activeExecutionId;
@@ -80,6 +83,11 @@ public sealed class InMemoryExecutionLifecycleStore(
                 executionId,
                 [record]);
 
+            AppendAudit(ExecutionAuditKind.ExecutionAdmitted,
+                record,
+                work,
+                state.ChangedAtUtc);
+
             _activeExecutionId = executionId;
 
             return record;
@@ -142,6 +150,12 @@ public sealed class InMemoryExecutionLifecycleStore(
             }
 
             records.Add(updated);
+
+            AppendAudit(
+                ExecutionAuditKind.LifecycleChanged,
+                updated,
+                _workItems[executionId],
+                updated.State.ChangedAtUtc);
 
             if (nextState.IsTerminal)
             {
@@ -211,6 +225,7 @@ public sealed class InMemoryExecutionLifecycleStore(
     {
         UpdateWork(
             executionId,
+            ExecutionAuditKind.PlanRecorded,
             work => work.RecordPlan(assignments));
     }
 
@@ -220,7 +235,9 @@ public sealed class InMemoryExecutionLifecycleStore(
     {
         UpdateWork(
             executionId,
-            work => work.StartAssignment(assignmentId));
+            ExecutionAuditKind.AssignmentStarted,
+            work => work.StartAssignment(assignmentId),
+            assignmentId);
     }
 
     public void FinishAssignment(
@@ -231,15 +248,19 @@ public sealed class InMemoryExecutionLifecycleStore(
     {
         UpdateWork(
             executionId,
+            ExecutionAuditKind.AssignmentFinished,
             work => work.FinishAssignment(
                 assignmentId,
                 outcome,
-                escalationReason));
+                escalationReason),
+            assignmentId);
     }
 
     private void UpdateWork(
         Guid executionId,
-        Func<WorkItem, WorkItem> update)
+        ExecutionAuditKind kind,
+        Func<WorkItem, WorkItem> update,
+        Guid? changedAssignmentId = null)
     {
         lock (_sync)
         {
@@ -266,7 +287,86 @@ public sealed class InMemoryExecutionLifecycleStore(
                     "Assignment modifications are prohibited.");
             }
 
-            _workItems[executionId] = update(work);
+            var updated = update(work);
+            var occurredAt = timeProvider.GetUtcNow();
+
+            _workItems[executionId] = updated;
+
+            AppendAudit(
+                kind,
+                execution,
+                updated,
+                occurredAt,
+                changedAssignmentId);
         }
+    }
+
+    public ImmutableArray<ExecutionAuditEntry> GetAuditTrail(
+    Guid executionId)
+    {
+        lock (_sync)
+        {
+            return _auditHistory.TryGetValue(
+                executionId,
+                out var entries)
+                    ? entries.ToImmutableArray()
+                    : ImmutableArray<ExecutionAuditEntry>.Empty;
+        }
+    }
+
+    private void AppendAudit(
+    ExecutionAuditKind kind,
+    ExecutionLifecycleRecord execution,
+    WorkItem work,
+    DateTimeOffset occurredAt,
+    Guid? changedAssignmentId = null)
+    {
+        if (!_auditHistory.TryGetValue(
+                work.ExecutionId,
+                out var entries))
+        {
+            entries = [];
+            _auditHistory.Add(work.ExecutionId, entries);
+        }
+
+        var timestamp = occurredAt.ToUniversalTime();
+
+        if (entries.Count > 0 &&
+            timestamp < entries[^1].OccurredAtUtc)
+        {
+            timestamp = entries[^1].OccurredAtUtc;
+        }
+
+        var assignments = work.Assignments
+            .Select(assignment =>
+                new AssignmentAuditReference(
+                    assignment.AssignmentId,
+                    assignment.Sequence,
+                    assignment.AssignedByEmployeeId,
+                    assignment.EmployeeId,
+                    assignment.Status))
+            .ToImmutableArray();
+
+        entries.Add(
+            new ExecutionAuditEntry(
+                Sequence: (long)entries.Count + 1,
+                OccurredAtUtc: timestamp,
+                Kind: kind,
+                ExecutionId: work.ExecutionId,
+                WorkItemId: work.Id,
+                OrganizationId: work.OrganizationId,
+                Purpose: execution.Purpose,
+                InitiatingPrincipal:
+                    execution.InitiatingPrincipal,
+                LifecycleStatus:
+                    execution.State.Status,
+                LifecycleReason:
+                    execution.State.Reason,
+                ChangedAssignmentId:
+                    changedAssignmentId,
+                PlanRecorded: work.PlanRecorded,
+                IsAccepted: work.IsAccepted,
+                Assignments: assignments,
+                Escalations: work.Escalations));
     }
 }
