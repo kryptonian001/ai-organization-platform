@@ -17,11 +17,29 @@ internal sealed class SyntheticOllamaTerminalHandler(
     Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
     : HttpMessageHandler
 {
-    private readonly ConcurrentQueue<CapturedOllamaRequest> _requests = new();
+    private sealed class State(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
+    {
+        internal readonly ConcurrentQueue<CapturedOllamaRequest> Requests = new();
+        internal readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Respond = respond;
+        internal int ConstructionCount;
+    }
 
-    internal IReadOnlyList<CapturedOllamaRequest> Requests => _requests.ToArray();
+    private readonly State _state = new(respond);
 
-    internal int SendCount => _requests.Count;
+    private SyntheticOllamaTerminalHandler(State state) : this(state.Respond) => _state = state;
+
+    internal IReadOnlyList<CapturedOllamaRequest> Requests => _state.Requests.ToArray();
+
+    internal int SendCount => _state.Requests.Count;
+
+    internal int ConstructionCount => Volatile.Read(ref _state.ConstructionCount);
+
+    internal SyntheticOllamaTerminalHandler CreateHandler()
+    {
+        Interlocked.Increment(ref _state.ConstructionCount);
+        return new SyntheticOllamaTerminalHandler(_state);
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -32,14 +50,14 @@ internal sealed class SyntheticOllamaTerminalHandler(
             ? string.Empty
             : await request.Content.ReadAsStringAsync(cancellationToken);
 
-        _requests.Enqueue(new CapturedOllamaRequest(
+        _state.Requests.Enqueue(new CapturedOllamaRequest(
             request.Method.Method,
             request.RequestUri?.AbsoluteUri ?? string.Empty,
             request.Headers.Host,
             request.Content?.Headers.ContentType?.MediaType,
             body));
 
-        return await respond(request, cancellationToken);
+        return await _state.Respond(request, cancellationToken);
     }
 
     protected override HttpResponseMessage Send(

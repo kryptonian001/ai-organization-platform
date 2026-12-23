@@ -63,9 +63,11 @@ public sealed class OllamaConfigurationTests
                 ["Inference:Provider"] = "Ollama",
                 ["Inference:EnableLocalInference"] = "true"
             },
+            terminal,
             registrations);
         await using (factory)
         {
+            OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
             var resolvedClients = new List<IChatClient>();
             var resolutionFailures = new List<Exception>();
             foreach (var key in AgentKeys)
@@ -123,7 +125,7 @@ public sealed class OllamaConfigurationTests
             ["Inference:Provider"] = provider,
             ["Inference:EnableLocalInference"] = enabled
         };
-        await using var factory = OllamaTestHost.Create(environment, configuration);
+        await using var factory = OllamaTestHost.Create(environment, configuration, terminal);
 
         var exception = Assert.Throws<InvalidOperationException>(() => factory.Services);
 
@@ -146,8 +148,8 @@ public sealed class OllamaConfigurationTests
             {
                 ["Inference:Provider"] = "Ollama",
                 ["Inference:EnableLocalInference"] = "true"
-            });
-        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+            }, terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
 
         Assert.Null(factory.Services.GetService<IChatClient>());
         var exception = Assert.Throws<InvalidOperationException>(() => factory.Services
@@ -163,8 +165,8 @@ public sealed class OllamaConfigurationTests
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
         await using var factory = OllamaTestHost.Create(
-            "Development", OllamaTestHost.LocalSettings());
-        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+            "Development", OllamaTestHost.LocalSettings(), terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
@@ -186,8 +188,8 @@ public sealed class OllamaConfigurationTests
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
         await using var factory = OllamaTestHost.Create(
-            "Development", OllamaTestHost.LocalSettings());
-        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+            "Development", OllamaTestHost.LocalSettings(), terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
         var executionId = Guid.NewGuid();
         factory.Services.GetRequiredService<IUsageRecorder>().Record(
             new TokenUsageRecord(

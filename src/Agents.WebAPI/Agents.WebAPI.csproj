@@ -25,4 +25,8 @@
     <ProjectReference Include="..\AI.Ollama\AI.Ollama.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentEvaluationTests" />
+  </ItemGroup>
+
 </Project>

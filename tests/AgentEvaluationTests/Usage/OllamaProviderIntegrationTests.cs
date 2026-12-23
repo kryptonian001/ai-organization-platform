@@ -495,6 +495,7 @@ public sealed class OllamaProviderIntegrationTests
             sp.GetRequiredService<InMemoryExecutionLifecycleStore>());
         services.AddOllamaProvider(
             ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"]);
+        OllamaTestHost.AddSyntheticConstructionOverride(services, terminal);
         foreach (var key in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
         {
             services.AddKeyedSingleton<AIAgent>(key, (sp, serviceKey) =>
@@ -509,7 +510,7 @@ public sealed class OllamaProviderIntegrationTests
                 ValidateScopes = true,
                 ValidateOnBuild = true
             });
-        OllamaTestHost.SubstituteTerminal(provider, terminal);
+        OllamaTestHost.RequireSyntheticClients(provider, terminal);
         return provider;
     }
 

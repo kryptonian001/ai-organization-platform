@@ -1,6 +1,6 @@
-using System.Net.Http;
-using System.Reflection;
 using AI.Ollama;
+using Agents.Runtime.Middleware;
+using Agents.WebAPI.Extensions;
 using Agents.WebAPI.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Employees;
 using Xunit;
-using AI.Ollama.Transport;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -39,7 +38,24 @@ internal static class OllamaTestHost
     internal static WebApplicationFactory<Program> Create(
         string environment,
         IReadOnlyDictionary<string, string?> settings,
-        ICollection<ServiceDescriptor>? registrations = null) =>
+        SyntheticOllamaTerminalHandler terminal,
+        ICollection<ServiceDescriptor>? registrations = null)
+    {
+        ArgumentNullException.ThrowIfNull(terminal);
+        return CreateCore(environment, settings, terminal, registrations);
+    }
+
+    internal static WebApplicationFactory<Program> CreateForRegistrationInspection(
+        string environment,
+        IReadOnlyDictionary<string, string?> settings,
+        ICollection<ServiceDescriptor> registrations) =>
+        CreateCore(environment, settings, null, registrations);
+
+    private static WebApplicationFactory<Program> CreateCore(
+        string environment,
+        IReadOnlyDictionary<string, string?> settings,
+        SyntheticOllamaTerminalHandler? terminal,
+        ICollection<ServiceDescriptor>? registrations) =>
         new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
@@ -69,38 +85,35 @@ internal static class OllamaTestHost
                             registrations.Add(descriptor);
                         }
                     }
+                    if (terminal is not null)
+                    {
+                        AddSyntheticConstructionOverride(services, terminal);
+                    }
                 });
             });
 
-    /// <summary>
-    /// Replaces only the socket handler beneath the production request gate of each
-    /// production-composed keyed client. Must run before the first request. Fails
-    /// closed if the expected production object graph is not found.
-    /// </summary>
-    internal static void SubstituteTerminal(
-        IServiceProvider services,
-        HttpMessageHandler terminal)
+    internal static void AddSyntheticConstructionOverride(
+        IServiceCollection services,
+        SyntheticOllamaTerminalHandler terminal)
     {
-        var httpClientField = typeof(OllamaChatClient).GetField(
-            "_httpClient", BindingFlags.Instance | BindingFlags.NonPublic);
-        var handlerField = typeof(HttpMessageInvoker).GetField(
-            "_handler", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(httpClientField);
-        Assert.NotNull(handlerField);
+        Assert.DoesNotContain(services,
+            descriptor => descriptor.ServiceType == typeof(OllamaClientConstructionOverride));
+        services.AddSingleton<OllamaClientConstructionOverride>(
+            (authorize, quota) => new OllamaChatClient(authorize, quota, terminal.CreateHandler()));
+    }
 
+    internal static void RequireSyntheticClients(
+        IServiceProvider services,
+        SyntheticOllamaTerminalHandler terminal)
+    {
+        Assert.NotNull(services.GetRequiredService<OllamaClientConstructionOverride>());
         foreach (var key in AgentKeys)
         {
             var client = services.GetRequiredKeyedService<IChatClient>(key);
-            var adapter = Assert.IsType<OllamaChatClient>(
-                client.GetService(typeof(OllamaChatClient)));
-            var httpClient = Assert.IsType<HttpClient>(httpClientField.GetValue(adapter));
-            var gate = Assert.IsType<OllamaRequestGateHandler>(
-                handlerField.GetValue(httpClient));
-            var productionTerminal = Assert.IsType<SocketsHttpHandler>(gate.InnerHandler);
-
-            gate.InnerHandler = terminal;
-            productionTerminal.Dispose();
+            Assert.IsType<UsageTrackingChatClient>(client);
+            Assert.IsType<OllamaChatClient>(client.GetService(typeof(OllamaChatClient)));
         }
+        Assert.Equal(AgentKeys.Length, terminal.ConstructionCount);
     }
 
     internal static async Task UntilDispatchedAsync(Task dispatched, Task operation)

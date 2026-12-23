@@ -151,8 +151,8 @@ public sealed class OllamaWebApiWorkflowTests
         SyntheticOllamaTerminalHandler terminal)
     {
         var factory = OllamaTestHost.Create(
-            "Development", OllamaTestHost.LocalSettings());
-        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+            "Development", OllamaTestHost.LocalSettings(), terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
         return factory;
     }
 

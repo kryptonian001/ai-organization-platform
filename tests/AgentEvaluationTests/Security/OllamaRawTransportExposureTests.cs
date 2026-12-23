@@ -2,6 +2,7 @@ using System.Reflection;
 using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
+using Agents.WebAPI.Extensions;
 using AI.Ollama;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +16,7 @@ using AI.Ollama.Transport;
 
 namespace AgentEvaluationTests.Security;
 
-// Covers supported DI and public-API access paths only; arbitrary in-process code
-// (for example reflection, as used by the test substitution) is out of scope.
+// Covers supported DI and public-API access paths only; arbitrary in-process code is out of scope.
 [Trait("Acceptance", "OLLAMA_R1_SECURITY_001")]
 public sealed class OllamaRawTransportExposureTests
 {
@@ -27,7 +27,7 @@ public sealed class OllamaRawTransportExposureTests
     public async Task ActualHostRegistersNoResolvableOllamaTerminalOrGate()
     {
         var registrations = new List<ServiceDescriptor>();
-        await using var factory = OllamaTestHost.Create(
+        await using var factory = OllamaTestHost.CreateForRegistrationInspection(
             "Development", OllamaTestHost.LocalSettings(), registrations);
         var services = factory.Services;
 
@@ -38,7 +38,11 @@ public sealed class OllamaRawTransportExposureTests
                 ImplementationType(descriptor)?.Assembly == providerAssembly)
             .Select(descriptor => descriptor.ServiceType);
         Assert.Equal([typeof(OllamaExecutionQuota)], providerRegistrations);
-
+        Assert.DoesNotContain(registrations, descriptor =>
+            descriptor.ServiceType == typeof(OllamaClientConstructionOverride) ||
+            descriptor.ServiceType == typeof(OllamaTerminalFactory));
+        Assert.Null(services.GetService<OllamaClientConstructionOverride>());
+        Assert.Null(services.GetService(typeof(OllamaTerminalFactory)));
         Assert.Null(services.GetService<SocketsHttpHandler>());
         Assert.Null(services.GetService<OllamaRequestGateHandler>());
         Assert.Null(services.GetService<OllamaChatClient>());
@@ -55,8 +59,11 @@ public sealed class OllamaRawTransportExposureTests
     [Fact]
     public async Task ActualHostKeyedClientsDoNotExposeNativeClientOrHttpTransport()
     {
+        using var terminal = new SyntheticOllamaTerminalHandler(
+            (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
         await using var factory = OllamaTestHost.Create(
-            "Development", OllamaTestHost.LocalSettings());
+            "Development", OllamaTestHost.LocalSettings(), terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
         Type[] prohibited =
         [
             typeof(OpenAI.OpenAIClient),
@@ -105,8 +112,8 @@ public sealed class OllamaRawTransportExposureTests
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
         await using var factory = OllamaTestHost.Create(
-            "Development", OllamaTestHost.LocalSettings());
-        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+            "Development", OllamaTestHost.LocalSettings(), terminal);
+        OllamaTestHost.RequireSyntheticClients(factory.Services, terminal);
         var client = factory.Services.GetRequiredKeyedService<IChatClient>("CTO");
 
         var rejection = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -126,16 +133,24 @@ public sealed class OllamaRawTransportExposureTests
                 factory.Services.GetRequiredService<EmployeeDirectory>().OrganizationId,
                 "Synthetic admitted work"),
             origin);
-        using var scope = factory.Services.GetRequiredService<UsageExecutionContext>()
-            .BeginAdvisoryScope(executionId, origin);
+        using (factory.Services.GetRequiredService<UsageExecutionContext>()
+            .BeginAdvisoryScope(executionId, origin))
+        {
+            var response = await client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Admitted synthetic request")],
+                cancellationToken: TestContext.Current.CancellationToken);
 
-        var response = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "Admitted synthetic request")],
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Equal("Synthetic Ollama response", response.Text);
+            Assert.Equal("Synthetic Ollama response", response.Text);
+        }
         Assert.Equal(OllamaPolicy.ChatCompletionEndpoint,
             Assert.Single(terminal.Requests).Uri);
+
+        var subsequentRejection = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Unadmitted synthetic request after admission")],
+                cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("An admitted execution is required.", subsequentRejection.Message);
+        Assert.Equal(1, terminal.SendCount);
     }
 
     private static Type? ImplementationType(ServiceDescriptor descriptor) =>

@@ -11,6 +11,11 @@ using Organization.Domain.Employees;
 
 namespace Agents.WebAPI.Extensions;
 
+internal delegate OllamaChatClient
+    OllamaClientConstructionOverride(
+        Func<Guid> authorize,
+        OllamaExecutionQuota quota);
+
 public static class OllamaProviderExtensions
 {
     public static IServiceCollection AddOllamaProvider(
@@ -51,9 +56,21 @@ public static class OllamaProviderExtensions
                             sp.GetRequiredService<
                                 IExecutionLifecycleStore>());
 
-                    var provider = new OllamaChatClient(
-                        admission.Authorize,
-                        sp.GetRequiredService<OllamaExecutionQuota>());
+                    var quota =
+                        sp.GetRequiredService<OllamaExecutionQuota>();
+
+                    var constructionOverride =
+                        sp.GetService<OllamaClientConstructionOverride>();
+
+                    var provider = constructionOverride is null
+                        ? new OllamaChatClient(
+                            admission.Authorize,
+                            quota)
+                        : constructionOverride(
+                            admission.Authorize,
+                            quota)
+                            ?? throw new InvalidOperationException(
+                                "Ollama client construction returned null.");
 
                     return new UsageTrackingChatClient(
                         provider,
