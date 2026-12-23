@@ -170,6 +170,125 @@ public sealed class OllamaExecutionAdmissionTests
     }
 
     [Theory]
+    [InlineData("all-assignments-completed")]
+    [InlineData("early-assignment-failure")]
+    [InlineData("empty-recorded-plan")]
+    public async Task CtoFinalAssessmentIsAdmittedForTerminalPlanState(
+        string scenario)
+    {
+        var executionId = Guid.NewGuid();
+        var purpose = AdvisoryExecutionPurpose.Delegation;
+        var origin = new AdvisoryExecutionOrigin(Operator, purpose);
+        var store = StartStore(executionId, purpose, Organization, origin);
+        var directory = new SyntheticEmployeeDirectoryStore().Load();
+        var cto = directory.RequireActive("CTO");
+        var sre = directory.RequireActive("SRE");
+
+        switch (scenario)
+        {
+            case "all-assignments-completed":
+                var completedSre = CreateAssignment(sre, 1);
+                var completedEngineer = CreateAssignment(
+                    directory.RequireActive("SoftwareEngineer"),
+                    2);
+                store.RecordPlan(
+                    executionId,
+                    [completedSre, completedEngineer]);
+
+                foreach (var assignment in new[]
+                    { completedSre, completedEngineer })
+                {
+                    store.StartAssignment(executionId, assignment.AssignmentId);
+                    store.FinishAssignment(
+                        executionId,
+                        assignment.AssignmentId,
+                        WorkAssignmentStatus.Completed);
+                }
+                break;
+
+            case "early-assignment-failure":
+                var failedAssignment = CreateAssignment(sre, 1);
+                var remainingAssignment = CreateAssignment(
+                    directory.RequireActive("SoftwareEngineer"),
+                    2);
+                store.RecordPlan(
+                    executionId,
+                    [failedAssignment, remainingAssignment]);
+                store.StartAssignment(executionId, failedAssignment.AssignmentId);
+                store.FinishAssignment(
+                    executionId,
+                    failedAssignment.AssignmentId,
+                    WorkAssignmentStatus.Failed);
+                break;
+
+            case "empty-recorded-plan":
+                store.RecordPlan(executionId, []);
+                break;
+        }
+
+        var snapshot = Snapshot(
+            Organization,
+            cto.Id,
+            cto.AgentKey,
+            executionId,
+            assignmentId: null,
+            origin);
+        await AssertAdmitted(store, snapshot);
+    }
+
+    [Theory]
+    [InlineData("running-assignment")]
+    [InlineData("before-assignment-begin")]
+    [InlineData("non-cto-assessment")]
+    public async Task CtoFinalAssessmentIsRejectedForIncompleteOrUnauthorizedContext(
+        string scenario)
+    {
+        var executionId = Guid.NewGuid();
+        var purpose = AdvisoryExecutionPurpose.Delegation;
+        var origin = new AdvisoryExecutionOrigin(Operator, purpose);
+        var store = StartStore(executionId, purpose, Organization, origin);
+        var directory = new SyntheticEmployeeDirectoryStore().Load();
+        var cto = directory.RequireActive("CTO");
+        var sre = directory.RequireActive("SRE");
+        var employeeId = cto.Id;
+        var agentKey = cto.AgentKey;
+
+        switch (scenario)
+        {
+            case "running-assignment":
+                var runningAssignment = CreateAssignment(sre, 1);
+                store.RecordPlan(executionId, [runningAssignment]);
+                store.StartAssignment(executionId, runningAssignment.AssignmentId);
+                break;
+
+            case "before-assignment-begin":
+                store.RecordPlan(executionId, [CreateAssignment(sre, 1)]);
+                break;
+
+            case "non-cto-assessment":
+                var completedAssignment = CreateAssignment(sre, 1);
+                store.RecordPlan(executionId, [completedAssignment]);
+                store.StartAssignment(executionId, completedAssignment.AssignmentId);
+                store.FinishAssignment(
+                    executionId,
+                    completedAssignment.AssignmentId,
+                    WorkAssignmentStatus.Completed);
+                employeeId = sre.Id;
+                agentKey = sre.AgentKey;
+                break;
+        }
+
+        var snapshot = Snapshot(
+            Organization,
+            employeeId,
+            agentKey,
+            executionId,
+            assignmentId: null,
+            origin);
+        await AssertRejected(store, snapshot);
+    }
+
+    [Theory]
     [InlineData("mismatched-employee")]
     [InlineData("mismatched-agent-key")]
     [InlineData("completed-assignment")]
@@ -304,9 +423,12 @@ public sealed class OllamaExecutionAdmissionTests
     }
 
     private static WorkAssignment CreateSreAssignment(Employee employee) =>
+        CreateAssignment(employee, 1);
+
+    private static WorkAssignment CreateAssignment(Employee employee, int sequence) =>
         new(
             Guid.NewGuid(),
-            1,
+            sequence,
             "synthetic-employee-cto",
             employee.Id,
             employee.AgentKey,
