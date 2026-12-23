@@ -78,18 +78,28 @@ public sealed class OllamaExecutionAdmission(
     {
         if (snapshot.AssignmentId is null)
         {
+            var remainingAssignments = work.Assignments
+                .SkipWhile(assignment =>
+                    assignment.Status == WorkAssignmentStatus.Completed)
+                .ToArray();
+
             var finalAssessmentAllowed =
                 work.PlanRecorded &&
-                work.Assignments.All(assignment =>
-                    assignment.Status is
-                        WorkAssignmentStatus.Completed or
-                        WorkAssignmentStatus.Failed);
+                (
+                    remainingAssignments.Length == 0 ||
+                    (
+                        remainingAssignments[0].Status ==
+                            WorkAssignmentStatus.Failed &&
+                        remainingAssignments.Skip(1).All(assignment =>
+                            assignment.Status == WorkAssignmentStatus.Planned)
+                    )
+                );
 
             if (snapshot.RegisteredAgentKey != "CTO" ||
                 (work.PlanRecorded && !finalAssessmentAllowed))
             {
                 throw new InvalidOperationException(
-                    "Unauthorized delegation planning request.");
+                    "Unauthorized CTO delegation request.");
             }
 
             return;
