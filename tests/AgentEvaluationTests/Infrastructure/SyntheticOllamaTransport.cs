@@ -3,7 +3,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using AI.Ollama;
-using AI.Ollama.Transport;
 
 namespace AgentEvaluationTests.Infrastructure;
 
@@ -48,12 +47,6 @@ internal sealed class SyntheticOllamaTerminalHandler(
         CancellationToken cancellationToken) =>
         throw new InvalidOperationException(
             "Synchronous requests are not supported by the synthetic transport.");
-}
-
-internal sealed class SyntheticOllamaTerminalFactory(
-    HttpMessageHandler handler) : OllamaTerminalFactory
-{
-    public override HttpMessageHandler Create() => handler;
 }
 
 internal static class SyntheticOllamaResponses

@@ -9,6 +9,8 @@ public sealed class OllamaRequestGateHandler
 
     private readonly OllamaExecutionQuota _quota;
 
+    private const int MaximumFunctionArgumentDepth = 32;
+
     private static readonly HashSet<string> AllowedProperties =
         new(StringComparer.Ordinal)
         {
@@ -306,9 +308,40 @@ public sealed class OllamaRequestGateHandler
                     ReadString(function, "name")),
                 "Function name is required.");
 
+            ValidateFunctionArguments(
+                ReadString(function, "arguments"));
+        }
+    }
+
+    private static void ValidateFunctionArguments(
+    string? arguments)
+    {
+        Require(
+            !string.IsNullOrWhiteSpace(arguments),
+            "Function arguments must be serialized JSON.");
+
+        try
+        {
+            using var document = JsonDocument.Parse(
+                arguments!,
+                new JsonDocumentOptions
+                {
+                    MaxDepth = MaximumFunctionArgumentDepth,
+                    AllowTrailingCommas = false,
+                    CommentHandling = JsonCommentHandling.Disallow
+                });
+
             Require(
-                ReadString(function, "arguments") is not null,
-                "Function arguments must be serialized text.");
+                document.RootElement.ValueKind ==
+                    JsonValueKind.Object,
+                "Function arguments must be a JSON object.");
+
+            RejectDuplicates(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException(
+                "Invalid function argument JSON.");
         }
     }
 

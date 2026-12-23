@@ -1,3 +1,4 @@
+using System.ClientModel;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,6 @@ using Agents.Runtime.Middleware;
 using Agents.WebAPI.Extensions;
 using AgentEvaluationTests.Infrastructure;
 using AI.Ollama;
-using AI.Ollama.Transport;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -263,7 +263,8 @@ public sealed class OllamaProviderIntegrationTests
             source.Token,
             new WorkItemSeed("synthetic-organization", "Synthetic streaming cancellation"));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution.WaitAsync(
+            OllamaTestHost.WaitLimit, TestContext.Current.CancellationToken));
 
         var record = Assert.Single(services.GetRequiredService<IUsageRecorder>()
             .GetRecords(executionId));
@@ -278,12 +279,13 @@ public sealed class OllamaProviderIntegrationTests
     [Fact]
     public async Task CancellationDuringSyntheticRequestRecordsCancelledUsageAndLifecycle()
     {
-        using var started = new SemaphoreSlim(0, 1);
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         var terminal = new SyntheticOllamaTerminalHandler(
             async (_, cancellationToken) =>
             {
-                started.Release();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                started.TrySetResult();
+                await Task.Delay(OllamaTestHost.WaitLimit, cancellationToken);
                 throw new InvalidOperationException("Unreachable synthetic response.");
             });
         await using var services = CreateServices(terminal);
@@ -317,9 +319,17 @@ public sealed class OllamaProviderIntegrationTests
             source.Token,
             new WorkItemSeed("synthetic-organization", "Synthetic request cancellation"));
 
-        await started.WaitAsync(TestContext.Current.CancellationToken);
-        source.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
+        try
+        {
+            await OllamaTestHost.UntilDispatchedAsync(started.Task, execution);
+            source.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution.WaitAsync(
+                OllamaTestHost.WaitLimit, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            source.Cancel();
+        }
 
         var record = Assert.Single(services.GetRequiredService<IUsageRecorder>()
             .GetRecords(executionId));
@@ -345,7 +355,7 @@ public sealed class OllamaProviderIntegrationTests
         var executionId = Guid.NewGuid();
         var client = services.GetRequiredKeyedService<IChatClient>("CTO");
 
-        await Assert.ThrowsAnyAsync<Exception>(() => runner.RunAsync(
+        var failure = await Assert.ThrowsAsync<ClientResultException>(() => runner.RunAsync(
             executionId,
             AdvisoryExecutionPurpose.IncidentInvestigation,
             new AdvisoryExecutionOrigin(
@@ -366,6 +376,7 @@ public sealed class OllamaProviderIntegrationTests
             TestContext.Current.CancellationToken,
             new WorkItemSeed("synthetic-organization", "Synthetic provider failure")));
 
+        Assert.Equal((int)HttpStatusCode.ServiceUnavailable, failure.Status);
         var record = Assert.Single(services.GetRequiredService<IUsageRecorder>()
             .GetRecords(executionId));
         Assert.Equal(UsageExecutionStatus.Failed, record.Status);
@@ -482,8 +493,6 @@ public sealed class OllamaProviderIntegrationTests
         services.AddSingleton<InMemoryExecutionLifecycleStore>();
         services.AddSingleton<IExecutionLifecycleStore>(sp =>
             sp.GetRequiredService<InMemoryExecutionLifecycleStore>());
-        services.AddSingleton<OllamaTerminalFactory>(
-            new SyntheticOllamaTerminalFactory(terminal));
         services.AddOllamaProvider(
             ["CTO", "SRE", "SoftwareEngineer", "QAEngineer"]);
         foreach (var key in new[] { "CTO", "SRE", "SoftwareEngineer", "QAEngineer" })
@@ -494,12 +503,14 @@ public sealed class OllamaProviderIntegrationTests
                     name: (string)serviceKey!));
         }
 
-        return services.BuildServiceProvider(
+        var provider = services.BuildServiceProvider(
             new ServiceProviderOptions
             {
                 ValidateScopes = true,
                 ValidateOnBuild = true
             });
+        OllamaTestHost.SubstituteTerminal(provider, terminal);
+        return provider;
     }
 
     private static Guid StartExecution(

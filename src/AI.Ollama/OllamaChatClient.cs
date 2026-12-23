@@ -1,10 +1,10 @@
 ﻿using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
-using AI.Ollama.Transport;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
+using AI.Ollama.Transport;
 
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -18,13 +18,27 @@ public sealed class OllamaChatClient : IChatClient
 
     public OllamaChatClient(
         Func<Guid> authorize,
-        OllamaExecutionQuota quota,
-        OllamaTerminalFactory terminalFactory)
+        OllamaExecutionQuota quota)
+        : this(
+            authorize,
+            quota,
+            OllamaTerminalFactory.Create())
     {
+    }
+
+    internal OllamaChatClient(
+        Func<Guid> authorize,
+        OllamaExecutionQuota quota,
+        HttpMessageHandler terminal)
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        ArgumentNullException.ThrowIfNull(quota);
+        ArgumentNullException.ThrowIfNull(terminal);
+
         var gate = new OllamaRequestGateHandler(
             authorize,
             quota,
-            terminalFactory.Create());
+            terminal);
 
         _httpClient = new HttpClient(gate)
         {

@@ -113,7 +113,7 @@ public sealed class OllamaExecutionAdmissionTests
         using var client = new OllamaChatClient(
             admission.Authorize,
             new OllamaExecutionQuota(),
-            new SyntheticOllamaTerminalFactory(terminal));
+            terminal);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Inactive employee must not dispatch")],
@@ -257,7 +257,7 @@ public sealed class OllamaExecutionAdmissionTests
         using var client = new OllamaChatClient(
             admission.Authorize,
             new OllamaExecutionQuota(),
-            new SyntheticOllamaTerminalFactory(terminal));
+            terminal);
 
         await Assert.ThrowsAnyAsync<Exception>(() => client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Synthetic unauthorized request")],
@@ -279,7 +279,7 @@ public sealed class OllamaExecutionAdmissionTests
         using var client = new OllamaChatClient(
             admission.Authorize,
             new OllamaExecutionQuota(),
-            new SyntheticOllamaTerminalFactory(terminal));
+            terminal);
 
         await client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Synthetic authorized request")],

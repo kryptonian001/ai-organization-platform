@@ -1,8 +1,8 @@
 ﻿namespace AI.Ollama.Transport;
 
-public class OllamaTerminalFactory
+internal static class OllamaTerminalFactory
 {
-    public virtual HttpMessageHandler Create()
+    internal static HttpMessageHandler Create()
     {
         return new SocketsHttpHandler
         {

@@ -2,17 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgentEvaluationTests.Infrastructure;
-using Agents.Runtime.Middleware;
-using Agents.WebAPI.Security;
 using AI.Ollama;
-using AI.Ollama.Transport;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Organization.Application.Interfaces.Employees;
 using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Models.Delegation;
@@ -158,33 +150,10 @@ public sealed class OllamaWebApiWorkflowTests
     private static WebApplicationFactory<Program> CreateFactory(
         SyntheticOllamaTerminalHandler terminal)
     {
-        var settings = new Dictionary<string, string?>
-        {
-            ["Inference:Provider"] = "Ollama",
-            ["Inference:EnableLocalInference"] = "true",
-            [LocalOperatorAuthenticationHandler.CredentialDigestConfigurationKey] =
-                SyntheticIntegrationTestHost.OperatorCredentialDigest
-        };
-
-        return new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, configuration) =>
-                {
-                    configuration.Sources.Clear();
-                    configuration.AddInMemoryCollection(settings);
-                });
-                builder.ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<IEmployeeDirectoryStore>();
-                    services.AddSingleton<IEmployeeDirectoryStore,
-                        SyntheticEmployeeDirectoryStore>();
-                    services.RemoveAll<OllamaTerminalFactory>();
-                    services.AddSingleton<OllamaTerminalFactory>(
-                        new SyntheticOllamaTerminalFactory(terminal));
-                });
-            });
+        var factory = OllamaTestHost.Create(
+            "Development", OllamaTestHost.LocalSettings());
+        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
+        return factory;
     }
 
     private static SyntheticOllamaTerminalHandler RespondWith(

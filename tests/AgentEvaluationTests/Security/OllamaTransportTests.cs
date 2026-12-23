@@ -1,3 +1,4 @@
+using System.ClientModel;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -120,11 +121,12 @@ public sealed class OllamaTransportTests
                     statusCode: HttpStatusCode.ServiceUnavailable)));
         using var client = CreateClient(terminal);
 
-        await Assert.ThrowsAnyAsync<Exception>(() =>
+        var exception = await Assert.ThrowsAsync<ClientResultException>(() =>
             client.GetResponseAsync(
                 [new ChatMessage(ChatRole.User, "synthetic request")],
                 cancellationToken: TestContext.Current.CancellationToken));
 
+        Assert.Equal((int)HttpStatusCode.ServiceUnavailable, exception.Status);
         Assert.Equal(1, terminal.SendCount);
         Assert.Equal(
             "http://127.0.0.1:11434/v1/chat/completions",
@@ -160,12 +162,13 @@ public sealed class OllamaTransportTests
     [Fact]
     public async Task CancellationDuringSyntheticRequestPropagatesAfterSingleDispatch()
     {
-        using var started = new SemaphoreSlim(0, 1);
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         var terminal = new SyntheticOllamaTerminalHandler(
             async (_, cancellationToken) =>
             {
-                started.Release();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                started.TrySetResult();
+                await Task.Delay(OllamaTestHost.WaitLimit, cancellationToken);
                 throw new InvalidOperationException("Unreachable synthetic response.");
             });
         using var client = CreateClient(terminal);
@@ -174,10 +177,19 @@ public sealed class OllamaTransportTests
         var request = client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "synthetic request")],
             cancellationToken: source.Token);
-        await started.WaitAsync(TestContext.Current.CancellationToken);
-        source.Cancel();
+        try
+        {
+            await OllamaTestHost.UntilDispatchedAsync(started.Task, request);
+            source.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(
+                OllamaTestHost.WaitLimit, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            source.Cancel();
+        }
+
         Assert.Equal(1, terminal.SendCount);
     }
 
@@ -200,8 +212,7 @@ public sealed class OllamaTransportTests
     [Fact]
     public void ProductionTerminalDisablesRedirectsProxyAndCookies()
     {
-        var factory = new OllamaTerminalFactory();
-        using var terminal = Assert.IsType<SocketsHttpHandler>(factory.Create());
+        using var terminal = Assert.IsType<SocketsHttpHandler>(OllamaTerminalFactory.Create());
 
         Assert.False(terminal.AllowAutoRedirect);
         Assert.False(terminal.UseProxy);
@@ -214,6 +225,8 @@ public sealed class OllamaTransportTests
         var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(
                 SyntheticOllamaResponses.Completion()));
+        const string destination = "Unauthorized Ollama destination.";
+        const string outputLimit = "Unauthorized output-token limit.";
         var invalidRequests = new (string Uri, string Method, string? Host,
             string ContentType, string? Encoding, string Body)[]
         {
@@ -268,6 +281,30 @@ public sealed class OllamaTransportTests
                 "application/json", null,
                 new string(' ', OllamaPolicy.MaximumRequestBytes + 1))
         };
+        string[] expectedReasons =
+        [
+            destination,
+            destination,
+            destination,
+            destination,
+            destination,
+            destination,
+            "Unauthorized HTTP method.",
+            "Unauthorized Host header.",
+            "Unsupported request content.",
+            "Unsupported request content.",
+            "Duplicate request property.",
+            "Unauthorized Ollama model.",
+            "Unsupported local inference property.",
+            "Only text content is supported.",
+            "Only function tools are supported.",
+            "Only function tool calls are supported.",
+            outputLimit,
+            outputLimit,
+            "Exactly one output-token limit is required.",
+            "Local inference payload limit exceeded."
+        ];
+        Assert.Equal(invalidRequests.Length, expectedReasons.Length);
 
         using var gate = new OllamaRequestGateHandler(
             () => ExecutionId,
@@ -275,7 +312,7 @@ public sealed class OllamaTransportTests
             terminal);
         using var invoker = new HttpMessageInvoker(gate);
 
-        foreach (var invalid in invalidRequests)
+        foreach (var (invalid, reason) in invalidRequests.Zip(expectedReasons))
         {
             using var request = new HttpRequestMessage(
                 new HttpMethod(invalid.Method),
@@ -302,7 +339,7 @@ public sealed class OllamaTransportTests
                     TestContext.Current.CancellationToken);
             });
             Assert.Equal(sendsBefore, terminal.SendCount);
-            Assert.NotNull(exception);
+            Assert.Equal(reason, Assert.IsType<InvalidOperationException>(exception).Message);
         }
     }
 
@@ -406,7 +443,7 @@ public sealed class OllamaTransportTests
         new(
             () => ExecutionId,
             new OllamaExecutionQuota(),
-            new SyntheticOllamaTerminalFactory(terminal));
+            terminal);
 
     private static string ValidPayload() =>
         "{\"model\":\"qwen3:8b-q4_K_M\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"max_tokens\":1}";

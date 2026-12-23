@@ -3,8 +3,6 @@ using Agents.Runtime.Middleware;
 using Agents.WebAPI.Security;
 
 using AI.Ollama;
-using AI.Ollama.Transport;
-
 using Microsoft.Extensions.AI;
 
 using Organization.Application.Interfaces.Runtime;
@@ -19,8 +17,6 @@ public static class OllamaProviderExtensions
         this IServiceCollection services,
         IEnumerable<string> agentNames)
     {
-        services.AddSingleton<OllamaTerminalFactory>();
-
         services.AddSingleton<OllamaExecutionQuota>();
 
         foreach (var agentName in agentNames)
@@ -57,10 +53,7 @@ public static class OllamaProviderExtensions
 
                     var provider = new OllamaChatClient(
                         admission.Authorize,
-                        sp.GetRequiredService<
-                            OllamaExecutionQuota>(),
-                        sp.GetRequiredService<
-                            OllamaTerminalFactory>());
+                        sp.GetRequiredService<OllamaExecutionQuota>());
 
                     return new UsageTrackingChatClient(
                         provider,

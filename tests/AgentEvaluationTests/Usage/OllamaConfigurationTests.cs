@@ -3,23 +3,14 @@ using System.Net.Http.Json;
 using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Middleware;
 using Agents.WebAPI.Configuration;
-using Agents.WebAPI.Security;
 using AI.Ollama;
-using AI.Ollama.Transport;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Organization.Application.Interfaces.Employees;
 using Organization.Application.Interfaces.Financial;
 using Organization.Application.Interfaces.Usage;
 using Organization.Contracts.Financial;
-using Organization.Contracts.Security;
 using Organization.Contracts.Usage;
-using Organization.Domain.Employees;
 using Xunit;
 
 namespace AgentEvaluationTests.Usage;
@@ -64,15 +55,15 @@ public sealed class OllamaConfigurationTests
     {
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        var factory = CreateLocalFactory(
+        var registrations = new List<ServiceDescriptor>();
+        var factory = OllamaTestHost.Create(
             "Development",
             new Dictionary<string, string?>
             {
                 ["Inference:Provider"] = "Ollama",
                 ["Inference:EnableLocalInference"] = "true"
             },
-            terminal,
-            out var registrations);
+            registrations);
         await using (factory)
         {
             var resolvedClients = new List<IChatClient>();
@@ -132,16 +123,15 @@ public sealed class OllamaConfigurationTests
             ["Inference:Provider"] = provider,
             ["Inference:EnableLocalInference"] = enabled
         };
-        await using var factory = CreateLocalFactory(
-            environment,
-            configuration,
-            terminal,
-            out _);
+        await using var factory = OllamaTestHost.Create(environment, configuration);
 
-        var exception = Record.Exception(() =>
-            factory.Services.GetRequiredService<EmployeeDirectory>());
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.Services);
 
-        Assert.NotNull(exception);
+        Assert.Equal(
+            provider == "Unsupported"
+                ? "Unsupported inference provider."
+                : "Local inference is not authorized.",
+            exception.Message);
         Assert.Equal(0, terminal.SendCount);
     }
 
@@ -150,19 +140,20 @@ public sealed class OllamaConfigurationTests
     {
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        await using var factory = CreateLocalFactory(
+        await using var factory = OllamaTestHost.Create(
             "Development",
             new Dictionary<string, string?>
             {
                 ["Inference:Provider"] = "Ollama",
                 ["Inference:EnableLocalInference"] = "true"
-            },
-            terminal,
-            out _);
+            });
+        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
 
         Assert.Null(factory.Services.GetService<IChatClient>());
-        Assert.Throws<InvalidOperationException>(() => factory.Services
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.Services
             .GetRequiredKeyedService<IChatClient>("unregistered-provider-role"));
+        Assert.Contains(typeof(IChatClient).FullName!, exception.Message,
+            StringComparison.Ordinal);
         Assert.Equal(0, terminal.SendCount);
     }
 
@@ -171,17 +162,9 @@ public sealed class OllamaConfigurationTests
     {
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        await using var factory = CreateLocalFactory(
-            "Development",
-            new Dictionary<string, string?>
-            {
-                ["Inference:Provider"] = "Ollama",
-                ["Inference:EnableLocalInference"] = "true",
-                [LocalOperatorAuthenticationHandler.CredentialDigestConfigurationKey] =
-                    SyntheticIntegrationTestHost.OperatorCredentialDigest
-            },
-            terminal,
-            out _);
+        await using var factory = OllamaTestHost.Create(
+            "Development", OllamaTestHost.LocalSettings());
+        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
@@ -202,17 +185,9 @@ public sealed class OllamaConfigurationTests
     {
         using var terminal = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        await using var factory = CreateLocalFactory(
-            "Development",
-            new Dictionary<string, string?>
-            {
-                ["Inference:Provider"] = "Ollama",
-                ["Inference:EnableLocalInference"] = "true",
-                [LocalOperatorAuthenticationHandler.CredentialDigestConfigurationKey] =
-                    SyntheticIntegrationTestHost.OperatorCredentialDigest
-            },
-            terminal,
-            out _);
+        await using var factory = OllamaTestHost.Create(
+            "Development", OllamaTestHost.LocalSettings());
+        OllamaTestHost.SubstituteTerminal(factory.Services, terminal);
         var executionId = Guid.NewGuid();
         factory.Services.GetRequiredService<IUsageRecorder>().Record(
             new TokenUsageRecord(
@@ -230,37 +205,5 @@ public sealed class OllamaConfigurationTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, terminal.SendCount);
-    }
-
-    private static WebApplicationFactory<Program> CreateLocalFactory(
-        string environment,
-        IReadOnlyDictionary<string, string?> settings,
-        SyntheticOllamaTerminalHandler terminal,
-        out List<ServiceDescriptor> registrations)
-    {
-        var captured = new List<ServiceDescriptor>();
-        var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment(environment);
-                builder.ConfigureAppConfiguration((_, configuration) =>
-                {
-                    configuration.Sources.Clear();
-                    configuration.AddInMemoryCollection(settings);
-                });
-                builder.ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<IEmployeeDirectoryStore>();
-                    services.AddSingleton<IEmployeeDirectoryStore,
-                        SyntheticEmployeeDirectoryStore>();
-                    services.RemoveAll<OllamaTerminalFactory>();
-                    services.AddSingleton<OllamaTerminalFactory>(
-                        new SyntheticOllamaTerminalFactory(terminal));
-                    services.AddSingleton(terminal);
-                    captured.AddRange(services);
-                });
-            });
-        registrations = captured;
-        return factory;
     }
 }
