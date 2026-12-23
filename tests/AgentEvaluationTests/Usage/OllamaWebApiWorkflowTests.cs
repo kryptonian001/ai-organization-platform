@@ -100,7 +100,9 @@ public sealed class OllamaWebApiWorkflowTests
             new { Objective = "Investigate the synthetic local incident" },
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var responseBody = await response.Content.ReadAsStringAsync(
+            TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, responseBody);
         Assert.Equal(5, terminal.SendCount);
         var executions = factory.Services
             .GetRequiredService<IExecutionLifecycleStore>()

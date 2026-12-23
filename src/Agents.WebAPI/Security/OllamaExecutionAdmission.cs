@@ -78,8 +78,15 @@ public sealed class OllamaExecutionAdmission(
     {
         if (snapshot.AssignmentId is null)
         {
+            var finalAssessmentAllowed =
+                work.PlanRecorded &&
+                work.Assignments.All(assignment =>
+                    assignment.Status is
+                        WorkAssignmentStatus.Completed or
+                        WorkAssignmentStatus.Failed);
+
             if (snapshot.RegisteredAgentKey != "CTO" ||
-                work.PlanRecorded)
+                (work.PlanRecorded && !finalAssessmentAllowed))
             {
                 throw new InvalidOperationException(
                     "Unauthorized delegation planning request.");
