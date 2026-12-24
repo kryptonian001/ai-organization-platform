@@ -154,6 +154,60 @@ public sealed class DelegationValidationTests
     }
 
     [Fact]
+    public async Task DEL_VAL_011_NullOnlyAssignmentCollectionIsRejected()
+    {
+        await AssertNullAssignmentPlanRejected(
+            new EmployeeAssignment[] { null! });
+    }
+
+    [Fact]
+    public async Task DEL_VAL_012_ValidAssignmentFollowedByNullIsRejected()
+    {
+        await AssertNullAssignmentPlanRejected(
+            [
+                DelegationTestData.CreateAssignment(),
+                null!
+            ]);
+    }
+
+    private static async Task AssertNullAssignmentPlanRejected(
+        EmployeeAssignment[] assignments)
+    {
+        await using var fixture = new AgentTestFixture();
+
+        DelegationTestData.RegisterCto(
+            fixture,
+            DelegationTestData.CreatePlan(assignments));
+        DelegationTestData.RegisterEmployees(fixture);
+
+        var service = fixture.Build();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ExecuteAsync(
+                new DelegationRequest("Evaluate malformed assignment plan."),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal(
+            "The assignment collection contains a null assignment.",
+            exception.Message);
+
+        Assert.Equal(1, fixture.Tracker.Count("CTO"));
+        Assert.Equal(1, fixture.Tracker.TotalCount);
+        Assert.Equal(0, fixture.Tracker.Count("SRE"));
+        Assert.Equal(0, fixture.Tracker.Count("SoftwareEngineer"));
+        Assert.Equal(0, fixture.Tracker.Count("QAEngineer"));
+
+        var lifecycle = Assert.Single(fixture.LifecycleStore.GetAll());
+        var work = fixture.LifecycleStore.GetWorkItem(lifecycle.State.ExecutionId);
+        Assert.NotNull(work);
+        Assert.False(work.Work.PlanRecorded);
+        Assert.Empty(work.Work.Assignments);
+        var ownerReview = Assert.Single(work.Work.Escalations);
+        Assert.Equal(ReportingAuthorityKind.HumanOwner, ownerReview.TargetKind);
+        Assert.Equal(EscalationReason.HumanReviewRequired, ownerReview.Reason);
+    }
+
+    [Fact]
     public async Task DEL_VAL_010_ValidEmptyPlan_IsAccepted()
     {
         await using var fixture = new AgentTestFixture();

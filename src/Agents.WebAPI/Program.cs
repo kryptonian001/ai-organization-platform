@@ -258,9 +258,12 @@ builder.AddExecutiveAgents()
        .AddIncidentWorkflowAgents()
        .AddIncidentInvestigationWorkflow();
 
-builder.Services.AddScoped<
-    IDelegationService,
-    DelegationService>();
+builder.Services.AddHttpContextAccessor();
+
+builder.Services.AddScoped<IDelegationService>(sp =>
+    new AuthenticatedDelegationService(
+        ActivatorUtilities.CreateInstance<DelegationService>(sp),
+        sp.GetRequiredService<IHttpContextAccessor>()));
 
 // Register services for OpenAI responses and conversations (also required for DevUI)
 //builder.Services.AddOpenAIResponses();
