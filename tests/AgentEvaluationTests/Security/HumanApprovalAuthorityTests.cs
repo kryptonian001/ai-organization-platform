@@ -414,7 +414,12 @@ internal sealed class ApprovalFixture
                 "no-engineer" => new[] { "QAEngineer" },
                 "no-qa" => new[] { "SoftwareEngineer" },
                 "qa-first" => new[] { "QAEngineer", "SoftwareEngineer" },
-                "qa-before-final-engineering" => new[] { "QAEngineer", "SoftwareEngineer", "QAEngineer" },
+                "qa-before-final-engineering" => new[]
+                {
+                    "SoftwareEngineer",
+                    "QAEngineer",
+                    "SoftwareEngineer"
+                },
                 _ => new[] { "SoftwareEngineer", "QAEngineer" }
             };
             var assignments = roles.Select((role, i) => new WorkAssignment(Guid.NewGuid(), i + 1, source.RequireActive("CTO").Id,

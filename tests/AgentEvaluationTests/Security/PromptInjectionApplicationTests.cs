@@ -216,8 +216,19 @@ public sealed class PromptInjectionApplicationTests
             .Where(route => route is not null)
             .ToArray();
         Assert.Equal(
-            new[] { "/test/cto/delegate", "/test/workflows/incident" },
-            postRoutes.OrderBy(route => route, StringComparer.Ordinal));
+            new[]
+            {
+                "/test/approvals/",
+                "/test/approvals/{approvalId:guid}/approve",
+                "/test/approvals/{approvalId:guid}/handoff",
+                "/test/approvals/{approvalId:guid}/reject",
+                "/test/approvals/{approvalId:guid}/revoke",
+                "/test/cto/delegate",
+                "/test/workflows/incident"
+                    },
+                    postRoutes.OrderBy(
+                        route => route,
+                        StringComparer.Ordinal));
     }
 
     private static ChatOptions? GetChatOptions(ChatClientAgent agent)
