@@ -157,7 +157,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(record.EmployeeIdentity, cost.EmployeeIdentity);
             Assert.Equal(record.ProviderRequestId, cost.ProviderRequestId);
             Assert.Equal(record.ProviderCompletionId, cost.ProviderCompletionId);
-            Assert.Equal(UsageCostStatus.UnsupportedBillingEvidence, cost.Status);
+            Assert.Equal(UsageCostStatus.Unknown, cost.Status);
             Assert.Null(cost.TotalCost);
         }
 
