@@ -311,7 +311,7 @@ public sealed class OpenAIRequestValidator
                 arguments!,
                 new JsonDocumentOptions
                 {
-                    MaxDepth = MaximumFunctionArgumentDepth,
+                    MaxDepth = MaximumFunctionArgumentDepth + 1,
                     AllowTrailingCommas = false,
                     CommentHandling =
                         JsonCommentHandling.Disallow

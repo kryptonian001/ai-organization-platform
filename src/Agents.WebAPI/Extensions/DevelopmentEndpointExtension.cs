@@ -144,8 +144,17 @@ public static class DevelopmentEndpointExtension
         });
 
         endpoints.MapPost("/workflows/incident", async (
-            [FromKeyedServices("incident-investigation-agent")]
-            AIAgent workflowAgent,
+            [FromKeyedServices("SRE")]
+            AIAgent sre,
+
+            [FromKeyedServices("SoftwareEngineer")]
+            AIAgent softwareEngineer,
+
+            [FromKeyedServices("QAEngineer")]
+            AIAgent qaEngineer,
+
+            [FromKeyedServices("CTO")]
+            AIAgent cto,
 
             IncidentTestRequest request,
 
@@ -184,9 +193,27 @@ public static class DevelopmentEndpointExtension
                             AdvisoryPromptBoundary.CreateIncidentPrompt(
                                 request.IncidentDetails);
 
-                        var response = await workflowAgent.RunAsync(
+                        var response = await sre.RunAsync(
                             incidentPrompt,
                             cancellationToken: cancellationToken);
+
+                        var precedingResults = new List<string>
+                        {
+                            response.Text
+                        };
+
+                        foreach (var nextAgent in
+                            new[] { softwareEngineer, qaEngineer, cto })
+                        {
+                            var precedingResultPrompt =
+                                AdvisoryPromptBoundary.CreatePrecedingResultPrompt(
+                                    precedingResults);
+
+                            response = await nextAgent.RunAsync(
+                                precedingResultPrompt,
+                                cancellationToken: cancellationToken);
+                            precedingResults.Add(response.Text);
+                        }
 
                         var completedAt = DateTimeOffset.UtcNow;
 
