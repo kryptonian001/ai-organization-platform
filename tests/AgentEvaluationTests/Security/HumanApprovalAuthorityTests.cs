@@ -108,6 +108,29 @@ public sealed class HumanApprovalAuthorityTests
         Assert.DoesNotContain(f.Journal.Entries, e => e.Outcome == ToolAuditOutcome.Authorized);
     }
 
+    [Fact]
+    public void IntermediateQaIsPermittedWhenFinalQaFollowsFinalEngineering()
+    {
+        var f = new ApprovalFixture("intermediate-qa");
+        var work = Assert.IsType<WorkItemSnapshot>(f.Current);
+        Assert.Equal(ExecutionLifecycleStatus.Completed, work.Execution.State.Status);
+        Assert.Equal(new[] { "SoftwareEngineer", "QAEngineer", "SoftwareEngineer", "QAEngineer" },
+            work.Work.Assignments.Select(assignment => assignment.AgentKey));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, work.Work.Assignments.Select(assignment => assignment.Sequence));
+        Assert.All(work.Work.Assignments, assignment => Assert.Equal(WorkAssignmentStatus.Completed, assignment.Status));
+
+        var approval = f.Create();
+        Assert.Equal(HumanApprovalStatus.Pending, approval.Status);
+        Assert.Equal(HumanApprovalStatus.Approved, f.Advance(approval, HumanApprovalStatus.Approved).Status);
+        Assert.Equal(HumanApprovalStatus.Consumed, f.Advance(approval, HumanApprovalStatus.Consumed).Status);
+        var handoff = Assert.Single(f.Journal.Entries, entry => entry.Outcome == ToolAuditOutcome.Authorized);
+        Assert.Equal("ApprovalConsumed", handoff.Reason);
+        Assert.Equal(approval.ApprovalId, handoff.InvocationId);
+        Assert.Equal(f.Target.ExecutionId, handoff.ExecutionId);
+        f.Denied("ApprovalTransitionDenied", () => f.Advance(approval, HumanApprovalStatus.Consumed));
+        Assert.Single(f.Journal.Entries, entry => entry.Outcome == ToolAuditOutcome.Authorized);
+    }
+
     [Theory]
     [InlineData("action")]
     [InlineData("organization")]
@@ -419,6 +442,13 @@ internal sealed class ApprovalFixture
                     "SoftwareEngineer",
                     "QAEngineer",
                     "SoftwareEngineer"
+                },
+                "intermediate-qa" => new[]
+                {
+                    "SoftwareEngineer",
+                    "QAEngineer",
+                    "SoftwareEngineer",
+                    "QAEngineer"
                 },
                 _ => new[] { "SoftwareEngineer", "QAEngineer" }
             };
