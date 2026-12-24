@@ -1,8 +1,9 @@
 ﻿using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Security;
 using Organization.Contracts.Runtime;
 
-namespace Organization.Application.Security;
+namespace Organization.Application.Services.Security;
 
 public sealed class ResourceReadGateway(
     IEmployeeExecutionContext employeeContext,
