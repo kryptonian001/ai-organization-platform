@@ -356,6 +356,12 @@ public sealed class DelegationService(
                 "The assignment collection is missing.");
         }
 
+        if (plan.Assignments.Any(assignment => assignment is null))
+        {
+            throw new InvalidOperationException(
+                "The assignment collection contains a null assignment.");
+        }
+
         if (plan.Assignments.Length > MaxAssignments)
         {
             throw new InvalidOperationException(
