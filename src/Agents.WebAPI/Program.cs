@@ -40,6 +40,7 @@ using Organization.Infrastructure.Security;
 
 
 
+
 var builder = WebApplication.CreateBuilder(args);
 
 var selectedProvider = builder.Configuration["Inference:Provider"] ?? "OpenAI";
@@ -224,9 +225,34 @@ else
     builder.Services.AddOllamaProvider(agentNames);
 }
 
+
 builder.Services.AddSingleton<CtoToolAuthorization>();
 
 builder.Services.AddSingleton<IToolAuditJournal, InMemoryToolAuditJournal>();
+
+
+builder.Services.AddSingleton(
+    new ApprovedPilotResources(Scope: null));
+
+builder.Services.AddSingleton<ResourceAuthorization>();
+
+foreach (var agentName in agentNames)
+{
+    builder.Services.AddKeyedSingleton<ResourceReadGateway>(
+        agentName,
+        (sp, key) => new ResourceReadGateway(
+            sp.GetRequiredKeyedService<
+                IEmployeeExecutionContext>(key),
+
+            sp.GetRequiredService<ResourceAuthorization>(),
+
+            sp.GetRequiredService<IToolAuditJournal>(),
+
+            sp.GetRequiredService<TimeProvider>(),
+
+            LocalOperatorAuthenticationHandler.OperatorSubject));
+}
+
 
 builder.AddExecutiveAgents()
        .AddIncidentWorkflowAgents()

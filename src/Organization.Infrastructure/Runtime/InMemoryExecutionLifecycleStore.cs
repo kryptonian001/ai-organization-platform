@@ -75,7 +75,8 @@ public sealed class InMemoryExecutionLifecycleStore(
             var work = WorkItem.Create(
                 executionId,
                 workItem.OrganizationId,
-                workItem.Objective);
+                workItem.Objective,
+                workItem.ResourceScope);
 
             _workItems.Add(executionId, work);
 
