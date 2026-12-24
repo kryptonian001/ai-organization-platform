@@ -50,7 +50,7 @@ public static class ExecutiveAgentExtensions
                     Do not authorize or execute production deployments.
 
                     Your recommendations are advisory and remain subject to organizational policies and human approval.
-                    """,
+                    """ + "\n\n" + AdvisoryPromptBoundary.Instructions,
                     Tools = [
                             new GovernedOrganizationFunction(
                                 "GetOrganizationInformation",
