@@ -33,6 +33,8 @@ using Organization.Application.Services.Delegation;
 using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Services.Runtime;
 using Organization.Infrastructure.Runtime;
+using Organization.Application.Security;
+using Organization.Infrastructure.Security;
 
 
 
@@ -222,6 +224,9 @@ else
     builder.Services.AddOllamaProvider(agentNames);
 }
 
+builder.Services.AddSingleton<CtoToolAuthorization>();
+
+builder.Services.AddSingleton<IToolAuditJournal, InMemoryToolAuditJournal>();
 
 builder.AddExecutiveAgents()
        .AddIncidentWorkflowAgents()

@@ -1,14 +1,22 @@
 ﻿using System.Runtime.CompilerServices;
+using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using Agents.Runtime.Middleware;
 using Agents.WebAPI.Agents;
+using Agents.WebAPI.Security;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Interfaces.Security;
 using Organization.Application.Interfaces.Usage;
+using Organization.Application.Security;
+using Organization.Domain.Employees;
+using Organization.Infrastructure.Security;
+using Organization.Infrastructure.Runtime;
 using Organization.Infrastructure.Usage;
 using Xunit;
 
@@ -35,6 +43,22 @@ public sealed class WorkflowUsageTests
             IUsageExecutionContext>(
                 sp => sp.GetRequiredService<
                     UsageExecutionContext>());
+
+        var directory =
+            new SyntheticEmployeeDirectoryStore().Load();
+
+        builder.Services.AddSingleton(directory);
+        builder.Services.AddSingleton<
+            IExecutionLifecycleStore,
+            InMemoryExecutionLifecycleStore>();
+        builder.Services.AddSingleton(
+            sp => new CtoToolAuthorization(
+                sp.GetRequiredService<EmployeeDirectory>(),
+                sp.GetRequiredService<IExecutionLifecycleStore>()));
+        builder.Services.AddSingleton<
+            IToolAuditJournal,
+            InMemoryToolAuditJournal>();
+        builder.Services.AddSingleton(TimeProvider.System);
 
         string[] agentNames =
         [
@@ -84,6 +108,14 @@ public sealed class WorkflowUsageTests
                         "test-model",
                         sp.GetRequiredService<ILogger<UsageTrackingChatClient>>());
                 });
+
+            builder.Services.AddKeyedSingleton<
+                IEmployeeExecutionContext>(
+                    agentName,
+                    (sp, key) => new DirectoryEmployeeExecutionContext(
+                        sp.GetRequiredService<EmployeeDirectory>(),
+                        sp.GetRequiredService<IUsageExecutionContext>(),
+                        (string)key!));
         }
 
         builder.AddExecutiveAgents();
