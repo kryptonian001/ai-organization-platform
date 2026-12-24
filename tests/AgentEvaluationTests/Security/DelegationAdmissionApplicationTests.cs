@@ -467,15 +467,23 @@ public sealed class DelegationAdmissionApplicationTests
     private static void AssertAuthenticatedComposition(
         WebApplicationFactory<Program> factory)
     {
-        var services = factory.Services
+        using var scope = factory.Services.CreateScope();
+
+        var services = scope.ServiceProvider
             .GetServices<IDelegationService>()
             .ToArray();
 
         Assert.Single(services);
-        Assert.IsType<AuthenticatedDelegationService>(services[0]);
-        Assert.Null(factory.Services.GetService<DelegationService>());
+
         Assert.IsType<AuthenticatedDelegationService>(
-            factory.Services.GetRequiredService<IDelegationService>());
+            services[0]);
+
+        Assert.Null(
+            scope.ServiceProvider.GetService<DelegationService>());
+
+        Assert.IsType<AuthenticatedDelegationService>(
+            scope.ServiceProvider
+                .GetRequiredService<IDelegationService>());
     }
 
     private static class DelegationDataForHttp
