@@ -1,6 +1,7 @@
 ﻿using System.Collections.Immutable;
 using Organization.Domain.Executions;
 using Organization.Domain.Employees;
+using Organization.Domain.Resources;
 
 namespace Organization.Domain.WorkItems;
 
@@ -9,11 +10,13 @@ public sealed record WorkItem
     private WorkItem(
         Guid id,
         string organizationId,
-        string objective)
+        string objective,
+        PilotResourceScope? resourceScope)
     {
         Id = id;
         OrganizationId = organizationId;
         Objective = objective;
+        ResourceScope = resourceScope;
     }
 
     public Guid Id { get; }
@@ -24,6 +27,8 @@ public sealed record WorkItem
     public string OrganizationId { get; }
 
     public string Objective { get; }
+
+    public PilotResourceScope? ResourceScope { get; }
 
     public bool PlanRecorded { get; private init; }
 
@@ -45,7 +50,8 @@ public sealed record WorkItem
     public static WorkItem Create(
         Guid id,
         string organizationId,
-        string objective)
+        string objective,
+        PilotResourceScope? resourceScope = null)
     {
         if (id == Guid.Empty)
         {
@@ -59,10 +65,20 @@ public sealed record WorkItem
 
         ArgumentNullException.ThrowIfNull(objective);
 
+        if (resourceScope is not null &&
+            !StringComparer.Ordinal.Equals(
+                resourceScope.OrganizationId,
+                organizationId))
+        {
+            throw new InvalidOperationException(
+                "Resource scope organization mismatch.");
+        }
+
         return new WorkItem(
             id,
             organizationId,
-            objective);
+            objective,
+            resourceScope);
     }
 
     public WorkItem RecordPlan(
