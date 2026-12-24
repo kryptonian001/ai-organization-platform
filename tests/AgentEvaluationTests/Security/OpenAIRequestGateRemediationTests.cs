@@ -6,6 +6,10 @@ using Organization.Contracts.Security;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
+using Moq;
+using Organization.Application.Interfaces.Financial;
+using Organization.Contracts.Financial;
 using Xunit;
 
 namespace AgentEvaluationTests.Security;
@@ -696,6 +700,203 @@ public sealed class OpenAIRequestGateRemediationTests
         }
 
         static async Task<bool> Observe(Task<bool> task) => await task;
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"role\":\"SRE\"}")]
+    [InlineData("{\"nested\":{\"items\":[{\"enabled\":true}]}}")]
+    public async Task SEC004_ValidEmbeddedFunctionArgumentObjectsAreTransmittedUnchanged(
+        string arguments)
+    {
+        await AssertFunctionCallAccepted(
+            BuildFunctionCallPayload(JsonSerializer.Serialize(arguments)));
+    }
+
+    [Fact]
+    public async Task SEC004_FunctionArgumentAtDepthThirtyTwoIsAccepted()
+    {
+        var arguments = NestedObject(32);
+        await AssertFunctionCallAccepted(
+            BuildFunctionCallPayload(JsonSerializer.Serialize(arguments)));
+    }
+
+    [Theory]
+    [InlineData(null, false, "Invalid function call.")]
+    [InlineData("null", true, "Invalid function call.")]
+    [InlineData("true", true, "Invalid function call.")]
+    [InlineData("42", true, "Invalid function call.")]
+    [InlineData("[]", true, "Invalid function call.")]
+    [InlineData("{}", true, "Invalid function call.")]
+    public async Task SEC004_MissingOrNonStringFunctionArgumentsAreRejected(
+        string? rawArguments,
+        bool includeArguments,
+        string reason)
+    {
+        await AssertFunctionCallRejected(
+            BuildFunctionCallPayload(rawArguments, includeArguments),
+            reason);
+    }
+
+    [Theory]
+    [InlineData("", "Function arguments must be serialized JSON.")]
+    [InlineData(" \t\n ", "Function arguments must be serialized JSON.")]
+    [InlineData("{malformed", "Invalid function argument JSON.")]
+    [InlineData("[]", "Function arguments must be a JSON object.")]
+    [InlineData("null", "Function arguments must be a JSON object.")]
+    [InlineData("true", "Function arguments must be a JSON object.")]
+    [InlineData("42", "Function arguments must be a JSON object.")]
+    [InlineData("\"ordinary string\"", "Function arguments must be a JSON object.")]
+    [InlineData("{\"value\":true,}", "Invalid function argument JSON.")]
+    [InlineData("{\"value\":/* comment */true}", "Invalid function argument JSON.")]
+    [InlineData("{\"value\":1,\"value\":2}", "Duplicate JSON property.")]
+    [InlineData("{\"nested\":{\"value\":1,\"value\":2}}", "Duplicate JSON property.")]
+    [InlineData("{\"items\":[{\"value\":1,\"value\":2}]}", "Duplicate JSON property.")]
+    public async Task SEC004_MalformedOrNonObjectFunctionArgumentsAreRejected(
+        string arguments,
+        string reason)
+    {
+        await AssertFunctionCallRejected(
+            BuildFunctionCallPayload(JsonSerializer.Serialize(arguments)),
+            reason);
+    }
+
+    [Fact]
+    public async Task SEC004_FunctionArgumentAboveDepthThirtyTwoIsRejected()
+    {
+        var arguments = NestedObject(33);
+        await AssertFunctionCallRejected(
+            BuildFunctionCallPayload(JsonSerializer.Serialize(arguments)),
+            "Invalid function argument JSON.");
+    }
+
+    [Theory]
+    [InlineData(null, false, "synthetic_tool", "assistant", null, null, "Tool call identity is required.")]
+    [InlineData(" ", true, "synthetic_tool", "assistant", null, null, "Tool call identity is required.")]
+    [InlineData("call-sec004", true, " \t ", "assistant", null, null, "Function name is required.")]
+    [InlineData("call-sec004", true, "synthetic_tool", "assistant", "\"unexpected\":true", null, "Unsupported tool call property.")]
+    [InlineData("call-sec004", true, "synthetic_tool", "assistant", null, "\"unexpected\":true", "Unsupported function property.")]
+    [InlineData("call-sec004", true, "synthetic_tool", "user", null, null, "Invalid tool-call message.")]
+    public async Task SEC004_InvalidToolCallEnvelopeIsRejectedBeforeDispatch(
+        string? callId,
+        bool includeCallId,
+        string functionName,
+        string messageRole,
+        string? additionalCallProperty,
+        string? additionalFunctionProperty,
+        string reason)
+    {
+        var payload = BuildFunctionCallPayload(
+            rawArguments: "\"{}\"",
+            callId: callId,
+            includeCallId: includeCallId,
+            functionName: functionName,
+            messageRole: messageRole,
+            additionalCallProperty: additionalCallProperty,
+            additionalFunctionProperty: additionalFunctionProperty);
+        await AssertFunctionCallRejected(payload, reason);
+    }
+
+    private static async Task AssertFunctionCallAccepted(string payload)
+    {
+        var harness = CreateFunctionCallHarness();
+        using var client = harness.Client;
+        using var scope = harness.Context.BeginScope(harness.Authorization);
+        using var request = Request(payload);
+
+        using var response = await client.SendAsync(
+            request,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, harness.Handler.RequestCount);
+        Assert.Equal(Encoding.UTF8.GetBytes(payload), harness.Handler.Payload);
+        Assert.Null(harness.Context.Current);
+        harness.Reservations.Verify(service => service.Reserve(
+            It.IsAny<ProviderRequestAuthorization>(),
+            It.IsAny<InputTokenBound>(),
+            It.IsAny<UsageExecutionContextSnapshot>()), Times.Once);
+    }
+
+    private static async Task AssertFunctionCallRejected(
+        string payload,
+        string reason)
+    {
+        var harness = CreateFunctionCallHarness();
+        using var client = harness.Client;
+        using var scope = harness.Context.BeginScope(harness.Authorization);
+        using var request = Request(payload);
+
+        await AssertRejected(client, request, harness.Handler, reason);
+
+        Assert.Equal(harness.Authorization, harness.Context.Current);
+        harness.Reservations.Verify(service => service.Reserve(
+            It.IsAny<ProviderRequestAuthorization>(),
+            It.IsAny<InputTokenBound>(),
+            It.IsAny<UsageExecutionContextSnapshot>()), Times.Never);
+    }
+
+    private static (HttpClient Client,
+        ProviderRequestAuthorizationContext Context,
+        RecordingHandler Handler,
+        Mock<IBudgetReservationService> Reservations,
+        ProviderRequestAuthorization Authorization) CreateFunctionCallHarness()
+    {
+        var context = new ProviderRequestAuthorizationContext(
+            TimeProvider.System,
+            SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System));
+        var reservations = SyntheticGateReservationService.Create(context);
+        var handler = new RecordingHandler();
+        var client = new HttpClient(new OpenAIRequestGateHandler(
+            context,
+            new OpenAIRequestValidator(),
+            handler,
+            SyntheticRequestPolicy.CreateEvaluator(TimeProvider.System),
+            SyntheticRequestPolicy.CreateInputBoundEvaluator(),
+            reservations.Object,
+            new UsageExecutionContext()));
+
+        return (client, context, handler, reservations, Authorization());
+    }
+
+    private static string BuildFunctionCallPayload(
+        string? rawArguments,
+        bool includeArguments = true,
+        string? callId = "call-sec004",
+        bool includeCallId = true,
+        string functionName = "synthetic_tool",
+        string messageRole = "assistant",
+        string? additionalCallProperty = null,
+        string? additionalFunctionProperty = null)
+    {
+        var callIdProperty = includeCallId
+            ? $"\"id\":{JsonSerializer.Serialize(callId)},"
+            : string.Empty;
+        var argumentsProperty = includeArguments
+            ? $",\"arguments\":{rawArguments}"
+            : string.Empty;
+        var functionExtra = additionalFunctionProperty is null
+            ? string.Empty
+            : $",{additionalFunctionProperty}";
+        var callExtra = additionalCallProperty is null
+            ? string.Empty
+            : $",{additionalCallProperty}";
+
+        return "{\"model\":\"gpt-6-luna\",\"messages\":[{" +
+               $"\"role\":{JsonSerializer.Serialize(messageRole)},\"content\":null," +
+               "\"tool_calls\":[{" + callIdProperty +
+               "\"type\":\"function\",\"function\":{" +
+               $"\"name\":{JsonSerializer.Serialize(functionName)}" +
+               argumentsProperty + functionExtra + "}" + callExtra +
+               "}]}],\"service_tier\":\"default\",\"reasoning_effort\":\"none\",\"max_completion_tokens\":2048}";
+    }
+
+    private static string NestedObject(int depth)
+    {
+        return string.Concat(
+            string.Concat(Enumerable.Repeat("{\"nested\":", depth)),
+            "{}",
+            string.Concat(Enumerable.Repeat("}", depth)));
     }
 
     private static string PayloadOfLength(int length)

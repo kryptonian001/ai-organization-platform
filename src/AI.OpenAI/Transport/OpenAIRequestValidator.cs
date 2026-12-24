@@ -7,6 +7,8 @@ namespace AI.OpenAI.Transport;
 
 public sealed class OpenAIRequestValidator
 {
+    private const int MaximumFunctionArgumentDepth = 32;
+
     private static readonly HashSet<string> AllowedProperties =
         new(StringComparer.Ordinal)
         {
@@ -264,10 +266,71 @@ public sealed class OpenAIRequestValidator
                         ReadString(function, "name") is not null &&
                         ReadString(function, "arguments") is not null,
                         "Invalid function call.");
+
+                    foreach (var property in call.EnumerateObject())
+                    {
+                        Require(
+                            property.Name is "id" or "type" or "function",
+                            "Unsupported tool call property.");
+                    }
+
+                    Require(
+                        !string.IsNullOrWhiteSpace(
+                            ReadString(call, "id")),
+                        "Tool call identity is required.");
+
+                    foreach (var property in function.EnumerateObject())
+                    {
+                        Require(
+                            property.Name is "name" or "arguments",
+                            "Unsupported function property.");
+                    }
+
+                    Require(
+                        !string.IsNullOrWhiteSpace(
+                            ReadString(function, "name")),
+                        "Function name is required.");
+
+                    ValidateFunctionArguments(
+                        ReadString(function, "arguments"));
                 }
             }
         }
     }
+
+    private static void ValidateFunctionArguments(
+    string? arguments)
+    {
+        Require(
+            !string.IsNullOrWhiteSpace(arguments),
+            "Function arguments must be serialized JSON.");
+
+        try
+        {
+            using var document = JsonDocument.Parse(
+                arguments!,
+                new JsonDocumentOptions
+                {
+                    MaxDepth = MaximumFunctionArgumentDepth + 1,
+                    AllowTrailingCommas = false,
+                    CommentHandling =
+                        JsonCommentHandling.Disallow
+                });
+
+            Require(
+                document.RootElement.ValueKind ==
+                    JsonValueKind.Object,
+                "Function arguments must be a JSON object.");
+
+            RejectDuplicateProperties(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            throw new ProviderRequestRejectedException(
+                "Invalid function argument JSON.");
+        }
+    }
+
 
     private static HashSet<string> ValidateTools(JsonElement root)
     {

@@ -180,8 +180,12 @@ public static class DevelopmentEndpointExtension
 
                         var startedAt = DateTimeOffset.UtcNow;
 
+                        var incidentPrompt =
+                            AdvisoryPromptBoundary.CreateIncidentPrompt(
+                                request.IncidentDetails);
+
                         var response = await workflowAgent.RunAsync(
-                            request.IncidentDetails,
+                            incidentPrompt,
                             cancellationToken: cancellationToken);
 
                         var completedAt = DateTimeOffset.UtcNow;
