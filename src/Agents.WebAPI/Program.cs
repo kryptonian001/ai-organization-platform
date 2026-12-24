@@ -40,6 +40,25 @@ using Organization.Infrastructure.Runtime;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var selectedProvider = builder.Configuration["Inference:Provider"] ?? "OpenAI";
+
+var useOllama = selectedProvider switch
+{
+    "OpenAI" => false,
+    "Ollama" => true,
+    _ => throw new InvalidOperationException(
+        "Unsupported inference provider.")
+};
+
+if (useOllama &&
+    (!builder.Environment.IsDevelopment() ||
+     !builder.Configuration.GetValue<bool>(
+         "Inference:EnableLocalInference")))
+{
+    throw new InvalidOperationException(
+        "Local inference is not authorized.");
+}
+
 builder.Services
     .AddAuthentication(
         LocalOperatorAuthenticationHandler.SchemeName)
@@ -88,113 +107,121 @@ builder.Services.AddSingleton<IEmployeeDirectoryStore>(sp =>
 builder.Services.AddSingleton<EmployeeDirectory>(sp =>
     sp.GetRequiredService<IEmployeeDirectoryStore>().Load());
 
-builder.Services.AddSingleton<OpenAIRuntimeSettings>(
-    sp => OpenAIRuntimeSettings.Load(
-        sp.GetRequiredService<IConfiguration>()));
-builder.Services.AddSingleton<ProviderRequestPolicy>(sp =>
-    ProviderRequestPolicyConfiguration.Load(
-        sp.GetRequiredService<IConfiguration>(),
-        sp.GetRequiredService<OpenAIRuntimeSettings>()));
-builder.Services.AddSingleton<
-    IProviderRequestPolicyEvaluator,
-    ProviderRequestPolicyEvaluator>();
-
-builder.Services.AddSingleton<InputTokenEstimationPolicy>(sp =>
-    InputTokenEstimationPolicyConfiguration.Load(
-        sp.GetRequiredService<IConfiguration>()));
-
-builder.Services.AddSingleton<
-    IInputTokenBoundCalculator,
-    OpenAIInputTokenBoundCalculator>();
-
-builder.Services.AddSingleton<
-    InputTokenBoundPolicyEvaluator>();
-
-
-builder.Services.AddOpenAIProviderClients(
-    agentNames,
-    sp =>
-    {
-        var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
-        return new OpenAIProviderSettings(settings.Model, settings.ApiKey);
-    });
-
-foreach (var agentName in agentNames)
+if (!useOllama)
 {
-    builder.Services.AddKeyedSingleton<IChatClient>(
-        agentName,
-        (sp, key) =>
+    builder.Services.AddSingleton<OpenAIRuntimeSettings>(
+        sp => OpenAIRuntimeSettings.Load(
+            sp.GetRequiredService<IConfiguration>()));
+    builder.Services.AddSingleton<ProviderRequestPolicy>(sp =>
+        ProviderRequestPolicyConfiguration.Load(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<OpenAIRuntimeSettings>()));
+    builder.Services.AddSingleton<
+        IProviderRequestPolicyEvaluator,
+        ProviderRequestPolicyEvaluator>();
+
+    builder.Services.AddSingleton<InputTokenEstimationPolicy>(sp =>
+        InputTokenEstimationPolicyConfiguration.Load(
+            sp.GetRequiredService<IConfiguration>()));
+
+    builder.Services.AddSingleton<
+        IInputTokenBoundCalculator,
+        OpenAIInputTokenBoundCalculator>();
+
+    builder.Services.AddSingleton<
+        InputTokenBoundPolicyEvaluator>();
+
+
+    builder.Services.AddOpenAIProviderClients(
+        agentNames,
+        sp =>
         {
             var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
-            var policies = sp.GetRequiredService<ImmutableBudgetPolicyCollection>();
-            var registeredAgentKey = (string)key!;
+            return new OpenAIProviderSettings(settings.Model, settings.ApiKey);
+        });
 
-            var directory = sp.GetRequiredService<EmployeeDirectory>();
-
-            var employee = EmployeeIdentityBinding.ResolveActive(directory,
-                            policies.IdentityMapping,
-                            registeredAgentKey);
-
-            if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
-                !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
-                throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
-
-            if (!StringComparer.Ordinal.Equals(employee.Id, employeeId))
+    foreach (var agentName in agentNames)
+    {
+        builder.Services.AddKeyedSingleton<IChatClient>(
+            agentName,
+            (sp, key) =>
             {
-                throw new InvalidOperationException("Employee identity mismatch");
-            }
+                var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+                var policies = sp.GetRequiredService<ImmutableBudgetPolicyCollection>();
+                var registeredAgentKey = (string)key!;
 
-            var providerClient = sp.GetRequiredKeyedService<
-                OpenAIProcessingTierChatClient>(key);
+                var directory = sp.GetRequiredService<EmployeeDirectory>();
 
-            return new UsageTrackingChatClient(
-                providerClient,
-                sp.GetRequiredService<IUsageRecorder>(),
-                sp.GetRequiredService<IUsageExecutionContext>(),
-                (string)key!,
-                "OpenAI",
-                settings.Model,
-                sp.GetRequiredService<
-                    ILogger<UsageTrackingChatClient>>(),
-                requestedProcessingTier: settings.ProcessingTier,
-                authorizationContext:
+                var employee = EmployeeIdentityBinding.ResolveActive(directory,
+                                policies.IdentityMapping,
+                                registeredAgentKey);
+
+                if (!policies.IdentityMapping.AgentToEmployee.ContainsKey(registeredAgentKey) ||
+                    !policies.IdentityMapping.TryResolveEmployeeId(registeredAgentKey, out var employeeId))
+                    throw new InvalidOperationException($"No trusted employee mapping exists for agent '{registeredAgentKey}'.");
+
+                if (!StringComparer.Ordinal.Equals(employee.Id, employeeId))
+                {
+                    throw new InvalidOperationException("Employee identity mismatch");
+                }
+
+                var providerClient = sp.GetRequiredKeyedService<
+                    OpenAIProcessingTierChatClient>(key);
+
+                return new UsageTrackingChatClient(
+                    providerClient,
+                    sp.GetRequiredService<IUsageRecorder>(),
+                    sp.GetRequiredService<IUsageExecutionContext>(),
+                    (string)key!,
+                    "OpenAI",
+                    settings.Model,
                     sp.GetRequiredService<
-                        IProviderRequestAuthorizationContext>(),
-                outputTokenLimitPolicy:
-                    sp.GetRequiredService<OutputTokenLimitPolicy>(),
-                timeProvider:
-                    sp.GetRequiredService<TimeProvider>(),
-                requestPolicy:
-                    sp.GetRequiredService<ProviderRequestPolicy>(),
-                policyEvaluator:
-                    sp.GetRequiredService<IProviderRequestPolicyEvaluator>(),
-                actualCostCalculator:
-                    sp.GetRequiredService<IActualUsageCostCalculator>(),
-                financialRecorder:
-                    sp.GetRequiredService<IFinancialUsageRecorder>(),
-                pricingRegion: "Global",
-                currency: "USD",
-                organizationIdentity: policies.TrustedOrganizationId,
-                employeeIdentity: employee.Id,
-                budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>(),
-                employeeExecutionContext: sp.GetRequiredKeyedService<IEmployeeExecutionContext>(registeredAgentKey));
-        });
+                        ILogger<UsageTrackingChatClient>>(),
+                    requestedProcessingTier: settings.ProcessingTier,
+                    authorizationContext:
+                        sp.GetRequiredService<
+                            IProviderRequestAuthorizationContext>(),
+                    outputTokenLimitPolicy:
+                        sp.GetRequiredService<OutputTokenLimitPolicy>(),
+                    timeProvider:
+                        sp.GetRequiredService<TimeProvider>(),
+                    requestPolicy:
+                        sp.GetRequiredService<ProviderRequestPolicy>(),
+                    policyEvaluator:
+                        sp.GetRequiredService<IProviderRequestPolicyEvaluator>(),
+                    actualCostCalculator:
+                        sp.GetRequiredService<IActualUsageCostCalculator>(),
+                    financialRecorder:
+                        sp.GetRequiredService<IFinancialUsageRecorder>(),
+                    pricingRegion: "Global",
+                    currency: "USD",
+                    organizationIdentity: policies.TrustedOrganizationId,
+                    employeeIdentity: employee.Id,
+                    budgetSettlementService: sp.GetRequiredService<ITrustedBudgetSettlementService>(),
+                    employeeExecutionContext: sp.GetRequiredKeyedService<IEmployeeExecutionContext>(registeredAgentKey));
+            });
 
-    builder.Services.AddKeyedSingleton<
-    IEmployeeExecutionContext>(
-        agentName,
-        (sp, key) =>
-        {
-            var policies = sp.GetRequiredService<
-                ImmutableBudgetPolicyCollection>();
+        builder.Services.AddKeyedSingleton<
+        IEmployeeExecutionContext>(
+            agentName,
+            (sp, key) =>
+            {
+                var policies = sp.GetRequiredService<
+                    ImmutableBudgetPolicyCollection>();
 
-            return new EmployeeExecutionContext(
-                sp.GetRequiredService<EmployeeDirectory>(),
-                policies.IdentityMapping,
-                sp.GetRequiredService<IUsageExecutionContext>(),
-                (string)key!);
-        });
+                return new EmployeeExecutionContext(
+                    sp.GetRequiredService<EmployeeDirectory>(),
+                    policies.IdentityMapping,
+                    sp.GetRequiredService<IUsageExecutionContext>(),
+                    (string)key!);
+            });
+    }
 }
+else
+{
+    builder.Services.AddOllamaProvider(agentNames);
+}
+
 
 builder.AddExecutiveAgents()
        .AddIncidentWorkflowAgents()
@@ -219,100 +246,106 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<IUsageExecutionContext>(
     sp => sp.GetRequiredService<UsageExecutionContext>());
 
-builder.Services.AddSingleton<IApprovedPricingScheduleValidator, ApprovedPricingScheduleValidator>();
-
-builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
+if (!useOllama)
 {
-    var configuration =
-        sp.GetRequiredService<IConfiguration>();
-    var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
-    var snapshots = ModelPricingConfiguration.LoadSnapshots(configuration);
-    var catalog = new InMemoryModelPricingCatalog(
-        ModelPricingConfiguration.Load(configuration),
-        snapshots);
+    builder.Services.AddSingleton<IApprovedPricingScheduleValidator, ApprovedPricingScheduleValidator>();
 
-    if (catalog.Find(
-            "OpenAI",
-            settings.Model,
-            settings.ProcessingTier,
-            DateTimeOffset.UtcNow) is null)
+    builder.Services.AddSingleton<IModelPricingCatalog>(sp =>
     {
-        throw new InvalidOperationException(
-            $"No effective pricing definition exists " +
-            $"for the configured OpenAI model '{settings.Model}' " +
-            $"and processing tier '{settings.ProcessingTier}'.");
-    }
+        var configuration =
+            sp.GetRequiredService<IConfiguration>();
+        var settings = sp.GetRequiredService<OpenAIRuntimeSettings>();
+        var snapshots = ModelPricingConfiguration.LoadSnapshots(configuration);
+        var catalog = new InMemoryModelPricingCatalog(
+            ModelPricingConfiguration.Load(configuration),
+            snapshots);
 
-    var now = DateTimeOffset.UtcNow;
-    var active = snapshots.Where(snapshot =>
-        snapshot.Provider == "OpenAI" &&
-        snapshot.Model == settings.Model &&
-        snapshot.ProcessingTier == settings.ProcessingTier &&
-        snapshot.Region == "Global" &&
-        snapshot.Currency == "USD" &&
-        snapshot.EffectiveFrom <= now &&
-        (snapshot.EffectiveUntil is null || now < snapshot.EffectiveUntil))
-        .ToArray();
-    if (active.Length == 0 || active.Any(snapshot =>
-        snapshot.Authorization != PricingAuthorization.ExecutionApproved ||
-        snapshot.RegionEligibility != PricingRegionEligibility.Supported ||
-        snapshot.CachedInputPricePerMillionTokens is null ||
-        snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes).Status != CacheWritePriceStatus.Found))
+        if (catalog.Find(
+                "OpenAI",
+                settings.Model,
+                settings.ProcessingTier,
+                DateTimeOffset.UtcNow) is null)
+        {
+            throw new InvalidOperationException(
+                $"No effective pricing definition exists " +
+                $"for the configured OpenAI model '{settings.Model}' " +
+                $"and processing tier '{settings.ProcessingTier}'.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var active = snapshots.Where(snapshot =>
+            snapshot.Provider == "OpenAI" &&
+            snapshot.Model == settings.Model &&
+            snapshot.ProcessingTier == settings.ProcessingTier &&
+            snapshot.Region == "Global" &&
+            snapshot.Currency == "USD" &&
+            snapshot.EffectiveFrom <= now &&
+            (snapshot.EffectiveUntil is null || now < snapshot.EffectiveUntil))
+            .ToArray();
+        if (active.Length == 0 || active.Any(snapshot =>
+            snapshot.Authorization != PricingAuthorization.ExecutionApproved ||
+            snapshot.RegionEligibility != PricingRegionEligibility.Supported ||
+            snapshot.CachedInputPricePerMillionTokens is null ||
+            snapshot.FindCacheWritePrice(CacheWriteRetention.ThirtyMinutes).Status != CacheWritePriceStatus.Found))
+        {
+            throw new InvalidOperationException(
+                "No complete execution-eligible pricing schedule exists for the configured model and tier.");
+        }
+
+        sp.GetRequiredService<IApprovedPricingScheduleValidator>().Validate(active);
+
+        return catalog;
+    });
+
+    builder.Services.AddSingleton<
+        IUsageCostCalculator,
+        UsageCostCalculator>();
+    builder.Services.AddSingleton<
+        IEstimatedUsageCostCalculator,
+        EstimatedUsageCostCalculator>();
+    builder.Services.AddSingleton<
+        IActualUsageCostCalculator,
+        ActualUsageCostCalculator>();
+
+    builder.Services.AddSingleton<
+        IUsageCostAggregator,
+        UsageCostAggregator>();
+
+    builder.Services.AddSingleton<
+        IRequestCostBoundCalculator,
+        RequestCostBoundCalculator>();
+    builder.Services.AddSingleton<IRequestCostBoundPolicyResolver>(sp =>
+        new RequestCostBoundPolicyResolver(
+            sp.GetServices<TrustedRequestCostBoundPolicy>(),
+            sp.GetRequiredService<TimeProvider>()));
+    builder.Services.AddSingleton<ImmutableBudgetPolicyCollection>(_ =>
+        throw new InvalidOperationException(
+            "No explicitly approved organization budget policy and identity mapping are configured."));
+    builder.Services.AddSingleton<IBudgetReservationStore, InMemoryBudgetReservationStore>();
+    builder.Services.AddSingleton<IBudgetReservationService, BudgetReservationService>();
+    builder.Services.AddSingleton<ITrustedBudgetSettlementService, TrustedBudgetSettlementService>();
+
+    builder.Services.AddSingleton<OutputTokenLimitPolicy>(sp =>
     {
-        throw new InvalidOperationException(
-            "No complete execution-eligible pricing schedule exists for the configured model and tier.");
-    }
+        var policy =
+            sp.GetRequiredService<ProviderRequestPolicy>();
 
-    sp.GetRequiredService<IApprovedPricingScheduleValidator>().Validate(active);
-
-    return catalog;
-});
-
-builder.Services.AddSingleton<
-    IUsageCostCalculator,
-    UsageCostCalculator>();
-builder.Services.AddSingleton<
-    IEstimatedUsageCostCalculator,
-    EstimatedUsageCostCalculator>();
-builder.Services.AddSingleton<
-    IActualUsageCostCalculator,
-    ActualUsageCostCalculator>();
-
-builder.Services.AddSingleton<
-    IUsageCostAggregator,
-    UsageCostAggregator>();
-
-builder.Services.AddSingleton<
-    IRequestCostBoundCalculator,
-    RequestCostBoundCalculator>();
-builder.Services.AddSingleton<IRequestCostBoundPolicyResolver>(sp =>
-    new RequestCostBoundPolicyResolver(
-        sp.GetServices<TrustedRequestCostBoundPolicy>(),
-        sp.GetRequiredService<TimeProvider>()));
-builder.Services.AddSingleton<ImmutableBudgetPolicyCollection>(_ =>
-    throw new InvalidOperationException(
-        "No explicitly approved organization budget policy and identity mapping are configured."));
-builder.Services.AddSingleton<IBudgetReservationStore, InMemoryBudgetReservationStore>();
-builder.Services.AddSingleton<IBudgetReservationService, BudgetReservationService>();
-builder.Services.AddSingleton<ITrustedBudgetSettlementService, TrustedBudgetSettlementService>();
-
-builder.Services.AddSingleton<OutputTokenLimitPolicy>(sp =>
-{
-    var policy =
-        sp.GetRequiredService<ProviderRequestPolicy>();
-
-    return new OutputTokenLimitPolicy(
-        policy.MaximumOutputTokens);
-});
+        return new OutputTokenLimitPolicy(
+            policy.MaximumOutputTokens);
+    });
+}
 
 builder.Services.AddSingleton<TimeProvider>(
     TimeProvider.System);
 
-builder.Services.AddSingleton<ProviderRequestAuthorizationContext>();
-builder.Services.AddSingleton<IProviderRequestAuthorizationContext>(sp =>
-    sp.GetRequiredService<ProviderRequestAuthorizationContext>());
-builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
-    sp.GetRequiredService<ProviderRequestAuthorizationContext>());
+if (!useOllama)
+{
+    builder.Services.AddSingleton<ProviderRequestAuthorizationContext>();
+    builder.Services.AddSingleton<IProviderRequestAuthorizationContext>(sp =>
+        sp.GetRequiredService<ProviderRequestAuthorizationContext>());
+    builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
+        sp.GetRequiredService<ProviderRequestAuthorizationContext>());
+}
 
 builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
 
@@ -322,37 +355,41 @@ builder.Services.AddSingleton<ExecutionLifecycleRunner>();
 
 var app = builder.Build();
 
-_ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
-
-_ = app.Services.GetRequiredService<ProviderRequestPolicy>();
-
-_ = app.Services.GetRequiredService<IProviderRequestPolicyEvaluator>();
-
-_ = app.Services.GetRequiredService<InputTokenEstimationPolicy>();
-
-_ = app.Services.GetRequiredService<IInputTokenBoundCalculator>();
-
-_ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
-
-_ = app.Services.GetRequiredService<IModelPricingCatalog>();
-
-_ = app.Services.GetRequiredService<InputTokenBoundPolicyEvaluator>();
-
 var employeeDirectory = app.Services.GetRequiredService<EmployeeDirectory>();
-var budgetPolicies = app.Services.GetRequiredService<ImmutableBudgetPolicyCollection>();
 
-EmployeeIdentityBinding.Validate(employeeDirectory, budgetPolicies.IdentityMapping);
+if (!useOllama)
+{
+    _ = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
 
-var monetaryPolicyResolver = app.Services.GetRequiredService<IRequestCostBoundPolicyResolver>();
-var openAISettings = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
-_ = monetaryPolicyResolver.Resolve(new RequestCostBoundPolicyQuery(
-    "OpenAI",
-    openAISettings.Model,
-    openAISettings.ProcessingTier,
-    "USD"));
-_ = app.Services.GetRequiredService<IBudgetReservationService>();
-_ = app.Services.GetRequiredService<ITrustedBudgetSettlementService>();
-_ = app.Services.GetRequiredService<OpenAITransportFactory>();
+    _ = app.Services.GetRequiredService<ProviderRequestPolicy>();
+
+    _ = app.Services.GetRequiredService<IProviderRequestPolicyEvaluator>();
+
+    _ = app.Services.GetRequiredService<InputTokenEstimationPolicy>();
+
+    _ = app.Services.GetRequiredService<IInputTokenBoundCalculator>();
+
+    _ = app.Services.GetRequiredService<OutputTokenLimitPolicy>();
+
+    _ = app.Services.GetRequiredService<IModelPricingCatalog>();
+
+    _ = app.Services.GetRequiredService<InputTokenBoundPolicyEvaluator>();
+
+    var budgetPolicies = app.Services.GetRequiredService<ImmutableBudgetPolicyCollection>();
+
+    EmployeeIdentityBinding.Validate(employeeDirectory, budgetPolicies.IdentityMapping);
+
+    var monetaryPolicyResolver = app.Services.GetRequiredService<IRequestCostBoundPolicyResolver>();
+    var openAISettings = app.Services.GetRequiredService<OpenAIRuntimeSettings>();
+    _ = monetaryPolicyResolver.Resolve(new RequestCostBoundPolicyQuery(
+        "OpenAI",
+        openAISettings.Model,
+        openAISettings.ProcessingTier,
+        "USD"));
+    _ = app.Services.GetRequiredService<IBudgetReservationService>();
+    _ = app.Services.GetRequiredService<ITrustedBudgetSettlementService>();
+    _ = app.Services.GetRequiredService<OpenAITransportFactory>();
+}
 
 app.UseHttpsRedirection();
 
@@ -367,7 +404,7 @@ app.UseAuthorization();
 
 if (builder.Environment.IsDevelopment())
 {
-    app.MapDevelopmentEndpoints();
+    app.MapDevelopmentEndpoints(useOllama);
 }
 
 app.Run();

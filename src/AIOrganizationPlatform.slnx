@@ -9,6 +9,7 @@
     <Project Path="Agents.WebAPI/Agents.WebAPI.csproj" />
   </Folder>
   <Folder Name="/src/AI/">
+    <Project Path="AI.Ollama/AI.Ollama.csproj" />
     <Project Path="AI.OpenAI/AI.OpenAI.csproj" />
   </Folder>
   <Folder Name="/src/Organization/">

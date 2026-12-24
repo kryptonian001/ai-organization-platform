@@ -18,43 +18,70 @@ namespace Agents.WebAPI.Extensions;
 
 public static class DevelopmentEndpointExtension
 {
-    public static void MapDevelopmentEndpoints(this WebApplication app)
+    public static void MapDevelopmentEndpoints(this WebApplication app, bool useOllama = false)
     {
         var endpoints = app
             .MapGroup("/test")
             .RequireAuthorization(
                 LocalOperatorAuthenticationHandler.PolicyName);
 
-        endpoints.MapGet(
-            "/usage/{executionId:guid}/cost",
-            (
-                Guid executionId,
-                IUsageRecorder recorder,
-                IFinancialUsageRecorder financialRecorder,
-                IUsageCostAggregator aggregator) =>
-            {
-                if (executionId == Guid.Empty)
+        if (!useOllama)
+        {
+            endpoints.MapGet(
+                "/usage/{executionId:guid}/cost",
+                (
+                    Guid executionId,
+                    IUsageRecorder recorder,
+                    IFinancialUsageRecorder financialRecorder,
+                    IUsageCostAggregator aggregator) =>
                 {
-                    return Results.BadRequest(
-                        "Execution ID is required.");
-                }
+                    if (executionId == Guid.Empty)
+                    {
+                        return Results.BadRequest(
+                            "Execution ID is required.");
+                    }
 
-                var records = recorder.GetRecords();
+                    var records = recorder.GetRecords();
 
-                if (!records.Any(record => record.ExecutionId == executionId))
+                    if (!records.Any(record => record.ExecutionId == executionId))
+                    {
+                        return Results.NotFound();
+                    }
+
+                    var financialSnapshot = financialRecorder.GetFinancialSnapshot();
+                    var summary = aggregator.Aggregate(
+                        new UsageCostAggregationQuery(executionId: executionId),
+                        records,
+                        financialSnapshot.Records,
+                        financialSnapshot.ConflictingRequestIds);
+
+                    return Results.Ok(summary);
+                });
+        }
+        else
+        {
+            endpoints.MapGet(
+                "/usage/{executionId:guid}/cost",
+                (Guid executionId, IUsageRecorder recorder) =>
                 {
-                    return Results.NotFound();
-                }
+                    if (executionId == Guid.Empty)
+                    {
+                        return Results.BadRequest(
+                            "Execution ID is required.");
+                    }
 
-                var financialSnapshot = financialRecorder.GetFinancialSnapshot();
-                var summary = aggregator.Aggregate(
-                    new UsageCostAggregationQuery(executionId: executionId),
-                    records,
-                    financialSnapshot.Records,
-                    financialSnapshot.ConflictingRequestIds);
+                    if (recorder.GetRecords(executionId).Count() == 0)
+                    {
+                        return Results.NotFound();
+                    }
 
-                return Results.Ok(summary);
-            });
+                    return Results.Problem(
+                        title: "Local inference cost unavailable.",
+                        detail: "Token usage may be available, but local " +
+                                "operational costs are not calculated.",
+                        statusCode: StatusCodes.Status422UnprocessableEntity);
+                });
+        }
 
         endpoints.MapGet(
         "/usage",

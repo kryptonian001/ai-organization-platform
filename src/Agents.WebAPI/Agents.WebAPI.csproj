@@ -22,6 +22,11 @@
     <ProjectReference Include="..\Organization.Application\Organization.Application.csproj" />
     <ProjectReference Include="..\Organization.Contracts\Organization.Contracts.csproj" />
     <ProjectReference Include="..\Organization.Infrastructure\Organization.Infrastructure.csproj" />
+    <ProjectReference Include="..\AI.Ollama\AI.Ollama.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentEvaluationTests" />
   </ItemGroup>
 
 </Project>
