@@ -160,10 +160,28 @@ internal sealed class GovernedOrganizationFunction(
             object result = Name switch
             {
                 "GetOrganizationInformation" =>
-                    OrganizationTools.GetEmployeeInformation(targetRole),
+                    new
+                    {
+                        Name = "AI Organization Platform",
+                        OrganizationId = directory.OrganizationId,
+                        EmployeeCount = directory.Employees.Count,
+                        ActiveEmployees = directory.Employees
+                            .Where(employee => employee.IsActive)
+                            .Select(employee => employee.AgentKey)
+                            .OrderBy(key => key, StringComparer.Ordinal)
+                            .ToArray(),
+                        ProductionDeploymentRequiresApproval = true
+                    },
 
-                "GetEmployeeInformation" when targetRole is not null =>
-                    OrganizationTools.GetEmployeeInformation(targetRole),
+                "GetEmployeeInformation" =>
+                    directory.Employees
+                        .Where(employee => employee.AgentKey == targetRole)
+                        .Select(employee => new
+                        {
+                            Role = employee.AgentKey,
+                            employee.IsActive
+                        })
+                        .Single(),
 
                 _ => throw new InvalidOperationException(
                     "Unsupported tool.")
