@@ -14,6 +14,11 @@ using Organization.Domain.Executions;
 using Organization.Application.Runtime;
 using Organization.Domain.Employees;
 
+using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Security;
+using Organization.Application.Services.Security;
+
 namespace Agents.WebAPI.Extensions;
 
 public static class DevelopmentEndpointExtension
@@ -24,6 +29,15 @@ public static class DevelopmentEndpointExtension
             .MapGroup("/test")
             .RequireAuthorization(
                 LocalOperatorAuthenticationHandler.PolicyName);
+
+        var approvalAuthority = new HumanApprovalAuthority(app.Services.GetRequiredService<EmployeeDirectory>(),
+        app.Services.GetRequiredService<IExecutionLifecycleStore>(),
+        app.Services.GetRequiredService<ApprovedPilotResources>(),
+        app.Services.GetRequiredService<IToolAuditJournal>(),
+        app.Services.GetRequiredService<TimeProvider>(),
+        LocalOperatorAuthenticationHandler.OperatorSubject);
+
+            endpoints.MapHumanApprovalEndpoints(approvalAuthority);
 
         if (!useOllama)
         {
