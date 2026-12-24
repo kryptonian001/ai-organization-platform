@@ -5,7 +5,6 @@ using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 using Organization.Contracts.Runtime;
-using Organization.Contracts.Tools;
 using Organization.Domain.Employees;
 
 namespace Agents.WebAPI.Security;

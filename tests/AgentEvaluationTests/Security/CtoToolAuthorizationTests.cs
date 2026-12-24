@@ -8,7 +8,6 @@ using Organization.Application.Runtime;
 using Organization.Application.Security;
 using Organization.Contracts.Financial;
 using Organization.Contracts.Runtime;
-using Organization.Contracts.Tools;
 using Organization.Domain.Employees;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
@@ -295,8 +294,23 @@ public sealed class CtoToolAuthorizationTests
             new AIFunctionArguments(),
             TestContext.Current.CancellationToken);
 
+        var activeEmployees = fixture.Directory.Employees
+            .Where(employee => employee.IsActive)
+            .Select(employee => employee.AgentKey)
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "CTO", "QAEngineer", "SRE", "SoftwareEngineer" }, activeEmployees);
+        var expected = new
+        {
+            Name = "AI Organization Platform",
+            fixture.Directory.OrganizationId,
+            EmployeeCount = fixture.Directory.Employees.Count,
+            ActiveEmployees = activeEmployees,
+            ProductionDeploymentRequiresApproval = true
+        };
+        Assert.Equal(4, expected.EmployeeCount);
         Assert.Equal(
-            System.Text.Json.JsonSerializer.Serialize(OrganizationTools.GetOrganizationInformation()),
+            System.Text.Json.JsonSerializer.Serialize(expected),
             System.Text.Json.JsonSerializer.Serialize(result));
         Assert.Equal(2, fixture.Journal.GetEntries().Count);
         Assert.Equal(ToolAuditOutcome.Authorized, fixture.Journal.GetEntries()[0].Outcome);
@@ -319,7 +333,11 @@ public sealed class CtoToolAuthorizationTests
             new AIFunctionArguments(new Dictionary<string, object?> { ["role"] = role }),
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(OrganizationTools.GetEmployeeInformation(role), result);
+        var employee = fixture.Directory.RequireActive(role);
+        var expected = new { Role = role, employee.IsActive };
+        Assert.Equal(
+            System.Text.Json.JsonSerializer.Serialize(expected),
+            System.Text.Json.JsonSerializer.Serialize(result));
         Assert.Equal(new[] { ToolAuditOutcome.Authorized, ToolAuditOutcome.Completed },
             fixture.Journal.GetEntries().Select(entry => entry.Outcome));
         Assert.All(fixture.Journal.GetEntries(), entry =>

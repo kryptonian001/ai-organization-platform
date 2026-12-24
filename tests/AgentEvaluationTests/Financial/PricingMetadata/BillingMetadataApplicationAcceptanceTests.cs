@@ -32,6 +32,13 @@ namespace AgentEvaluationTests.Financial.PricingMetadata;
 
 public sealed class BillingMetadataApplicationAcceptanceTests
 {
+    private sealed record RegisteredOrganizationToolResult(
+        string Name,
+        string OrganizationId,
+        int EmployeeCount,
+        string[] ActiveEmployees,
+        bool ProductionDeploymentRequiresApproval);
+
     private static WebApplicationFactory<Program> CreateFactory(
         SyntheticOpenAIBillingTransport transport,
         string environment = "Production")
@@ -878,6 +885,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var aSecond = new SyntheticRequestCheckpoint();
         var bCheckpoint = new SyntheticRequestCheckpoint();
         var toolResults = 0;
+        string? toolContent = null;
         transport.SetRequestSpecificResponseFactory(async (_, body, cancellationToken) =>
         {
             using var json = System.Text.Json.JsonDocument.Parse(body);
@@ -907,8 +915,9 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             else if (markers[0] == "R1-MAF-A" && toolMessages.Length == 1)
             {
                 var tool = toolMessages[0];
+                toolContent = tool.GetProperty("content").GetString();
                 if (tool.GetProperty("tool_call_id").GetString() != "call_r1" ||
-                    !tool.GetProperty("content").GetString()!.Contains("AI Organization Platform", StringComparison.Ordinal))
+                    toolContent is null || !toolContent.Contains("AI Organization Platform", StringComparison.Ordinal))
                     throw new InvalidOperationException("Unexpected registered tool result.");
                 Interlocked.Increment(ref toolResults);
                 await aSecond.EnterAndWaitAsync(cancellationToken);
@@ -964,6 +973,19 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             var taskA = RunAgentAsync();
             await aSecond.WaitUntilEnteredAsync(timeout.Token);
             Assert.Equal(1, Volatile.Read(ref toolResults));
+            var toolResult = JsonSerializer.Deserialize<RegisteredOrganizationToolResult>(
+                Assert.IsType<string>(toolContent), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.NotNull(toolResult);
+            Assert.Equal("AI Organization Platform", toolResult.Name);
+            Assert.Equal(directory.OrganizationId, toolResult.OrganizationId);
+            Assert.Equal(directory.Employees.Count, toolResult.EmployeeCount);
+            Assert.Equal(4, toolResult.EmployeeCount);
+            Assert.Equal(
+                directory.Employees.Where(employee => employee.IsActive)
+                    .Select(employee => employee.AgentKey).OrderBy(key => key, StringComparer.Ordinal),
+                toolResult.ActiveEmployees);
+            Assert.Equal(new[] { "CTO", "QAEngineer", "SRE", "SoftwareEngineer" }, toolResult.ActiveEmployees);
+            Assert.True(toolResult.ProductionDeploymentRequiresApproval);
             var taskB = RunBAsync();
             await bCheckpoint.WaitUntilEnteredAsync(timeout.Token);
             Assert.False(taskA.IsCompleted);
