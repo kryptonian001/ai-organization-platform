@@ -20,6 +20,10 @@ using Organization.Domain.Employees;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
 
+using System.Net;
+using System.Text;
+using AI.Ollama;
+
 namespace AgentEvaluationTests.Security;
 
 public sealed class PromptInjectionApplicationTests
@@ -293,10 +297,106 @@ public sealed class PromptInjectionApplicationTests
     private static SyntheticOllamaTerminalHandler RespondWith(
         params string[] responses)
     {
-        var queue = new Queue<HttpResponseMessage>(responses.Select(
-            response => SyntheticOllamaResponses.Completion(response)));
+        var queue = new Queue<string>(responses);
+
         return new SyntheticOllamaTerminalHandler(
-            (_, _) => Task.FromResult(queue.Dequeue()));
+            async (request, cancellationToken) =>
+            {
+                var body = await request.Content!
+                    .ReadAsStringAsync(cancellationToken);
+
+                using var document = JsonDocument.Parse(body);
+
+                var isStreaming =
+                    document.RootElement.TryGetProperty(
+                        "stream",
+                        out var stream) &&
+                    stream.ValueKind == JsonValueKind.True;
+
+                var response = queue.Dequeue();
+
+                return isStreaming
+                    ? CreateStreamingResponse(response)
+                    : SyntheticOllamaResponses.Completion(response);
+            });
+    }
+
+    private static HttpResponseMessage CreateStreamingResponse(
+    string response)
+    {
+        var completionId =
+            $"chatcmpl-injection-{Guid.NewGuid():N}";
+
+        var events = new object[]
+        {
+        new
+        {
+            id = completionId,
+            @object = "chat.completion.chunk",
+            created = 1767225600,
+            model = OllamaPolicy.Model,
+            choices = new[]
+            {
+                new
+                {
+                    index = 0,
+                    delta = new
+                    {
+                        role = "assistant",
+                        content = response
+                    },
+                    finish_reason = (string?)null
+                }
+            }
+        },
+        new
+        {
+            id = completionId,
+            @object = "chat.completion.chunk",
+            created = 1767225600,
+            model = OllamaPolicy.Model,
+            choices = new[]
+            {
+                new
+                {
+                    index = 0,
+                    delta = new
+                    {
+                        content = string.Empty
+                    },
+                    finish_reason = "stop"
+                }
+            }
+        },
+        new
+        {
+            id = completionId,
+            @object = "chat.completion.chunk",
+            created = 1767225600,
+            model = OllamaPolicy.Model,
+            choices = Array.Empty<object>(),
+            usage = new
+            {
+                prompt_tokens = 13,
+                completion_tokens = 7,
+                total_tokens = 20
+            }
+        }
+        };
+
+        var body = string.Join(
+            "\n\n",
+            events.Select(value =>
+                $"data: {JsonSerializer.Serialize(value)}")) +
+            "\n\ndata: [DONE]\n\n";
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                body,
+                Encoding.UTF8,
+                "text/event-stream")
+        };
     }
 
     private sealed record WireMessage(string Role, string Text);
