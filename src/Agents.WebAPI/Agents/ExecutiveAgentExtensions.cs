@@ -1,7 +1,12 @@
 ﻿using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hosting;
 using Microsoft.Extensions.AI;
-using Organization.Contracts.Tools;
+using Agents.WebAPI.Security;
+
+using Organization.Application.Interfaces.Runtime;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Security;
+using Organization.Domain.Employees;
 
 namespace Agents.WebAPI.Agents;
 
@@ -47,9 +52,22 @@ public static class ExecutiveAgentExtensions
                     Your recommendations are advisory and remain subject to organizational policies and human approval.
                     """,
                     Tools = [
-                        AIFunctionFactory.Create(OrganizationTools.GetOrganizationInformation),
-                AIFunctionFactory.Create(OrganizationTools.GetEmployeeInformation)
-                    ]
+                            new GovernedOrganizationFunction(
+                                "GetOrganizationInformation",
+                                sp.GetRequiredKeyedService<IEmployeeExecutionContext>(key),
+                                sp.GetRequiredService<CtoToolAuthorization>(),
+                                sp.GetRequiredService<EmployeeDirectory>(),
+                                sp.GetRequiredService<IToolAuditJournal>(),
+                                sp.GetRequiredService<TimeProvider>()),
+
+                            new GovernedOrganizationFunction(
+                                "GetEmployeeInformation",
+                                sp.GetRequiredKeyedService<IEmployeeExecutionContext>(key),
+                                sp.GetRequiredService<CtoToolAuthorization>(),
+                                sp.GetRequiredService<EmployeeDirectory>(),
+                                sp.GetRequiredService<IToolAuditJournal>(),
+                                sp.GetRequiredService<TimeProvider>())
+                        ]
                 }
             }
         ));

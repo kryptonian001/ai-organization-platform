@@ -2,6 +2,7 @@ using AgentEvaluationTests.Delegation;
 using AgentEvaluationTests.Infrastructure;
 using Agents.Runtime.Context;
 using Agents.WebAPI.Configuration;
+using Agents.WebAPI.Security;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -31,6 +32,13 @@ namespace AgentEvaluationTests.Financial.PricingMetadata;
 
 public sealed class BillingMetadataApplicationAcceptanceTests
 {
+    private sealed record RegisteredOrganizationToolResult(
+        string Name,
+        string OrganizationId,
+        int EmployeeCount,
+        string[] ActiveEmployees,
+        bool ProductionDeploymentRequiresApproval);
+
     private static WebApplicationFactory<Program> CreateFactory(
         SyntheticOpenAIBillingTransport transport,
         string environment = "Production")
@@ -877,6 +885,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var aSecond = new SyntheticRequestCheckpoint();
         var bCheckpoint = new SyntheticRequestCheckpoint();
         var toolResults = 0;
+        string? toolContent = null;
         transport.SetRequestSpecificResponseFactory(async (_, body, cancellationToken) =>
         {
             using var json = System.Text.Json.JsonDocument.Parse(body);
@@ -906,8 +915,9 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             else if (markers[0] == "R1-MAF-A" && toolMessages.Length == 1)
             {
                 var tool = toolMessages[0];
+                toolContent = tool.GetProperty("content").GetString();
                 if (tool.GetProperty("tool_call_id").GetString() != "call_r1" ||
-                    !tool.GetProperty("content").GetString()!.Contains("AI Organization Platform", StringComparison.Ordinal))
+                    toolContent is null || !toolContent.Contains("AI Organization Platform", StringComparison.Ordinal))
                     throw new InvalidOperationException("Unexpected registered tool result.");
                 Interlocked.Increment(ref toolResults);
                 await aSecond.EnterAndWaitAsync(cancellationToken);
@@ -934,15 +944,25 @@ public sealed class BillingMetadataApplicationAcceptanceTests
         var financialRecorder = factory.Services.GetRequiredService<IFinancialUsageRecorder>();
         var agent = factory.Services.GetRequiredKeyedService<AIAgent>("CTO");
         var employeeB = factory.Services.GetRequiredKeyedService<IChatClient>("SRE");
-        var executionA = Guid.NewGuid(); var assignmentA = Guid.NewGuid();
+        var executionA = Guid.NewGuid();
         var executionB = Guid.NewGuid(); var assignmentB = Guid.NewGuid();
+        var directory = factory.Services.GetRequiredService<EmployeeDirectory>();
+        var lifecycle = factory.Services.GetRequiredService<IExecutionLifecycleStore>();
+        var originA = new AdvisoryExecutionOrigin(
+            LocalOperatorAuthenticationHandler.OperatorSubject,
+            AdvisoryExecutionPurpose.IncidentInvestigation);
+        lifecycle.Start(
+            executionA,
+            AdvisoryExecutionPurpose.IncidentInvestigation,
+            new WorkItemSeed(directory.OrganizationId, "R1 registered MAF tool loop"),
+            originA);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             async Task<AgentResponse> RunAgentAsync()
             {
-                using var scope = context.BeginScope(executionA, assignmentA);
+                using var advisoryScope = context.BeginAdvisoryScope(executionA, originA);
                 return await agent.RunAsync("R1-MAF-A", cancellationToken: timeout.Token);
             }
             async Task<ChatResponse> RunBAsync()
@@ -953,6 +973,19 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             var taskA = RunAgentAsync();
             await aSecond.WaitUntilEnteredAsync(timeout.Token);
             Assert.Equal(1, Volatile.Read(ref toolResults));
+            var toolResult = JsonSerializer.Deserialize<RegisteredOrganizationToolResult>(
+                Assert.IsType<string>(toolContent), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.NotNull(toolResult);
+            Assert.Equal("AI Organization Platform", toolResult.Name);
+            Assert.Equal(directory.OrganizationId, toolResult.OrganizationId);
+            Assert.Equal(directory.Employees.Count, toolResult.EmployeeCount);
+            Assert.Equal(4, toolResult.EmployeeCount);
+            Assert.Equal(
+                directory.Employees.Where(employee => employee.IsActive)
+                    .Select(employee => employee.AgentKey).OrderBy(key => key, StringComparer.Ordinal),
+                toolResult.ActiveEmployees);
+            Assert.Equal(new[] { "CTO", "QAEngineer", "SRE", "SoftwareEngineer" }, toolResult.ActiveEmployees);
+            Assert.True(toolResult.ProductionDeploymentRequiresApproval);
             var taskB = RunBAsync();
             await bCheckpoint.WaitUntilEnteredAsync(timeout.Token);
             Assert.False(taskA.IsCompleted);
@@ -975,7 +1008,7 @@ public sealed class BillingMetadataApplicationAcceptanceTests
             Assert.Equal(100, first.InputTokens); Assert.Equal(10, first.OutputTokens);
             Assert.Equal(200, second.InputTokens); Assert.Equal(20, second.OutputTokens);
             Assert.Equal(300, independent.InputTokens); Assert.Equal(30, independent.OutputTokens);
-            Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.AgentName); Assert.Equal("synthetic-employee-cto", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Equal(assignmentA, r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
+            Assert.All(new[] { first, second }, r => { Assert.Equal("CTO", r.AgentName); Assert.Equal("synthetic-employee-cto", r.EmployeeIdentity); Assert.Equal(executionA, r.ExecutionId); Assert.Null(r.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, r.Status); });
             Assert.Equal("SRE", independent.AgentName); Assert.Equal("synthetic-employee-sre", independent.EmployeeIdentity); Assert.Equal(executionB, independent.ExecutionId); Assert.Equal(assignmentB, independent.AssignmentId); Assert.Equal(UsageExecutionStatus.Completed, independent.Status);
             var financialRecords = financialRecorder.GetFinancialRecords();
             Assert.Equal(3, financialRecords.Count);
