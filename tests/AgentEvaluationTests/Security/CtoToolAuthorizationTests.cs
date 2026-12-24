@@ -262,6 +262,27 @@ public sealed class CtoToolAuthorizationTests
         Assert.Equal("ExecutionNotAuthorized",
             authorization.GetDenialReason(snapshot,
                 "GetOrganizationInformation", null, Operator));
+
+        var executionId = Guid.NewGuid();
+        var store = new InMemoryExecutionLifecycleStore(TimeProvider.System);
+        store.Start(
+            executionId,
+            AdvisoryExecutionPurpose.IncidentInvestigation,
+            new WorkItemSeed(directory.OrganizationId, "Synthetic incident"),
+            new AdvisoryExecutionOrigin(Operator, AdvisoryExecutionPurpose.IncidentInvestigation));
+        var unsupportedPurpose = (AdvisoryExecutionPurpose)int.MaxValue;
+        var work = store.GetWorkItem(executionId)!;
+        var simulatedStore = new Moq.Mock<IExecutionLifecycleStore>();
+        simulatedStore.Setup(s => s.GetWorkItem(executionId)).Returns(work with
+        {
+            Execution = work.Execution with { Purpose = unsupportedPurpose }
+        });
+        var unsupportedSnapshot = Snapshot(directory, executionId, null, Operator, unsupportedPurpose);
+        var unsupportedAuthorization = new CtoToolAuthorization(directory, simulatedStore.Object);
+
+        Assert.Equal("UnsupportedExecutionPurpose",
+            unsupportedAuthorization.GetDenialReason(unsupportedSnapshot,
+                "GetOrganizationInformation", null, Operator));
     }
 
     [Fact]
