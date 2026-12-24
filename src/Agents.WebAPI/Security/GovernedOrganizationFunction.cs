@@ -160,7 +160,7 @@ internal sealed class GovernedOrganizationFunction(
             object result = Name switch
             {
                 "GetOrganizationInformation" =>
-                    OrganizationTools.GetOrganizationInformation(),
+                    OrganizationTools.GetEmployeeInformation(targetRole),
 
                 "GetEmployeeInformation" when targetRole is not null =>
                     OrganizationTools.GetEmployeeInformation(targetRole),
