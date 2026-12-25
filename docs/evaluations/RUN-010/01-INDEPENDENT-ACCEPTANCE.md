@@ -23,6 +23,19 @@ The solution-file edit first appears in `8fdd267`, not in the exact target commi
 - CI run 51825730559 reports head SHA `8dfb344b09660d03f2fcd29b694d8bc0c7c34488`, successful build, and current tests **2,113 passed, 0 failed, 0 skipped**. Its regression comparison reports baseline **2,096 passed**, current **2,113 passed**, and **no previously passing tests regressed or disappeared**.
 - Inspected the separate solution-file change against its parent: all **9 project entries are byte-for-byte identical**; the change adds only solution-folder/document file entries. All 420 file references in the changed solution resolve. No project, build-configuration, provider, or runtime registration was added by that solution-file change.
 
+## Final independent verification addendum
+
+- A fresh post-assessment command-line run was performed without modifying the implementation or test source:
+
+  ```text
+  dotnet test tests/AgentEvaluationTests/AgentEvaluationTests.csproj --no-restore --filter-class "AgentEvaluationTests.Security.ExecutionGovernanceApplicationTests" --output normal
+  ```
+
+- Result: **17 succeeded, 0 failed, 0 skipped** in 6.812 seconds.
+- The run loaded `AgentEvaluationTests.dll` for `net10.0|x64` and exercised the complete `ExecutionGovernanceApplicationTests` class, including both provider theory cases and the financial-admission, incident, scoped-handoff, and tool-inventory paths.
+- The workspace build remained successful, and the worktree retained only the pre-existing untracked `.github/copilot-instructions.md` file plus this assessment-document addendum during verification.
+- This local result corroborates the exact-SHA CI evidence; it does not replace the CI identity/multiplicity comparator or establish live-provider or production-deployment behavior.
+
 ## GOV_001–GOV_016 assessment
 
 | Criterion | Result | Independent assessment |
