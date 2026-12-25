@@ -228,8 +228,11 @@ else
 
 builder.Services.AddSingleton<CtoToolAuthorization>();
 
-builder.Services.AddSingleton<IToolAuditJournal, InMemoryToolAuditJournal>();
-
+builder.Services.AddSingleton<InMemoryToolAuditJournal>();
+builder.Services.AddSingleton<IToolAuditJournal>(sp =>
+    sp.GetRequiredService<InMemoryToolAuditJournal>());
+builder.Services.AddSingleton<IToolAuditEvidenceReader>(sp =>
+    sp.GetRequiredService<InMemoryToolAuditJournal>());
 
 builder.Services.AddSingleton(new ApprovedPilotResources(Scope: null));
 

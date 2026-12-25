@@ -505,7 +505,7 @@ public sealed class ExecutionGovernanceApplicationTests
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(
             TestContext.Current.CancellationToken)
             .WaitAsync(WaitLimit, TestContext.Current.CancellationToken));
-        Assert.Equal("Financial reservation was not created.",
+        Assert.Equal("Provider request rejected: Financial reservation was not created.",
             problem.RootElement.GetProperty("detail").GetString());
         Assert.Equal(0, host.SendCount);
 
@@ -519,9 +519,18 @@ public sealed class ExecutionGovernanceApplicationTests
             .GetWorkItem(lifecycle.State.ExecutionId);
         Assert.NotNull(work);
         Assert.Equal(ApprovedScope, work.Work.ResourceScope);
-        Assert.Empty(services.GetRequiredService<IUsageRecorder>().GetRecords());
-        Assert.Empty(services.GetRequiredService<IFinancialUsageRecorder>()
-            .GetFinancialRecords());
+        var failedAttempt = Assert.Single(
+            services.GetRequiredService<IUsageRecorder>().GetRecords());
+        Assert.Equal(lifecycle.State.ExecutionId, failedAttempt.ExecutionId);
+        Assert.Equal("CTO", failedAttempt.AgentName);
+        Assert.Equal(UsageExecutionStatus.Failed, failedAttempt.Status);
+        Assert.False(failedAttempt.HasUsageData);
+        var financialAttempt = Assert.Single(
+            services.GetRequiredService<IFinancialUsageRecorder>()
+                .GetFinancialRecords());
+        Assert.Equal(failedAttempt.RequestId, financialAttempt.RequestId);
+        Assert.Equal(UsageCostStatus.Unknown, financialAttempt.Status);
+        Assert.Null(financialAttempt.TotalCost);
         Assert.DoesNotContain(AllReservations(services),
             reservation => reservation.DispatchAuthorizedAtUtc is not null);
 
@@ -870,7 +879,8 @@ public sealed class ExecutionGovernanceApplicationTests
         Assert.Equal(usage.AssignmentId, reservation.Correlation.AssignmentId);
         Assert.Equal(usage.EmployeeIdentity, reservation.Correlation.EmployeeId);
         Assert.Equal(usage.AgentName, reservation.Correlation.RegisteredAgentKey);
-        Assert.Equal(BudgetReservationStatus.Dispatched, reservation.Status);
+        Assert.Equal(BudgetReservationStatus.Unresolved, reservation.Status);
+        Assert.True(reservation.CurrentOutstanding > 0m);
         Assert.NotNull(reservation.AuthorizationConsumption);
         Assert.NotNull(reservation.DispatchAuthorizedAtUtc);
     }
