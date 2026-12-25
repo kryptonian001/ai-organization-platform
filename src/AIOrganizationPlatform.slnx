@@ -3,6 +3,576 @@
   <Folder Name="/configuration/employees/">
     <File Path="../configuration/employees/employees.example.json" />
   </Folder>
+  <Folder Name="/Evaluations/" />
+  <Folder Name="/Evaluations/ARCH-007/">
+    <File Path="../docs/evaluations/ARCH-007/01-MAF-ARCHITECTURE-DECISION.md" />
+    <File Path="../docs/evaluations/ARCH-007/02-INDEPENDENT-ARCHITECTURAL-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-001/">
+    <File Path="../docs/evaluations/EMP-001/01-IMPLEMENTATION-VERIFICATION.md" />
+    <File Path="../docs/evaluations/EMP-001/02-ACCEPTANCE-CRITERIA-MATRIX.md" />
+    <File Path="../docs/evaluations/EMP-001/03-IDENTIFIED-DEFICIENCIES.md" />
+    <File Path="../docs/evaluations/EMP-001/04-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-001/R1/">
+    <File Path="../docs/evaluations/EMP-001/R1/01-TARGETED-CORRECTION-VERIFICATION.md" />
+    <File Path="../docs/evaluations/EMP-001/R1/02-ACCEPTANCE-CRITERIA-MATRIX.md" />
+    <File Path="../docs/evaluations/EMP-001/R1/03-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-001/R2/">
+    <File Path="../docs/evaluations/EMP-001/R2/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-002/">
+    <File Path="../docs/evaluations/EMP-002/01-IMPLEMENTATION-REVIEW-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-003/">
+    <File Path="../docs/evaluations/EMP-003/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-004/">
+    <File Path="../docs/evaluations/EMP-004/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-005/">
+    <File Path="../docs/evaluations/EMP-005/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-005/R1/">
+    <File Path="../docs/evaluations/EMP-005/R1/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EMP-005/R2/">
+    <File Path="../docs/evaluations/EMP-005/R2/01-FINAL-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/EXP-003/">
+    <File Path="../docs/evaluations/EXP-003/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-001/">
+    <File Path="../docs/evaluations/fin-bound-001/build.log" />
+    <File Path="../docs/evaluations/fin-bound-001/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-001/discovery.txt" />
+    <File Path="../docs/evaluations/fin-bound-001/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-001/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-001/fin-bound-001-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-001/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-001/test-run.log" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-001/test-results/">
+    <File Path="../docs/evaluations/fin-bound-001/test-results/fin-bound-001.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-001/test-results/fin-bound-001.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-001/test-results/fin-bound-001.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002a/">
+    <File Path="../docs/evaluations/fin-bound-002a/billing-coverage-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/fin-bound-002a-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/input-token-bound-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/recommended-implementation.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/request-bypass-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/retry-attempt-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002a/sdk-compatibility-report.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b/">
+    <File Path="../docs/evaluations/fin-bound-002b/baseline-named-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002b/dependency-graph.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/environment.log" />
+    <File Path="../docs/evaluations/fin-bound-002b/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002b/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002b/executed-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/fin-bound-002b-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002b/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002b/new-test-executions.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/packages-ai-openai.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/packages-application.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/packages-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/packages-webapi.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/references-ai-openai.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/references-application.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/references-webapi.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b/test-run.log" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b/test-results/">
+    <File Path="../docs/evaluations/fin-bound-002b/test-results/fin-bound-002b.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-002b/test-results/fin-bound-002b.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-002b/test-results/fin-bound-002b.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r1/">
+    <File Path="../docs/evaluations/fin-bound-002b-r1/assets-api-comparison.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/dependency-version-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/environment.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/executed-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/fin-bound-002b-r1-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/host-trace.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/nuget-why.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/nuget-why-success.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/project-references.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/runtime-trace-test.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/test-run.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/worktree-status.txt" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r1/test-results/">
+    <File Path="../docs/evaluations/fin-bound-002b-r1/test-results/fin-bound-002b-r1.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/test-results/fin-bound-002b-r1.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-002b-r1/test-results/fin-bound-002b-r1.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r2/">
+    <File Path="../docs/evaluations/fin-bound-002b-r2/assembly-reference-inventory.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/dependency-inventory.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/environment.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/executed-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/fin-bound-002b-r2-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/package-api-members.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/package-assets.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/project-references.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/source-usage-inventory.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/test-dependency-usage-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/test-run.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/worktree-status.txt" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r2/test-results/">
+    <File Path="../docs/evaluations/fin-bound-002b-r2/test-results/fin-bound-002b-r2.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/test-results/fin-bound-002b-r2.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-002b-r2/test-results/fin-bound-002b-r2.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r3/">
+    <File Path="../docs/evaluations/fin-bound-002b-r3/aligned-versions.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/build-closure-verification.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/closure-policy-verification.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/closure-verification-executed-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/closure-verification-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/dependency-alignment-assessment.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/dependency-inventory.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/environment.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/executed-tests.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/fin-bound-002b-r3-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/host-trace.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/project-references.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/runtime-trace-test.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-closure-verification.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-run.log" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/worktree-status.txt" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r3/test-results/">
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/fin-bound-002b-r3.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/fin-bound-002b-r3.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/fin-bound-002b-r3.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002b-r3/test-results/closure-verification/">
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/closure-verification/fin-bound-002b-r3-closure.ctrf.json" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/closure-verification/fin-bound-002b-r3-closure.junit.xml" />
+    <File Path="../docs/evaluations/fin-bound-002b-r3/test-results/closure-verification/fin-bound-002b-r3-closure.trx" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002c/">
+    <File Path="../docs/evaluations/fin-bound-002c/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/dependency-paths.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002c/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002c/fin-bound-002c-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002c/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002c/named-regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c/production-packages.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/test-cli-help.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/test-packages.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/test-run.log" />
+    <File Path="../docs/evaluations/fin-bound-002c/transport-security-assessment.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002c-closure/">
+    <File Path="../docs/evaluations/fin-bound-002c-closure/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/dependency-graph-evidence.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/discovered-tests.json" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/discovery-summary.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/executed-tests.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/execution-commands.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/fin-bound-002c-closure-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/initial-state.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/named-regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/post-evaluation-state.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/production-packages.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/project-dependency-diff.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/test-packages.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-closure/transport-security-assessment.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002c-r1/">
+    <File Path="../docs/evaluations/fin-bound-002c-r1/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/dependency-graph-evidence.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/fin-bound-002c-r1-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/git-diff-summary.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/implementation-change-register.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/named-regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/post-remediation-named-test-output.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/pre-remediation-named-baseline.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/production-package-graph.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/remediation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/test-package-graph.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r1/transport-security-assessment.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002c-r2/">
+    <File Path="../docs/evaluations/fin-bound-002c-r2/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/chat-tool-mode-api.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/dependency-graph-evidence.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/discovered-tests.json" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/discovery-execution-count-note.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/discovery-output.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/executed-tests.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/final-state.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/fin-bound-002c-r2-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/initial-state.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/named-regression-reconciliation.txt" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002c-r2/transport-security-assessment.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002d/">
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-build.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-discovery.json" />
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-discovery.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-test-execution.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/baseline-worktree.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/build.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/CHATGPT-BRIEF.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/COMPOSITION-VERIFICATION.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/DEFICIENCIES.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/DEPENDENCY-VERIFICATION.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/discovery.json" />
+    <File Path="../docs/evaluations/fin-bound-002d/discovery.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/FINAL-REPOSITORY-STATE.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/INITIAL-REPOSITORY-STATE.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/INVALID-LOGGER-ATTEMPT.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/POLICY-ENFORCEMENT.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/REGRESSION-COMPARISON.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/restore.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/RESULTS.json" />
+    <File Path="../docs/evaluations/fin-bound-002d/SECURITY-REVIEW.md" />
+    <File Path="../docs/evaluations/fin-bound-002d/test-execution.log" />
+    <File Path="../docs/evaluations/fin-bound-002d/test-set-summary.json" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-bound-002e-a-r1/">
+    <File Path="../docs/evaluations/fin-bound-002e-a-r1/EVALUATION.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BOUND-002E-B/">
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/ACCEPTANCE-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/ARCHITECTURE-DECISION.md" />
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/HANDOFF-FINANCIAL-RESERVATIONS.md" />
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/IMPLEMENTATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/REGRESSION-MAPPING.md" />
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B/TEST-RESULTS.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BOUND-002E-B-R1/">
+    <File Path="../docs/evaluations/FIN-BOUND-002E-B-R1/REMEDIATION-REPORT.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/" />
+  <Folder Name="/Evaluations/FIN-BUDGET-001/A/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/01-REPOSITORY-BASELINE.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/02-INDEPENDENT-ARCHITECTURE-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/03-APPROVED-ARCHITECTURE-DECISIONS.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/04-FINANCIAL-MODEL-AND-INVARIANTS.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/05-BUDGET-CONTRACT-SPECIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/06-RESERVATION-LIFECYCLE-AND-DISPATCH.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/07-TRUSTED-POLICY-AND-IDENTITY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/08-SETTLEMENT-AND-FINANCIAL-INCIDENTS.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/09-COMPOSITION-AND-INTEGRATION-DESIGN.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/10-DETERMINISTIC-EVALUATION-STRATEGY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/11-IMPLEMENTATION-ROADMAP.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/12-BUD-A-001-058-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/13-FINAL-DESIGN-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/CHATGPT-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/A/R1/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/01-INDEPENDENT-FINDINGS-DISPOSITION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/02-APPROVED-ADR-015-019.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/03-REMEDIATED-CONTRACT-AND-INVARIANT-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/04-REMEDIATED-ACCEPTANCE-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/05-COMPILATION-AND-REGRESSION-EVIDENCE.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/06-FINAL-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R1/CHATGPT-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/A/R2/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/01-R2-FINDINGS-DISPOSITION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/02-COMPLETE-CONTRACT-COMPILATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/03-FINAL-ACCEPTANCE-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/04-FINAL-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/05-FINAL-INDEPENDENT-ARCHITECTURAL-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/A/R2/CHATGPT-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/B/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/01-IMPLEMENTATION-AND-DETERMINISTIC-VERIFICATION.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/B/R1/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R1/01-REMEDIATION-AND-FINDINGS.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R1/02-FINAL-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R1/03-INDEPENDENT-REVIEW-HANDOFF.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R1/04-ACCEPTANCE-TRACEABILITY.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/B/R2/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/01-REMEDIATION-AND-FINDINGS.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/02-FINAL-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/03-ACCEPTANCE-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/04-FINAL-COMPLETION-PATCH.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/05-FINAL-INDEPENDENT-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/B/R2/CHATGPT-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/C/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/C/01-IMPLEMENTATION-AND-DETERMINISTIC-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/C/02-INDEPENDENT-REVIEW-BRIEF.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/C/03-FINAL-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/D/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/D/01-IMPLEMENTATION-AND-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/D/02-INDEPENDENT-REVIEW-BRIEF.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/D/03-FINAL-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/E/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/E/01-INTEGRATION-EVALUATION.md" />
+    <File Path="../docs/evaluations/FIN-BUDGET-001/E/02-INDEPENDENT-REVIEW-BRIEF.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-BUDGET-001/F/">
+    <File Path="../docs/evaluations/FIN-BUDGET-001/F/01-FINAL-INDEPENDENT-FINANCIAL-MVP-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-catalog-004/">
+    <File Path="../docs/evaluations/fin-catalog-004/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-catalog-004/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-catalog-004/resolved-dependencies.json" />
+  </Folder>
+  <Folder Name="/Evaluations/fin-catalog-005/">
+    <File Path="../docs/evaluations/fin-catalog-005/discovered-tests.txt" />
+    <File Path="../docs/evaluations/fin-catalog-005/evaluation-report.md" />
+    <File Path="../docs/evaluations/fin-catalog-005/evaluation-results.json" />
+    <File Path="../docs/evaluations/fin-catalog-005/fin-catalog-005-evaluation-brief.md" />
+    <File Path="../docs/evaluations/fin-catalog-005/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/fin-catalog-005/resolved-dependencies.json" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-001/">
+    <File Path="../docs/evaluations/FIN-PRICING-001/01-PROVIDER-PRICING-RESEARCH.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/02-BILLING-SEMANTICS-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/03-SDK-CAPABILITY-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/04-REPOSITORY-IMPACT-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/05-FINANCIAL-CALCULATION-SPECIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/06-PROPOSED-PRICING-CATALOG.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/07-IMPLEMENTATION-AND-TEST-PLAN.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/08-EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-001/09-ARCHITECTURAL-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002A/">
+    <File Path="../docs/evaluations/FIN-PRICING-002A/01-SDK-VERSION-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/02-METADATA-PROPAGATION-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/03-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/04-METADATA-LOSS-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/05-ARCHITECTURE-RECOMMENDATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/06-IMPLEMENTATION-HANDOFF.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/07-REGRESSION-MAPPING.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/08-EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/09-R2-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/SDK-PROPAGATION-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002A/TEST-QUALITY-REMEDIATION.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002B/">
+    <File Path="../docs/evaluations/FIN-PRICING-002B/01-BASELINE-AND-ARCHITECTURE-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/02-PRICING-CONTRACT-DESIGN.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/03-CATALOG-IMPLEMENTATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/04-PRICING-VALIDATION-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/05-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/06-REGRESSION-AND-COMPATIBILITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/07-IMPLEMENTATION-HANDOFF.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002B/08-EVALUATION-REPORT.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002C/">
+    <File Path="../docs/evaluations/FIN-PRICING-002C/01-BASELINE-AND-SDK-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/02-BILLING-METADATA-CONTRACTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/03-PROVIDER-EXTRACTION-MATRIX.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/04-METADATA-PROPAGATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/05-CONCURRENCY-AND-CORRELATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/06-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/07-SECURITY-AND-REGRESSION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/08-METADATA-LIMITATIONS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/09-IMPLEMENTATION-HANDOFF.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/10-EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/11-R1-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/12-R2-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002C/13-INDEPENDENT-ARCHITECTURAL-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002D/">
+    <File Path="../docs/evaluations/FIN-PRICING-002D/01-BASELINE-AND-ARCHITECTURE.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/02-FINANCIAL-RESULT-CONTRACTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/03-BILLING-EVIDENCE-VALIDATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/04-PRICING-AND-CALCULATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/05-FINANCIAL-RECORDING-AND-AGGREGATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/06-APPLICATION-INTEGRATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/07-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/08-COST-001-120-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/09-FCA-001-042-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/10-SECURITY-AND-REGRESSION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/11-LIMITATIONS-AND-HANDOFF.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/12-EVALUATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/13-R1-FINDINGS-REGISTER.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/14-R1-FINANCIAL-COVERAGE-AND-AGGREGATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/15-R1-ENDPOINT-BEHAVIORAL-REGRESSION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/16-R1-WORKFLOW-AND-DELEGATION-VERIFICATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/17-R1-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/18-R1-FINAL-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/19-R2-RETENTION-VALIDATION-REMEDIATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/20-R2-PRICING-PROVENANCE-ARCHITECTURAL-REVIEW.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/21-R2-FINANCIAL-RECORDER-ARCHITECTURAL-REVIEW.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/22-R2-FINAL-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/23-R3-CALCULATION-PROVENANCE-REMEDIATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/24-R3-DETERMINISTIC-TEST-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/25-R3-FINAL-REMEDIATION-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/26-R3-SRC-005-CONFLICT-ORDERING-REMEDIATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/27-R3-SRC-006-DUPLICATE-USAGE-FILTERING-REMEDIATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002D/28-FINAL-INDEPENDENT-ARCHITECTURAL-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002E/">
+    <File Path="../docs/evaluations/FIN-PRICING-002E/01-ESTIMATION-CONTRACT-AND-ASSUMPTION-POLICY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/02-BASELINE-AND-CONSUMER-INVENTORY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/03-PRICING-AND-ESTIMATION-IMPLEMENTATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/04-ESTIMATION-PROVENANCE-AND-INTEGRATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/05-EST-001-090-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/06-DETERMINISTIC-TEST-AND-REGRESSION-RESULTS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/07-SECURITY-FINANCIAL-CONTROLS-AND-LIMITATIONS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/08-IMPLEMENTATION-EVALUATION-REPORT.md" />
+  </Folder>
+  <Folder Name="/Evaluations/FIN-PRICING-002E/FIA/">
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/01-BASELINE-AND-EXECUTION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/02-EVIDENCE-STATE-FINDINGS.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/03-CACHE-WRITE-INTEGRITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/04-ESTIMATE-PROVENANCE-AND-REPRESENTATION.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/05-CONSUMER-TRUST-BOUNDARY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/06-MONETARY-ARITHMETIC-AND-PRICING.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/07-FIA-AND-EST-TRACEABILITY.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/08-FINAL-FINANCIAL-INTEGRITY-REPORT.md" />
+    <File Path="../docs/evaluations/FIN-PRICING-002E/FIA/09-FINAL-INDEPENDENT-FINANCIAL-INTEGRITY-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/model-pricing/">
+    <File Path="../docs/evaluations/model-pricing/evaluation-results.json" />
+    <File Path="../docs/evaluations/model-pricing/evaluation-summary.md" />
+    <File Path="../docs/evaluations/model-pricing/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/model-pricing/model-pricing-evaluation-brief.md" />
+  </Folder>
+  <Folder Name="/Evaluations/pricing-catalog-closure/">
+    <File Path="../docs/evaluations/pricing-catalog-closure/discovered-tests.txt" />
+    <File Path="../docs/evaluations/pricing-catalog-closure/evaluation-report.md" />
+    <File Path="../docs/evaluations/pricing-catalog-closure/independent-discovered-tests.txt" />
+    <File Path="../docs/evaluations/pricing-catalog-closure/test-execution.txt" />
+  </Folder>
+  <Folder Name="/Evaluations/pricing-tier-alignment/">
+    <File Path="../docs/evaluations/pricing-tier-alignment/evaluation-report.md" />
+    <File Path="../docs/evaluations/pricing-tier-alignment/evaluation-results.json" />
+    <File Path="../docs/evaluations/pricing-tier-alignment/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/pricing-tier-alignment/pricing-tier-alignment-evaluation-brief.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-001/">
+    <File Path="../docs/evaluations/RUN-001/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-001/R1/">
+    <File Path="../docs/evaluations/RUN-001/R1/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-002/">
+    <File Path="../docs/evaluations/RUN-002/01-INDEPENDENT-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/RUN-002/02-INDEPENDENT-ACCEPTANCE-R1.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-003/">
+    <File Path="../docs/evaluations/RUN-003/02-TARGETED-CORRECTION.md" />
+    <File Path="../docs/evaluations/RUN-003/03-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-006/">
+    <File Path="../docs/evaluations/RUN-006/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-008/">
+    <File Path="../docs/evaluations/RUN-008/01-INDEPENDENT-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/RUN-008/02-R1-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-009/">
+    <File Path="../docs/evaluations/RUN-009/01-PROVIDER-FEASIBILITY-ASSESSMENT.md" />
+    <File Path="../docs/evaluations/RUN-009/02-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/RUN-010/">
+    <File Path="../docs/evaluations/RUN-010/00-ACCEPTANCE-CRITERIA.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-001/">
+    <File Path="../docs/evaluations/SEC-001/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-001/R1/">
+    <File Path="../docs/evaluations/SEC-001/R1/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-002/">
+    <File Path="../docs/evaluations/SEC-002/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-002/01-INDEPENDENT-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/SEC-002/02-R1-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-003/">
+    <File Path="../docs/evaluations/SEC-003/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-003/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-004/">
+    <File Path="../docs/evaluations/SEC-004/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-004/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-005/">
+    <File Path="../docs/evaluations/SEC-005/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-005/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-006/">
+    <File Path="../docs/evaluations/SEC-006/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-006/01-INDEPENDENT-ACCEPTANCE.md" />
+    <File Path="../docs/evaluations/SEC-006/02-R1-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-007/">
+    <File Path="../docs/evaluations/SEC-007/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-007/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-008/">
+    <File Path="../docs/evaluations/SEC-008/00-ACCEPTANCE-CRITERIA.md" />
+    <File Path="../docs/evaluations/SEC-008/01-INDEPENDENT-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-GOV-001/">
+    <File Path="../docs/evaluations/SEC-GOV-001/01-MINIMUM-AGENT-GOVERNANCE-ARCHITECTURE.md" />
+    <File Path="../docs/evaluations/SEC-GOV-001/02-INDEPENDENT-ARCHITECTURAL-ACCEPTANCE.md" />
+  </Folder>
+  <Folder Name="/Evaluations/SEC-TOOL-001/">
+    <File Path="../docs/evaluations/SEC-TOOL-001/00-IMPLEMENTATION.md" />
+  </Folder>
+  <Folder Name="/Evaluations/token-consumption-tracking/">
+    <File Path="../docs/evaluations/token-consumption-tracking/evaluation-results.json" />
+    <File Path="../docs/evaluations/token-consumption-tracking/evaluation-summary.md" />
+    <File Path="../docs/evaluations/token-consumption-tracking/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/token-consumption-tracking/token-consumption-evaluation-brief.md" />
+  </Folder>
+  <Folder Name="/Evaluations/usage-tracking-hardening/">
+    <File Path="../docs/evaluations/usage-tracking-hardening/evaluation-results.json" />
+    <File Path="../docs/evaluations/usage-tracking-hardening/evaluation-summary.md" />
+    <File Path="../docs/evaluations/usage-tracking-hardening/identified-deficiencies.md" />
+    <File Path="../docs/evaluations/usage-tracking-hardening/usage-tracking-hardening-evaluation-brief.md" />
+  </Folder>
+
   <Folder Name="/src/" />
   <Folder Name="/src/Agents/">
     <Project Path="Agents.Runtime/Agents.Runtime.csproj" />
@@ -22,3 +592,4 @@
     <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests.csproj" />
   </Folder>
 </Solution>
+
