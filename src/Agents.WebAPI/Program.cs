@@ -231,10 +231,11 @@ builder.Services.AddSingleton<CtoToolAuthorization>();
 builder.Services.AddSingleton<IToolAuditJournal, InMemoryToolAuditJournal>();
 
 
-builder.Services.AddSingleton(
-    new ApprovedPilotResources(Scope: null));
+builder.Services.AddSingleton(new ApprovedPilotResources(Scope: null));
 
 builder.Services.AddSingleton<ResourceAuthorization>();
+
+builder.Services.AddSingleton<WorkspaceExecutionAuthorization>();
 
 foreach (var agentName in agentNames)
 {
@@ -251,6 +252,26 @@ foreach (var agentName in agentNames)
             sp.GetRequiredService<TimeProvider>(),
 
             LocalOperatorAuthenticationHandler.OperatorSubject));
+}
+
+foreach (var agentName in agentNames)
+{
+    builder.Services.AddKeyedSingleton<
+        WorkspaceExecutionGateway>(
+        agentName,
+        (sp, key) => new WorkspaceExecutionGateway(
+            sp.GetRequiredKeyedService<
+                IEmployeeExecutionContext>(key),
+
+            sp.GetRequiredService<
+                WorkspaceExecutionAuthorization>(),
+
+            sp.GetRequiredService<IToolAuditJournal>(),
+
+            sp.GetRequiredService<TimeProvider>(),
+
+            LocalOperatorAuthenticationHandler
+                .OperatorSubject));
 }
 
 
