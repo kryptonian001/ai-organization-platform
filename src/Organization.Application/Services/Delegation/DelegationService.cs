@@ -2,18 +2,18 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Organization.Application.Interfaces.Delegation;
+using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Usage;
+using Organization.Application.Runtime;
+using Organization.Application.Security;
+using Organization.Application.Services.Runtime;
 using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Runtime;
-using System.Text.Json;
-using Organization.Application.Services.Runtime;
-using Organization.Domain.Executions;
-
-using System.Collections.Immutable;
-using Organization.Application.Interfaces.Runtime;
-using Organization.Application.Runtime;
 using Organization.Domain.Employees;
+using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
+using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Organization.Application.Services.Delegation;
 
@@ -25,7 +25,8 @@ public sealed class DelegationService(
     IUsageExecutionContext usageExecutionContext,
     ExecutionLifecycleRunner lifecycleRunner,
     IExecutionLifecycleStore lifecycleStore,
-    EmployeeDirectory employeeDirectory)
+    EmployeeDirectory employeeDirectory,
+    ApprovedPilotResources? approvedResources = null)
     : IDelegationService
 {
     private const int MaxAssignments = 5;
@@ -105,6 +106,24 @@ public sealed class DelegationService(
             throw new InvalidOperationException(
                 "Nested delegation is prohibited.");
         }
+
+        var resourceScope = origin is null ? null : approvedResources?.Scope;
+
+        if (resourceScope is not null &&
+            !StringComparer.Ordinal.Equals(
+                resourceScope.OrganizationId,
+                employeeDirectory.OrganizationId))
+        {
+            throw new InvalidOperationException(
+                "Resource scope organization mismatch.");
+        }
+
+        var workItemSeed = new WorkItemSeed(
+            employeeDirectory.OrganizationId,
+            request.Objective)
+        {
+            ResourceScope = resourceScope
+        };
 
         var executionId = Guid.NewGuid();
 
@@ -288,7 +307,7 @@ public sealed class DelegationService(
             }, result => result.Status == "Completed"
                    ? ExecutionLifecycleStatus.Completed
                    : ExecutionLifecycleStatus.Failed,
-            cancellationToken, new WorkItemSeed(employeeDirectory.OrganizationId, request.Objective));
+                    cancellationToken, workItemSeed);
     }
 
     private static async Task<DelegationPlan> CreatePlanAsync(
