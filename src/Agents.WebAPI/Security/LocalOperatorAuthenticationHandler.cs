@@ -6,6 +6,8 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Localization;
 using Microsoft.Extensions.Options;
+using Organization.Application.Interfaces.Security;
+using Organization.Application.Security;
 
 namespace Agents.WebAPI.Security;
 
@@ -96,6 +98,62 @@ public class LocalOperatorAuthenticationHandler : AuthenticationHandler<Authenti
 
     }
 
+    protected override Task HandleChallengeAsync(
+    AuthenticationProperties properties)
+    {
+        RecordAuthenticationDenial(
+            "AuthenticationRequired");
+
+        return base.HandleChallengeAsync(properties);
+    }
+
+    protected override Task HandleForbiddenAsync(
+        AuthenticationProperties properties)
+    {
+        RecordAuthenticationDenial(
+            "OperatorAuthorizationDenied");
+
+        return base.HandleForbiddenAsync(properties);
+    }
+
+    private void RecordAuthenticationDenial(
+        string reason)
+    {
+        var journal =
+            Context.RequestServices
+                .GetRequiredService<IToolAuditJournal>();
+
+        var clock =
+            Context.RequestServices
+                .GetRequiredService<TimeProvider>();
+
+        journal.Append(
+            new ToolAuditEntry(
+                InvocationId: Guid.NewGuid(),
+
+                OccurredAtUtc: clock.GetUtcNow(),
+
+                OrganizationId: null,
+
+                EmployeeId: null,
+
+                AgentKey: null,
+
+                ExecutionId: null,
+
+                AssignmentId: null,
+
+                ToolName: "LocalOperatorAuthentication",
+
+                ResourceId: null,
+
+                Outcome: ToolAuditOutcome.Denied,
+
+                Reason: reason,
+
+                PolicyVersion:
+                    ToolAuditEvidenceIntegrity.IntegrityVersion));
+    }
     private bool TryDecodeHex(string? value, out byte[] bytes)
     {
         bytes = [];

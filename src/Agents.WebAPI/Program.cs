@@ -406,6 +406,8 @@ builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecyc
 
 builder.Services.AddSingleton<ExecutionAuditReader>();
 
+builder.Services.AddSingleton<SecurityAuditReportReader>();
+
 builder.Services.AddSingleton<ExecutionLifecycleRunner>();
 
 var app = builder.Build();
