@@ -52,7 +52,17 @@ public sealed class HumanApprovalApplicationTests
         var body = ForgedBody(Target(Guid.NewGuid()));
         using var response = await client.PostAsJsonAsync("/test/approvals" + suffix, body, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Empty(factory.Services.GetRequiredService<IToolAuditJournal>().GetEntries());
+        var entry = Assert.Single(factory.Services.GetRequiredService<IToolAuditJournal>().GetEntries());
+        Assert.Equal("LocalOperatorAuthentication", entry.ToolName);
+        Assert.Equal(ToolAuditOutcome.Denied, entry.Outcome);
+        Assert.Equal("AuthenticationRequired", entry.Reason);
+        Assert.Null(entry.Approval);
+        Assert.DoesNotContain(factory.Services.GetRequiredService<IToolAuditJournal>().GetEntries(), e => e.ToolName == "HumanApproval");
+        Assert.Null(entry.OrganizationId);
+        Assert.Null(entry.EmployeeId);
+        Assert.Null(entry.ExecutionId);
+        Assert.Null(entry.AssignmentId);
+        Assert.Null(entry.AgentKey);
         Assert.Equal(0, guard.RequestCount);
         Assert.Equal(0, terminal.SendCount);
     }
