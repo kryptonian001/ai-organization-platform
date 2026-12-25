@@ -429,6 +429,9 @@ public sealed class HumanApprovalAuthority(
 
                 Reason: reason,
 
-                PolicyVersion: PolicyVersion));
+                PolicyVersion: PolicyVersion)
+            {
+                Approval = approval
+            });
     }
 }

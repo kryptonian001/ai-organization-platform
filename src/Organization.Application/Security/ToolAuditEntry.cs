@@ -1,4 +1,10 @@
-﻿namespace Organization.Application.Security;
+﻿using Organization.Application.Security;
+using Organization.Domain.Security;
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Organization.Application.Security;
 
 public enum ToolAuditOutcome
 {
@@ -8,6 +14,7 @@ public enum ToolAuditOutcome
     Failed,
     Cancelled
 }
+
 
 public sealed record ToolAuditEntry(
     Guid InvocationId,
@@ -21,4 +28,7 @@ public sealed record ToolAuditEntry(
     string? ResourceId,
     ToolAuditOutcome Outcome,
     string Reason,
-    string PolicyVersion);
+    string PolicyVersion)
+{
+    public HumanApproval? Approval { get; init; }
+}

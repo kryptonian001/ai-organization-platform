@@ -1,24 +1,64 @@
-﻿using System.Collections.Concurrent;
+﻿using System.Collections.Immutable;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 
 namespace Organization.Infrastructure.Security;
 
 public sealed class InMemoryToolAuditJournal
-    : IToolAuditJournal
+    : IToolAuditJournal,
+      IToolAuditEvidenceReader
 {
-    private readonly ConcurrentQueue<ToolAuditEntry>
-        _entries = new();
+    private readonly object _sync = new();
+
+    private readonly List<ToolAuditEvidenceEntry>
+        _entries = [];
+
+    private string _headHash =
+        ToolAuditEvidenceIntegrity.GenesisHash;
 
     public void Append(ToolAuditEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        _entries.Enqueue(entry);
+        lock (_sync)
+        {
+            var sequence = (long)_entries.Count + 1;
+
+            var hash =
+                ToolAuditEvidenceIntegrity.ComputeHash(
+                    sequence,
+                    _headHash,
+                    entry);
+
+            var evidence = new ToolAuditEvidenceEntry(
+                sequence,
+                _headHash,
+                hash,
+                entry);
+
+            _entries.Add(evidence);
+            _headHash = hash;
+        }
     }
 
     public IReadOnlyList<ToolAuditEntry> GetEntries()
     {
-        return _entries.ToArray();
+        lock (_sync)
+        {
+            return _entries
+                .Select(item => item.Entry)
+                .ToArray();
+        }
+    }
+
+    public ToolAuditEvidenceSnapshot GetEvidence()
+    {
+        lock (_sync)
+        {
+            return new ToolAuditEvidenceSnapshot(
+                _entries.ToImmutableArray(),
+                _entries.Count,
+                _headHash);
+        }
     }
 }
