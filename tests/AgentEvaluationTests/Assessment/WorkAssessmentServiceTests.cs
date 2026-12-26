@@ -57,7 +57,6 @@ public sealed class WorkAssessmentServiceTests
         IReadOnlyList<AssignmentSpec>? specs = null,
         EmployeeDirectory? directory = null,
         PilotResourceScope? workScope = null,
-        AdvisoryExecutionPurpose purpose = AdvisoryExecutionPurpose.Delegation,
         string? principal = OperatorSubject,
         bool complete = true)
     {
@@ -89,10 +88,10 @@ public sealed class WorkAssessmentServiceTests
         var store = new InMemoryExecutionLifecycleStore(new FixedTimeProvider());
         var origin = principal is null
             ? null
-            : new AdvisoryExecutionOrigin(principal, purpose);
+            : new AdvisoryExecutionOrigin(principal, AdvisoryExecutionPurpose.Delegation);
         store.Start(
             executionId,
-            purpose,
+            AdvisoryExecutionPurpose.Delegation,
             new WorkItemSeed("synthetic-organization", "Synthetic assessment work")
             {
                 ResourceScope = workScope ?? scope
@@ -350,7 +349,8 @@ public sealed class WorkAssessmentServiceTests
 
     private static IExecutionLifecycleStore CompletedSnapshotStore(
         Fixture fixture,
-        WorkItem work)
+        WorkItem work,
+        AdvisoryExecutionPurpose purpose = AdvisoryExecutionPurpose.Delegation)
     {
         var started = ExecutionLifecycle.Start(
             fixture.ExecutionId,
@@ -362,7 +362,7 @@ public sealed class WorkAssessmentServiceTests
         var snapshot = new WorkItemSnapshot(
             new ExecutionLifecycleRecord(
                 completed,
-                AdvisoryExecutionPurpose.Delegation,
+                purpose,
                 OperatorSubject),
             work);
         var store = new Mock<IExecutionLifecycleStore>(MockBehavior.Strict);
@@ -442,16 +442,20 @@ public sealed class WorkAssessmentServiceTests
         var fixture = condition switch
         {
             "running" => CreateFixture(complete: false),
-            "wrong-purpose" => CreateFixture(
-                purpose: AdvisoryExecutionPurpose.IncidentInvestigation),
             "untrusted-principal" => CreateFixture(principal: "another-operator"),
             _ => CreateFixture()
         };
         var target = condition == "missing-execution"
             ? fixture.Target with { ExecutionId = SyntheticGuid(999) }
             : fixture.Target;
+        var lifecycleStore = condition == "wrong-purpose"
+            ? CompletedSnapshotStore(
+                fixture,
+                Assert.IsType<WorkItemSnapshot>(fixture.Store.GetWorkItem(fixture.ExecutionId)).Work,
+                AdvisoryExecutionPurpose.IncidentInvestigation)
+            : null;
 
-        var result = Assess(fixture, target);
+        var result = Assess(fixture, target, lifecycleStore: lifecycleStore);
 
         AssertDisposition(result, WorkAssessmentDisposition.Blocked,
             "CompletedTrustedWorkRequired");
