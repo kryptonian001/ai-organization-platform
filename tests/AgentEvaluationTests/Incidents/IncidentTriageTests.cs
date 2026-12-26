@@ -117,15 +117,34 @@ public sealed class IncidentTriageTests
     [Fact]
     public void CTOTEST_CORRELATION_IdenticalInputProducesEquivalentTriage()
     {
-        var observation = CreateObservation(WebsiteObservationOutcome.Degraded);
+        var observation = CreateObservation(
+            WebsiteObservationOutcome.Degraded);
 
-        var first = IncidentTriagePolicy.Evaluate(observation, ApprovedScope);
-        var second = IncidentTriagePolicy.Evaluate(observation, ApprovedScope);
+        var first = IncidentTriagePolicy.Evaluate(
+            observation,
+            ApprovedScope);
 
-        Assert.Equal(first, second);
+        var second = IncidentTriagePolicy.Evaluate(
+            observation,
+            ApprovedScope);
+
+        Assert.Equal(first.Observation, second.Observation);
+
+        Assert.Equal(
+            first.EvidenceClassification,
+            second.EvidenceClassification);
+
+        Assert.Equal(first.Severity, second.Severity);
+
+        Assert.Equal(
+            first.RequiredRoles.ToArray(),
+            second.RequiredRoles.ToArray());
+
         Assert.Equal(first.PolicyVersion, second.PolicyVersion);
-        Assert.Equal(first.RequiredRoles, second.RequiredRoles);
-        Assert.Equal(IncidentTriagePolicy.Version, first.PolicyVersion);
+
+        Assert.Equal(
+            IncidentTriagePolicy.Version,
+            first.PolicyVersion);
     }
 
     [Fact]
