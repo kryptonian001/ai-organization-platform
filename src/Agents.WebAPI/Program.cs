@@ -35,7 +35,7 @@ using Organization.Application.Services.Runtime;
 using Organization.Infrastructure.Runtime;
 using Organization.Application.Security;
 using Organization.Infrastructure.Security;
-
+using Organization.Application.Services.Incidents;
 
 
 
@@ -235,6 +235,8 @@ builder.Services.AddSingleton<IToolAuditEvidenceReader>(sp =>
     sp.GetRequiredService<InMemoryToolAuditJournal>());
 
 builder.Services.AddSingleton(new ApprovedPilotResources(Scope: null));
+
+builder.Services.AddSingleton<IncidentTriageService>();
 
 builder.Services.AddSingleton<ResourceAuthorization>();
 
