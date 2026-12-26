@@ -15,7 +15,7 @@ namespace AgentEvaluationTests.Assessment;
 public sealed class WorkAssessmentApplicationTests
 {
     private const string BaseRevision = "0123456789abcdef0123456789abcdef01234567";
-
+    //updates
     [Fact]
     public async Task OpenAiCompositionResolvesAssessmentWithoutScopeReaderEndpointOrProviderCalls()
     {
@@ -31,7 +31,9 @@ public sealed class WorkAssessmentApplicationTests
             .Select(role => services.GetRequiredKeyedService<IChatClient>(role));
         foreach (var client in clients)
         {
-            Assert.Empty(Mock.Get(client).Invocations);
+            var mock = Mock.Get(client);
+            mock.Setup(x => x.Dispose());
+            Assert.Empty(mock.Invocations);
         }
 
         Assert.Equal(0, requestGuard.RequestCount);
