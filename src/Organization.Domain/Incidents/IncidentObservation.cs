@@ -15,7 +15,7 @@ public enum WebsiteObservationOutcome
 public sealed record IncidentObservation(
     Guid IncidentId,
     Guid ObservationId,
-    string OrganizarionId,
+    string OrganizationId,
     string WebsiteId,
-    DateTimeOffset ObservedAt,
+    DateTimeOffset ObservedAtUtc,
     WebsiteObservationOutcome Outcome);
