@@ -36,7 +36,8 @@ using Organization.Infrastructure.Runtime;
 using Organization.Application.Security;
 using Organization.Infrastructure.Security;
 using Organization.Application.Services.Incidents;
-
+using Organization.Application.Interfaces.Assessment;
+using Organization.Application.Services.Assessment;
 
 
 
@@ -406,6 +407,15 @@ if (!useOllama)
     builder.Services.AddSingleton<IBudgetProviderRequestAuthorizationContext>(sp =>
         sp.GetRequiredService<ProviderRequestAuthorizationContext>());
 }
+
+builder.Services.AddSingleton<WorkAssessmentService>(sp =>
+    new WorkAssessmentService(
+        sp.GetRequiredService<EmployeeDirectory>(),
+        sp.GetRequiredService<IExecutionLifecycleStore>(),
+        sp.GetRequiredService<ApprovedPilotResources>(),
+        sp.GetRequiredService<IToolAuditEvidenceReader>(),
+        LocalOperatorAuthenticationHandler.OperatorSubject,
+        sp.GetService<IIndependentQaEvidenceReader>()));
 
 builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
 
