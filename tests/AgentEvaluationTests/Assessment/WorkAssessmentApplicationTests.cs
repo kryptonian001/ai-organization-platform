@@ -8,6 +8,7 @@ using Organization.Application.Interfaces.Assessment;
 using Organization.Application.Security;
 using Organization.Application.Services.Assessment;
 using Organization.Domain.Security;
+using Organization.Domain.WorkItems;
 
 namespace AgentEvaluationTests.Assessment;
 

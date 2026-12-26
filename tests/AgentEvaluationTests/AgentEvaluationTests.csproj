@@ -44,6 +44,7 @@
     <ProjectReference Include="..\..\src\Agents.WebAPI\Agents.WebAPI.csproj" />
     <ProjectReference Include="..\..\src\Organization.Application\Organization.Application.csproj" />
     <ProjectReference Include="..\..\src\Organization.Contracts\Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Organization.Domain\Organization.Domain.csproj" />
     <ProjectReference Include="..\..\src\Organization.Infrastructure\Organization.Infrastructure.csproj" />
   </ItemGroup>
 
