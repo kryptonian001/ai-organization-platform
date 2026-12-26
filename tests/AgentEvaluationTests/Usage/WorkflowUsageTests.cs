@@ -51,6 +51,8 @@ public sealed class WorkflowUsageTests
         builder.Services.AddSingleton<
             IExecutionLifecycleStore,
             InMemoryExecutionLifecycleStore>();
+        builder.Services.AddSingleton<ApprovedPilotResources>(
+            new ApprovedPilotResources(Scope: null));
         builder.Services.AddSingleton(
             sp => new CtoToolAuthorization(
                 sp.GetRequiredService<EmployeeDirectory>(),

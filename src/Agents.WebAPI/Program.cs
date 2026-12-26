@@ -247,17 +247,45 @@ foreach (var agentName in agentNames)
 {
     builder.Services.AddKeyedSingleton<ResourceReadGateway>(
         agentName,
-        (sp, key) => new ResourceReadGateway(
-            sp.GetRequiredKeyedService<
-                IEmployeeExecutionContext>(key),
+        (sp, key) =>
+        {
+            var context = sp.GetRequiredKeyedService<
+                IEmployeeExecutionContext>(key);
 
-            sp.GetRequiredService<ResourceAuthorization>(),
+            var authorization =
+                sp.GetRequiredService<ResourceAuthorization>();
 
-            sp.GetRequiredService<IToolAuditJournal>(),
+            var approvedResources =
+                sp.GetRequiredService<ApprovedPilotResources>();
 
-            sp.GetRequiredService<TimeProvider>(),
+            var timeProvider =
+                sp.GetRequiredService<TimeProvider>();
 
-            LocalOperatorAuthenticationHandler.OperatorSubject));
+            var reader =
+                key is string role &&
+                role == "SRE" &&
+                approvedResources.Scope is not null
+                    ? sp.GetService<IWebsiteDiagnosticEvidenceReader>()
+                    : null;
+
+            IResourceReadTerminal? terminal =
+                reader is null
+                    ? null
+                    : new ScopedWebsiteDiagnosticsTerminal(
+                        context,
+                        authorization,
+                        approvedResources,
+                        reader,
+                        timeProvider);
+
+            return new ResourceReadGateway(
+                context,
+                authorization,
+                sp.GetRequiredService<IToolAuditJournal>(),
+                timeProvider,
+                LocalOperatorAuthenticationHandler.OperatorSubject,
+                terminal);
+        });
 }
 
 foreach (var agentName in agentNames)
