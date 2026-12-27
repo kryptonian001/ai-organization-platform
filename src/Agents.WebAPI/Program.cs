@@ -40,8 +40,6 @@ using Organization.Application.Interfaces.Assessment;
 using Organization.Application.Services.Assessment;
 using Organization.Domain.WorkItems;
 
-
-
 var builder = WebApplication.CreateBuilder(args);
 
 var selectedProvider = builder.Configuration["Inference:Provider"] ?? "OpenAI";
@@ -262,6 +260,36 @@ builder.Services.AddSingleton<EngineeringWorkspaceService>(
 
         sp.GetService<ApprovedEngineeringFile>()));
 
+builder.Services.AddSingleton<IndependentQaService>(
+    sp => new IndependentQaService(
+        sp.GetRequiredKeyedService<
+            IEmployeeExecutionContext>("QAEngineer"),
+
+        sp.GetRequiredService<
+            IExecutionLifecycleStore>(),
+
+        sp.GetRequiredService<EmployeeDirectory>(),
+
+        sp.GetRequiredService<ApprovedPilotResources>(),
+
+        sp.GetRequiredService<ResourceAuthorization>(),
+
+        sp.GetRequiredService<
+            WorkspaceExecutionAuthorization>(),
+
+        sp.GetRequiredService<
+            EngineeringWorkspaceService>(),
+
+        sp.GetRequiredService<IToolAuditJournal>(),
+
+        sp.GetRequiredService<TimeProvider>(),
+
+        LocalOperatorAuthenticationHandler.OperatorSubject,
+
+        sp.GetService<ApprovedEngineeringFile>(),
+
+        sp.GetService<ICandidateValidationTerminal>()));
+
 foreach (var agentName in agentNames)
 {
     builder.Services.AddKeyedSingleton<ResourceReadGateway>(
@@ -455,14 +483,34 @@ if (!useOllama)
         sp.GetRequiredService<ProviderRequestAuthorizationContext>());
 }
 
-builder.Services.AddSingleton<WorkAssessmentService>(sp =>
-    new WorkAssessmentService(
-        sp.GetRequiredService<EmployeeDirectory>(),
-        sp.GetRequiredService<IExecutionLifecycleStore>(),
-        sp.GetRequiredService<ApprovedPilotResources>(),
-        sp.GetRequiredService<IToolAuditEvidenceReader>(),
-        LocalOperatorAuthenticationHandler.OperatorSubject,
-        sp.GetService<IIndependentQaEvidenceReader>()));
+builder.Services.AddSingleton<WorkAssessmentService>(
+    sp =>
+    {
+        var qa =
+            sp.GetRequiredService<IndependentQaService>();
+
+        var evidenceReader =
+            sp.GetService<IIndependentQaEvidenceReader>()
+            ?? (qa.IsConfigured
+                ? qa
+                : null);
+
+        return new WorkAssessmentService(
+            sp.GetRequiredService<EmployeeDirectory>(),
+
+            sp.GetRequiredService<
+                IExecutionLifecycleStore>(),
+
+            sp.GetRequiredService<
+                ApprovedPilotResources>(),
+
+            sp.GetRequiredService<
+                IToolAuditEvidenceReader>(),
+
+            LocalOperatorAuthenticationHandler.OperatorSubject,
+
+            evidenceReader);
+    });
 
 builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
 
@@ -527,5 +575,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 app.Run();
+
+
 
 public partial class Program;

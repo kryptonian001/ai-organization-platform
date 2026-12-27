@@ -59,16 +59,61 @@ public static class IncidentWorkflowAgents
                 });
         });
 
-        builder.AddAIAgent(AgentRoles.QAEngineer.Name, (sp, name) =>
-        {
-            var chatClient = sp.GetRequiredKeyedService<IChatClient>(
-                name);
+        builder.AddAIAgent(
+            AgentRoles.QAEngineer.Name,
+            (sp, name) =>
+            {
+                var chatClient =
+                    sp.GetRequiredKeyedService<IChatClient>(name);
 
-            return new ChatClientAgent(
-                chatClient,
-                name: name,
-                instructions: AgentRoles.QAEngineer.Insructions + "\n\n" + AdvisoryPromptBoundary.Instructions);
-        });
+                var qa =
+                    sp.GetService<IndependentQaService>();
+
+                var options = new ChatOptions
+                {
+                    Instructions =
+                        AgentRoles.QAEngineer.Insructions +
+                        "\n\n" +
+                        AdvisoryPromptBoundary.Instructions +
+                        """
+
+                When governed QA tools are available:
+
+                Review the authorized remediation candidate.
+                Run independent candidate validation.
+                Distinguish failed, passed and unverified
+                acceptance criteria.
+
+                Never fabricate test results or claim
+                validation from engineering assertions.
+
+                Do not modify the remediation candidate
+                or authorize a release.
+                """
+                };
+
+                if (qa?.IsConfigured == true)
+                {
+                    options.Tools =
+                    [
+                        new GovernedQaFunction(
+                    GovernedQaFunction.ReadName,
+                    qa),
+
+                new GovernedQaFunction(
+                    GovernedQaFunction.ValidateName,
+                    qa)
+                    ];
+                }
+
+                return new ChatClientAgent(
+                    chatClient,
+                    new ChatClientAgentOptions
+                    {
+                        Name = name,
+                        ChatOptions = options
+                    });
+            });
 
         builder.AddAIAgent(
             AgentRoles.SoftwareEngineer.Name,
