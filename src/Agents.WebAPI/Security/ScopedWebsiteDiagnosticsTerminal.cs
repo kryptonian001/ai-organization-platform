@@ -6,6 +6,7 @@ using Organization.Application.Security;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Incidents;
 using Organization.Domain.Resources;
+using Organization.Application.Services.Incidents;
 
 namespace Agents.WebAPI.Security;
 
@@ -14,7 +15,8 @@ internal sealed class ScopedWebsiteDiagnosticsTerminal(
     ResourceAuthorization authorization,
     ApprovedPilotResources approvedResources,
     IWebsiteDiagnosticEvidenceReader reader,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider, 
+    IncidentPilotCoordinator? incidentPilot = null)
     : IResourceReadTerminal
 {
     public async Task<string> ReadAsync(
@@ -33,10 +35,14 @@ internal sealed class ScopedWebsiteDiagnosticsTerminal(
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var observation = await reader.ReadLatestAsync(
-                scope.OrganizationId,
-                scope.WebsiteId,
-                cancellationToken);
+            var observation =
+                incidentPilot?.IsConfigured == true
+                    ? incidentPilot.FindObservation(
+                        originalSnapshot.ExecutionId!.Value)
+                    : await reader.ReadLatestAsync(
+                        scope.OrganizationId,
+                        scope.WebsiteId,
+                        cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
 

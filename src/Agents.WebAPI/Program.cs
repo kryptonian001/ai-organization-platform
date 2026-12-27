@@ -323,7 +323,8 @@ foreach (var agentName in agentNames)
                         authorization,
                         approvedResources,
                         reader,
-                        timeProvider);
+                        timeProvider,
+                        sp.GetRequiredService<IncidentPilotCoordinator>());
 
             return new ResourceReadGateway(
                 context,
@@ -493,7 +494,7 @@ builder.Services.AddSingleton<WorkAssessmentService>(
             sp.GetService<IIndependentQaEvidenceReader>()
             ?? (qa.IsConfigured
                 ? qa
-                : null);
+                : sp.GetService<IIndependentQaEvidenceReader>());
 
         return new WorkAssessmentService(
             sp.GetRequiredService<EmployeeDirectory>(),
@@ -511,6 +512,34 @@ builder.Services.AddSingleton<WorkAssessmentService>(
 
             evidenceReader);
     });
+
+builder.Services.AddSingleton<IncidentPilotCoordinator>(
+    sp => new IncidentPilotCoordinator(
+        sp.GetRequiredService<ApprovedPilotResources>(),
+
+        sp.GetRequiredService<IncidentTriageService>(),
+
+        sp.GetRequiredService<IExecutionLifecycleStore>(),
+
+        sp.GetRequiredService<EngineeringWorkspaceService>(),
+
+        sp.GetRequiredService<IndependentQaService>(),
+
+        sp.GetRequiredService<WorkAssessmentService>(),
+
+        sp.GetRequiredService<IToolAuditEvidenceReader>(),
+
+        sp.GetRequiredService<TimeProvider>(),
+
+        LocalOperatorAuthenticationHandler.OperatorSubject,
+
+        sp.GetService<IWebsiteDiagnosticEvidenceReader>(),
+
+        qaConfigurationPresent:
+            sp.GetService<ApprovedEngineeringFile>()
+                is not null ||
+            sp.GetService<ICandidateValidationTerminal>()
+                is not null));
 
 builder.Services.AddSingleton<IExecutionLifecycleStore, InMemoryExecutionLifecycleStore>();
 

@@ -14,6 +14,7 @@ using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Organization.Application.Services.Incidents;
 
 namespace Organization.Application.Services.Delegation;
 
@@ -26,7 +27,8 @@ public sealed class DelegationService(
     ExecutionLifecycleRunner lifecycleRunner,
     IExecutionLifecycleStore lifecycleStore,
     EmployeeDirectory employeeDirectory,
-    ApprovedPilotResources? approvedResources = null)
+    ApprovedPilotResources? approvedResources = null,
+    IncidentPilotCoordinator? incidentPilot = null)
     : IDelegationService
 {
     private const int MaxAssignments = 5;
@@ -145,6 +147,26 @@ public sealed class DelegationService(
 
                 cancellationToken.ThrowIfCancellationRequested();
 
+                var integratedPilot =
+                    incidentPilot?.RequiresIntegratedHandoff == true;
+
+                var effectiveObjective = request.Objective;
+
+                if (integratedPilot)
+                {
+                    var triage = await incidentPilot!.AdmitAsync(
+                        executionId,
+                        origin,
+                        cancellationToken);
+
+                    effectiveObjective +=
+                        "\nTrusted incident context:\n" +
+                        JsonSerializer.Serialize(triage) +
+                        "\nFor this bounded remediation workflow, " +
+                        "the required assignment sequence is SRE, " +
+                        "SoftwareEngineer, QAEngineer.";
+                }
+
                 var delegator = employeeDirectory.RequireActive("CTO");
 
                 if (!EmployeeCapabilityPolicy.IsEligible(
@@ -163,10 +185,26 @@ public sealed class DelegationService(
 
                 var plan = await CreatePlanAsync(
                     cto,
-                    request.Objective,
+                    effectiveObjective,
                     cancellationToken);
 
                 ValidatePlan(plan);
+
+                if (integratedPilot &&
+                    !plan.Assignments
+                        .OrderBy(item => item.Sequence)
+                        .Select(item => item.EmployeeRole)
+                        .SequenceEqual(
+                            new[]
+                            {
+                "SRE",
+                "SoftwareEngineer",
+                "QAEngineer"
+                            }))
+                {
+                    throw new InvalidOperationException(
+                        "Required incident assignment sequence missing.");
+                }
 
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -221,9 +259,10 @@ public sealed class DelegationService(
                     var result = await ExecuteAssignmentAsync(
                         executionId,
                         workAssignment,
-                        request.Objective,
+                        effectiveObjective,
                         assignment,
                         results,
+                        integratedPilot,
                         cancellationToken);
 
                     cancellationToken.ThrowIfCancellationRequested();
@@ -256,6 +295,20 @@ public sealed class DelegationService(
                         };
                     }
 
+                    if (integratedPilot &&
+                        result.Status == "Completed" &&
+                        !incidentPilot!.HasStageEvidence(
+                            executionId,
+                            workAssignment))
+                    {
+                        result = result with
+                        {
+                            Status = "Failed",
+                            Output =
+                                "Required incident stage evidence unavailable."
+                        };
+                    }
+
                     lifecycleStore.FinishAssignment(
                         executionId,
                         workAssignment.AssignmentId,
@@ -282,7 +335,7 @@ public sealed class DelegationService(
 
                 var assessment = await CreateExecutiveAssessmentAsync(
                     cto,
-                    request.Objective,
+                    effectiveObjective,
                     plan,
                     results,
                     cancellationToken);
@@ -443,6 +496,7 @@ public sealed class DelegationService(
         string originalObjective,
         EmployeeAssignment assignment,
         IReadOnlyList<AssignmentResult> previousResults,
+        bool integratedPilot,
         CancellationToken cancellationToken)
     {
         var assignmentId = workAssignment.AssignmentId;
@@ -473,6 +527,45 @@ public sealed class DelegationService(
                 Assignment = assignment,
                 PreviousResults = previousResults
             });
+
+            var pilotInstructions = integratedPilot
+            ? workAssignment.AgentKey switch
+            {
+                "SRE" => """
+                    Retrieve the approved diagnostic observation
+                    using the governed website diagnostics tool.
+
+                    Preserve the incident and observation identities.
+                    Do not fabricate diagnostic evidence.
+                    """,
+
+                "SoftwareEngineer" => """
+                    Review the authorized source using the governed
+                    engineering tools.
+
+                    When remediation is justified, create an isolated
+                    candidate using ApplyIsolatedRemediation.
+
+                    This authorizes only the bounded in-memory
+                    candidate operation. Never modify the actual
+                    repository or production files.
+                    """,
+
+                "QAEngineer" => """
+                    Review the retained engineering candidate using
+                    ReadIndependentCandidate.
+
+                    Execute independent candidate validation using
+                    RunIndependentCandidateValidation.
+
+                    Report the actual validation disposition.
+                    Do not modify the candidate or fabricate results.
+                    """,
+
+                _ => throw new InvalidOperationException(
+                    "Unsupported incident assignment role.")
+            }
+            : string.Empty;
 
             var prompt = $$"""
                 You have received an assignment from the CTO.
@@ -505,6 +598,8 @@ public sealed class DelegationService(
 
                 Do not specify a recipient, claim approval or request
                 an operational action through the escalation response.
+
+                {{pilotInstructions}}
 
                 Assignment context:
                 {{context}}
