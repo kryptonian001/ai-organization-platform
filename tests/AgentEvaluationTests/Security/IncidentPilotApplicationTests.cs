@@ -20,6 +20,7 @@ using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 using Organization.Application.Services.Incidents;
 using Organization.Application.Services.Security;
+using Organization.Contracts.Financial;
 using Organization.Contracts.Models.Delegation;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Employees;
@@ -118,7 +119,13 @@ public sealed class IncidentPilotApplicationTests
         Assert.Equal(qaAssignment.EmployeeId, evidence.QaEmployeeId);
         Assert.Equal(IncidentPilotApplicationHost.Scope.QaWorkspaceId, evidence.QaWorkspaceId);
         Assert.Equal(executionId, evidence.Target.ExecutionId);
-        Assert.Equal(candidate.Data.AfterSha256, evidence.Target.CandidateRevision);
+        var qaRecord = services.GetRequiredService<IndependentQaService>()
+            .FindRecord(executionId, qaAssignment.AssignmentId);
+        Assert.NotNull(qaRecord);
+        Assert.Equal(candidate.Data.AfterSha256, qaRecord.Report.MaterializedContentSha256);
+        Assert.Equal(candidate.EvidenceSha256, qaRecord.Report.CandidateEvidenceSha256);
+        Assert.Equal(qaRecord.Report.MaterializedRevision, evidence.Target.CandidateRevision);
+        Assert.NotEqual(candidate.Data.AfterSha256, evidence.Target.CandidateRevision);
         Assert.NotEqual(candidate.EvidenceSha256, evidence.Target.CandidateRevision);
 
         using var assessmentResponse = await client.GetAsync(
@@ -278,7 +285,11 @@ public sealed class IncidentPilotApplicationTests
         Assert.Equal("Failed", document.RootElement.GetProperty("status").GetString());
         var work = host.Factory.Services.GetRequiredService<IExecutionLifecycleStore>()
             .GetWorkItem(executionId)!;
-        Assert.Equal(WorkAssignmentStatus.Failed, Assert.Single(work.Work.Assignments).Status);
+        var assignments = work.Work.Assignments.OrderBy(item => item.Sequence).ToArray();
+        Assert.Equal(new[] { "SRE", "SoftwareEngineer", "QAEngineer" },
+            assignments.Select(item => item.AgentKey));
+        Assert.Equal(new[] { WorkAssignmentStatus.Failed, WorkAssignmentStatus.NotExecuted,
+            WorkAssignmentStatus.NotExecuted }, assignments.Select(item => item.Status));
         Assert.Equal(0, host.ModelCalls["SoftwareEngineer"]);
         Assert.Equal(0, host.ModelCalls["QAEngineer"]);
         Assert.DoesNotContain(host.Factory.Services.GetRequiredService<IToolAuditJournal>()
@@ -328,9 +339,12 @@ public sealed class IncidentPilotApplicationTests
         var executionId = body.RootElement.GetProperty("executionId").GetGuid();
 
         Assert.Equal("Failed", body.RootElement.GetProperty("status").GetString());
-        Assert.Equal(WorkAssignmentStatus.Failed,
-            Assert.Single(host.Factory.Services.GetRequiredService<IExecutionLifecycleStore>()
-                .GetWorkItem(executionId)!.Work.Assignments).Status);
+        var assignments = host.Factory.Services.GetRequiredService<IExecutionLifecycleStore>()
+            .GetWorkItem(executionId)!.Work.Assignments.OrderBy(item => item.Sequence).ToArray();
+        Assert.Equal(new[] { "SRE", "SoftwareEngineer", "QAEngineer" },
+            assignments.Select(item => item.AgentKey));
+        Assert.Equal(new[] { WorkAssignmentStatus.Completed, WorkAssignmentStatus.Failed,
+            WorkAssignmentStatus.NotExecuted }, assignments.Select(item => item.Status));
         Assert.Null(host.Factory.Services.GetRequiredService<EngineeringWorkspaceService>()
             .FindCandidate(executionId));
         Assert.Equal(1, host.ModelCalls["SoftwareEngineer"]);
@@ -692,6 +706,21 @@ internal sealed class IncidentPilotApplicationHost(
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
+
+            if (provider == "OpenAI")
+            {
+                var registration = Assert.Single(services,
+                    descriptor => descriptor.ServiceType == typeof(TrustedRequestCostBoundPolicy));
+                var policy = Assert.IsType<TrustedRequestCostBoundPolicy>(registration.ImplementationInstance);
+                services.RemoveAll<TrustedRequestCostBoundPolicy>();
+                services.AddSingleton(new TrustedRequestCostBoundPolicy(
+                    policy.CalculationPolicy with
+                    {
+                        EffectiveFrom = Now.AddDays(-1),
+                        ExpiresAt = Now.AddYears(1)
+                    },
+                    policy.Coverage with { ReviewedAtUtc = Now.AddDays(-1) }));
+            }
 
             services.RemoveAll<ApprovedPilotResources>();
             services.AddSingleton(new ApprovedPilotResources(provideScope ? Scope : null));
