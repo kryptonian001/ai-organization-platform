@@ -40,8 +40,6 @@ using Organization.Application.Interfaces.Assessment;
 using Organization.Application.Services.Assessment;
 using Organization.Domain.WorkItems;
 
-
-
 var builder = WebApplication.CreateBuilder(args);
 
 var selectedProvider = builder.Configuration["Inference:Provider"] ?? "OpenAI";
@@ -577,5 +575,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 app.Run();
+
+
 
 public partial class Program;

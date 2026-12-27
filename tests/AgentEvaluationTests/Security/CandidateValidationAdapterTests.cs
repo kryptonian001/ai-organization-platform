@@ -4,6 +4,7 @@ using System.Text.Json;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 using Organization.Application.Services.Security;
+using Organization.Contracts.Financial;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Resources;
 using Organization.Domain.Security;
@@ -33,8 +34,10 @@ public sealed class CandidateValidationAdapterTests
         Assert.Equal(fixture.Plan().InvocationId, fixture.Adapter.Receipt.Evidence.ValidationInvocationId);
         Assert.Equal(fixture.Report.Criteria, fixture.Adapter.Receipt.Report.Criteria);
         Assert.Equal(result.EvidenceSha256, fixture.Adapter.Receipt.Evidence.Target.EvidenceSha256);
-        Assert.Equal(fixture.Candidate.Data.AfterSha256,
+        Assert.Equal(fixture.Report.MaterializedRevision,
             fixture.Adapter.Receipt.Evidence.Target.CandidateRevision);
+        Assert.Equal(fixture.Candidate.Data.AfterSha256,
+            fixture.Adapter.Receipt.Report.MaterializedContentSha256);
         Assert.Equal(1, fixture.Terminal.Calls);
     }
 

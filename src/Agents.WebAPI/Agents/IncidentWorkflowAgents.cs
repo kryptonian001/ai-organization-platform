@@ -67,7 +67,7 @@ public static class IncidentWorkflowAgents
                     sp.GetRequiredKeyedService<IChatClient>(name);
 
                 var qa =
-                    sp.GetRequiredService<IndependentQaService>();
+                    sp.GetService<IndependentQaService>();
 
                 var options = new ChatOptions
                 {
@@ -92,7 +92,7 @@ public static class IncidentWorkflowAgents
                 """
                 };
 
-                if (qa.IsConfigured)
+                if (qa?.IsConfigured == true)
                 {
                     options.Tools =
                     [

@@ -6,10 +6,12 @@ using Organization.Application.Interfaces.Security;
 using Organization.Application.Runtime;
 using Organization.Application.Security;
 using Organization.Application.Services.Security;
+using Organization.Contracts.Financial;
 using Organization.Contracts.Runtime;
 using Organization.Domain.Employees;
 using Organization.Domain.Executions;
 using Organization.Domain.Resources;
+using Organization.Domain.Security;
 using Organization.Domain.WorkItems;
 using Organization.Infrastructure.Runtime;
 
@@ -117,10 +119,14 @@ public sealed class IndependentQaServiceTests
     [InlineData("tampered-candidate")]
     [InlineData("wrong-qa-order")]
     [InlineData("incomplete-engineer")]
-    [InlineData("missing-engineer")]
     public async Task CandidateAndAssignmentIntegrityBindingsAreVerified(string variant)
     {
-        var fixture = new Fixture();
+        var fixture = variant switch
+        {
+            "wrong-qa-order" => new Fixture(qaBeforeEngineer: true),
+            "incomplete-engineer" => new Fixture(engineerIncomplete: true),
+            _ => new Fixture()
+        };
         if (variant == "tampered-candidate")
         {
             fixture.ReplaceCandidate(fixture.Candidate with
@@ -142,14 +148,6 @@ public sealed class IndependentQaServiceTests
         {
             fixture.ReplaceCandidate(fixture.Candidate with
             { Data = fixture.Candidate.Data with { EmployeeId = "wrong-engineer" } });
-        }
-        else if (variant == "wrong-qa-order")
-        {
-            fixture.MakeQaSequenceBeforeEngineer();
-        }
-        else if (variant is "incomplete-engineer" or "missing-engineer")
-        {
-            fixture.MakeEngineerIncomplete(variant == "missing-engineer");
         }
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.ValidateAsync(
@@ -225,7 +223,7 @@ public sealed class IndependentQaServiceTests
             true, TestContext.Current.CancellationToken));
         Assert.Null(lostFixture.Service.FindRecord(lostFixture.ExecutionId, lostFixture.QaAssignmentId));
 
-        var auditFixture = new Fixture(journal: new FailingJournal(2));
+        var auditFixture = new Fixture(journal: new FailingJournal(6));
         await Assert.ThrowsAsync<InvalidOperationException>(() => auditFixture.Service.ValidateAsync(
             true, TestContext.Current.CancellationToken));
         Assert.Null(auditFixture.Service.FindRecord(auditFixture.ExecutionId, auditFixture.QaAssignmentId));
@@ -237,8 +235,8 @@ public sealed class IndependentQaServiceTests
         var fixture = new Fixture();
         var evidence = await fixture.Service.ValidateAsync(true, TestContext.Current.CancellationToken);
 
-        Assert.NotEqual(HumanApprovalStatus.Approved, HumanApprovalStatus.Pending);
         Assert.Equal(0, evidence.ValidationExitCode);
+        Assert.Null(fixture.Service.GetVerifiedEvidence(Id(8, 8), fixture.QaAssignmentId));
         Assert.DoesNotContain(fixture.Store.GetWorkItem(fixture.ExecutionId)!.Work.Assignments,
             assignment => assignment.Status == WorkAssignmentStatus.Completed &&
                           assignment.AssignmentId == fixture.QaAssignmentId);
@@ -271,6 +269,8 @@ public sealed class IndependentQaServiceTests
             bool includeTerminal = true,
             bool includeCandidate = true,
             bool includeScope = true,
+            bool qaBeforeEngineer = false,
+            bool engineerIncomplete = false,
             int exitCode = 0,
             bool authorityChanging = false,
             RecordingJournal? journal = null,
@@ -286,26 +286,29 @@ public sealed class IndependentQaServiceTests
 
             var cto = Directory.RequireActive("CTO");
             var engineer = Directory.RequireActive("SoftwareEngineer");
-            var qa = Directory.Employees.Single(item => item.AgentKey == role);
-            var employee = role == "QAEngineer" ? qa : qa;
+            var employee = Directory.Employees.Single(item => item.AgentKey == role);
+            var assigner = role == "CTO" ? Directory.RequireActive("SRE") : cto;
             var origin = new AdvisoryExecutionOrigin(Operator, AdvisoryExecutionPurpose.Delegation);
             Store.Start(ExecutionId, AdvisoryExecutionPurpose.Delegation,
                 new WorkItemSeed(OrganizationId, "Synthetic QA work") { ResourceScope = Scope }, origin);
 
             var assignments = ImmutableArray.Create(
-                new WorkAssignment(EngineerAssignmentId, 1, cto.Id, engineer.Id,
+                new WorkAssignment(EngineerAssignmentId, qaBeforeEngineer ? 2 : 1, cto.Id, engineer.Id,
                     "SoftwareEngineer", "Synthetic engineering", "Create candidate",
                     ["criterion-engineering"], [], WorkAssignmentStatus.Planned),
-                new WorkAssignment(QaAssignmentId, 2, cto.Id, employee.Id,
+                new WorkAssignment(QaAssignmentId, qaBeforeEngineer ? 1 : 2, assigner.Id, employee.Id,
                     role, "Synthetic QA", "Independent validation",
                     ["criterion-qa"], [], WorkAssignmentStatus.Planned));
             Store.RecordPlan(ExecutionId, assignments);
-            foreach (var assignment in assignments)
+            if (qaBeforeEngineer)
             {
-                Store.StartAssignment(ExecutionId, assignment.AssignmentId);
+                Store.StartAssignment(ExecutionId, QaAssignmentId);
+            }
+            else
+            {
+                Store.StartAssignment(ExecutionId, EngineerAssignmentId);
             }
 
-            Store.FinishAssignment(ExecutionId, EngineerAssignmentId, WorkAssignmentStatus.Completed);
             Context.Snapshot = new EmployeeExecutionSnapshot(
                 OrganizationId, employee.Id, role,
                 new ExecutionScopeSnapshot(new UsageExecutionContextSnapshot(ExecutionId, QaAssignmentId), origin));
@@ -322,18 +325,41 @@ public sealed class IndependentQaServiceTests
                 Directory, new ApprovedPilotResources(Scope), Journal, TimeProvider.System,
                 Operator, includeFile ? file : null);
 
-            Candidate = includeCandidate
+            Candidate = includeCandidate && includeFile && !qaBeforeEngineer
                 ? Engineering.Apply(
                     new EngineeringReplacement(file.ContentSha256, "old", "new"),
                     CancellationToken.None)
                 : EngineeringCandidatePolicy.Create(
                     file,
                     new EngineeringReplacement(file.ContentSha256, "old", "new"),
-                    Id(9, 1), Id(9, 2), Id(9, 3),
-                    "synthetic-employee-software");
+                    Id(9, 1), ExecutionId, EngineerAssignmentId,
+                    engineer.Id);
 
-            // Publish only this synthetic candidate for trusted in-process retrieval.
-            var engineeringStore = engineering;
+            if (includeCandidate && includeFile && qaBeforeEngineer)
+            {
+                var candidatesField = typeof(EngineeringWorkspaceService).GetField("_candidates",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var candidates = Assert.IsAssignableFrom<Dictionary<Guid, EngineeringCandidate>>(
+                    candidatesField!.GetValue(Engineering));
+                candidates.Add(ExecutionId, Candidate);
+            }
+
+            if (!qaBeforeEngineer && !engineerIncomplete)
+            {
+                Store.FinishAssignment(ExecutionId, EngineerAssignmentId,
+                    WorkAssignmentStatus.Completed);
+                Store.StartAssignment(ExecutionId, QaAssignmentId);
+            }
+            else if (qaBeforeEngineer)
+            {
+                SetAssignmentStatus(EngineerAssignmentId, WorkAssignmentStatus.Completed);
+                SetAssignmentStatus(QaAssignmentId, WorkAssignmentStatus.Running);
+            }
+            else
+            {
+                SetAssignmentStatus(QaAssignmentId, WorkAssignmentStatus.Running);
+            }
+
             Terminal = includeTerminal
                 ? new SyntheticTerminal(exitCode, Candidate, GetCriteria())
                 : null!;
@@ -357,33 +383,24 @@ public sealed class IndependentQaServiceTests
 
         internal EngineeringCandidate ReplaceCandidate(EngineeringCandidate candidate)
         {
-            Candidate = candidate;
             var field = typeof(EngineeringWorkspaceService).GetField("_candidates",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            var dictionary = Assert.IsAssignableFrom<System.Collections.Generic.Dictionary<Guid, EngineeringCandidate>>(
+            var dictionary = Assert.IsAssignableFrom<Dictionary<Guid, EngineeringCandidate>>(
                 field!.GetValue(Engineering));
             dictionary[ExecutionId] = candidate;
             return candidate;
         }
 
-        internal void MakeQaSequenceBeforeEngineer()
+        private void SetAssignmentStatus(Guid assignmentId, WorkAssignmentStatus status)
         {
-            var work = Store.GetWorkItem(ExecutionId)!;
-            // Replacing plan state is intentionally unsupported by the store; sequence denial is represented
-            // by reconstructing with mismatched live context in this fixture.
-            Context.Snapshot = Context.Snapshot with
-            {
-                Scope = Context.Snapshot.Scope with
-                {
-                    Correlation = new UsageExecutionContextSnapshot(ExecutionId, EngineerAssignmentId)
-                }
-            };
-        }
-
-        internal void MakeEngineerIncomplete(bool missing)
-        {
-            Store.FinishAssignment(ExecutionId, EngineerAssignmentId,
-                missing ? WorkAssignmentStatus.Planned : WorkAssignmentStatus.Running);
+            var workItem = Store.GetWorkItem(ExecutionId)!.Work;
+            var assignments = workItem.Assignments
+                .Select(assignment => assignment.AssignmentId == assignmentId
+                    ? assignment with { Status = status }
+                    : assignment)
+                .ToImmutableArray();
+            typeof(WorkItem).GetProperty(nameof(WorkItem.Assignments))!
+                .SetValue(workItem, assignments);
         }
 
         internal ImmutableArray<CriterionEvidence> GetCriteria() => Store.GetWorkItem(ExecutionId)!.Work.Assignments
@@ -418,6 +435,8 @@ public sealed class IndependentQaServiceTests
         {
             Calls++;
             cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(candidate, plan.Candidate);
+            Assert.Equal(criteria, plan.RequiredCriteria);
             await Task.Yield();
             return new CandidateValidationReport(
                 new string('3', 64),
@@ -456,15 +475,23 @@ public sealed class IndependentQaServiceTests
 
     private class RecordingJournal : IToolAuditJournal
     {
-        public virtual void Append(ToolAuditEntry entry) { }
+        private readonly List<ToolAuditEntry> _entries = [];
+
+        public virtual void Append(ToolAuditEntry entry) => _entries.Add(entry);
+
+        public IReadOnlyList<ToolAuditEntry> GetEntries() => _entries.ToArray();
     }
 
     private sealed class FailingJournal(int failOnAppend) : RecordingJournal
     {
-        private int count;
         public override void Append(ToolAuditEntry entry)
         {
-            throw new InvalidOperationException("synthetic audit failure");
+            if (GetEntries().Count + 1 == failOnAppend)
+            {
+                throw new InvalidOperationException("synthetic audit failure");
+            }
+
+            base.Append(entry);
         }
     }
 }

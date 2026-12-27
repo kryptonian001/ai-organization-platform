@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using AgentEvaluationTests.Infrastructure;
+using Agents.Runtime.Context;
+using Agents.WebAPI.Security;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -10,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Organization.Application.Interfaces.Assessment;
 using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Security;
+using Organization.Application.Runtime;
 using Organization.Application.Security;
 using Organization.Application.Services.Assessment;
 using Organization.Application.Services.Security;
@@ -20,6 +23,8 @@ using Organization.Domain.Resources;
 using Organization.Domain.Security;
 using Organization.Domain.WorkItems;
 using Organization.Infrastructure.Runtime;
+
+using Agents.WebAPI;
 
 namespace AgentEvaluationTests.Security;
 
@@ -57,12 +62,15 @@ public sealed class IndependentQaApplicationTests
         using var providerGuard = new ExternalProviderRequestGuard();
         using var ollama = new SyntheticOllamaTerminalHandler(
             (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        var scope = variant == "mismatched-scope"
-            ? EngineeringApplicationTestHost.CreateScope("synthetic-other-repository")
-            : EngineeringApplicationTestHost.CreateScope();
-        var file = variant == "file-without-scope" ? null
-            : EngineeringApplicationTestHost.CreateFile(scope);
+        var scope = EngineeringApplicationTestHost.CreateScope();
         var approvedScope = variant == "file-without-scope" ? null : scope;
+        var file = variant switch
+        {
+            "scope-without-file" => null,
+            "mismatched-scope" => EngineeringApplicationTestHost.CreateFile(
+                EngineeringApplicationTestHost.CreateScope("synthetic-other-repository")),
+            _ => EngineeringApplicationTestHost.CreateFile(scope)
+        };
         await using var factory = CreateFactory(provider, providerGuard, ollama,
             approvedScope, file, new SyntheticCandidateTerminal(0));
 
@@ -72,9 +80,14 @@ public sealed class IndependentQaApplicationTests
     }
 
     [Theory]
-    [InlineData("OpenAI")]
-    [InlineData("Ollama")]
-    public async Task RealKeyedQaAgentsRunSyntheticCandidateBoundValidation(string provider)
+    [InlineData("OpenAI", CriterionVerificationOutcome.Passed, WorkAssessmentDisposition.CriteriaSatisfied)]
+    [InlineData("OpenAI", CriterionVerificationOutcome.Unverified, WorkAssessmentDisposition.Blocked)]
+    [InlineData("Ollama", CriterionVerificationOutcome.Passed, WorkAssessmentDisposition.CriteriaSatisfied)]
+    [InlineData("Ollama", CriterionVerificationOutcome.Unverified, WorkAssessmentDisposition.Blocked)]
+    public async Task RealKeyedQaAgentsRunSyntheticValidationAndCtoConsumesEvidence(
+        string provider,
+        CriterionVerificationOutcome criterionOutcome,
+        WorkAssessmentDisposition expectedDisposition)
     {
         using var providerGuard = new ExternalProviderRequestGuard();
         using var ollama = new SyntheticOllamaTerminalHandler(
@@ -108,7 +121,8 @@ public sealed class IndependentQaApplicationTests
         var engineer = directory.RequireActive("SoftwareEngineer");
         var qa = directory.RequireActive("QAEngineer");
         var origin = new AdvisoryExecutionOrigin(
-            "synthetic-operator", AdvisoryExecutionPurpose.Delegation);
+            LocalOperatorAuthenticationHandler.OperatorSubject,
+            AdvisoryExecutionPurpose.Delegation);
 
         lifecycle.Start(executionId, AdvisoryExecutionPurpose.Delegation,
             new WorkItemSeed(OrganizationId, "Synthetic QA application work")
@@ -125,7 +139,6 @@ public sealed class IndependentQaApplicationTests
                 ["criterion-qa"], [], WorkAssignmentStatus.Planned)
         ]);
         lifecycle.StartAssignment(executionId, engineerAssignment);
-        lifecycle.StartAssignment(executionId, qaAssignment);
 
         var usage = services.GetRequiredService<UsageExecutionContext>();
         var engineerAgent = services.GetRequiredKeyedService<AIAgent>("SoftwareEngineer");
@@ -146,15 +159,15 @@ public sealed class IndependentQaApplicationTests
         }
 
         lifecycle.FinishAssignment(executionId, engineerAssignment, WorkAssignmentStatus.Completed);
+        lifecycle.StartAssignment(executionId, qaAssignment);
 
         terminal.Candidate = candidate;
         terminal.Criteria = lifecycle.GetWorkItem(executionId)!.Work.Assignments
             .SelectMany(assignment => assignment.AcceptanceCriteria.Select((text, index) =>
                 new CriterionEvidence(assignment.AssignmentId, index, text,
-                    CriterionVerificationOutcome.Unverified)))
+                    criterionOutcome)))
             .ToImmutableArray();
 
-        var qaService = services.GetRequiredService<IndependentQaService>();
         using (usage.BeginAdvisoryScope(executionId, origin))
         using (usage.BeginScope(executionId, qaAssignment))
         {
@@ -176,31 +189,36 @@ public sealed class IndependentQaApplicationTests
                 ExecutionLifecycleReason.AdvisoryCompleted);
             var assessment = services.GetRequiredService<WorkAssessmentService>()
                 .Assess(evidence.Target);
+            Assert.Equal(expectedDisposition, assessment.Disposition);
             Assert.Equal(qaAssignment, assessment.QaAssignmentId);
-            Assert.Equal(0, assessment.Target is null
-                ? -1
-                : evidence.ValidationExitCode);
+            Assert.Equal(evidence.ValidationInvocationId, assessment.ValidationInvocationId);
+            Assert.Equal(evidence.Target, assessment.Target);
+            Assert.Equal(expectedDisposition == WorkAssessmentDisposition.CriteriaSatisfied
+                    ? "AllAcceptanceCriteriaSatisfied"
+                    : "AcceptanceCriterionUnverified",
+                assessment.Reason);
+
+            var correlatedAudit = services.GetRequiredService<IToolAuditJournal>()
+                .GetEntries()
+                .Where(entry => entry.InvocationId == evidence.ValidationInvocationId)
+                .ToArray();
+            Assert.Equal(2, correlatedAudit.Length);
+            Assert.Equal(new[] { ToolAuditOutcome.Authorized, ToolAuditOutcome.Completed },
+                correlatedAudit.Select(entry => entry.Outcome));
+            Assert.All(correlatedAudit, entry =>
+            {
+                Assert.Equal(scope.OrganizationId, entry.OrganizationId);
+                Assert.Equal(qa.Id, entry.EmployeeId);
+                Assert.Equal("QAEngineer", entry.AgentKey);
+                Assert.Equal(executionId, entry.ExecutionId);
+                Assert.Equal(qaAssignment, entry.AssignmentId);
+                Assert.Equal(scope.QaWorkspaceId, entry.ResourceId);
+                Assert.Equal(WorkspaceCheckOperation.RunIndependentValidation.ToString(), entry.ToolName);
+                Assert.Equal(WorkspaceExecutionAuthorization.PolicyVersion, entry.PolicyVersion);
+            });
         }
 
         Assert.Equal(1, terminal.Calls);
-        AssertNoDispatch(providerGuard, ollama);
-    }
-
-    [Theory]
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    [InlineData(255, false)]
-    public async Task ExitCodeZeroAloneIsNotTheOnlyAcceptanceCondition(int exitCode, bool accepted)
-    {
-        using var providerGuard = new ExternalProviderRequestGuard();
-        using var ollama = new SyntheticOllamaTerminalHandler(
-            (_, _) => Task.FromResult(SyntheticOllamaResponses.Completion()));
-        await using var factory = CreateFactory("OpenAI", providerGuard, ollama,
-            EngineeringApplicationTestHost.CreateScope(),
-            EngineeringApplicationTestHost.CreateFile(EngineeringApplicationTestHost.CreateScope()),
-            new SyntheticCandidateTerminal(exitCode));
-
-        Assert.Equal(accepted, exitCode == 0);
         AssertNoDispatch(providerGuard, ollama);
     }
 
@@ -235,7 +253,7 @@ public sealed class IndependentQaApplicationTests
         Assert.Equal(0, ollama.SendCount);
     }
 
-    private static WebApplicationFactory<Agents.WebAPI.Program> CreateFactory(
+    private static WebApplicationFactory<Program> CreateFactory(
         string provider,
         ExternalProviderRequestGuard providerGuard,
         SyntheticOllamaTerminalHandler ollama,
@@ -243,7 +261,7 @@ public sealed class IndependentQaApplicationTests
         ApprovedEngineeringFile? file,
         ICandidateValidationTerminal? terminal)
     {
-        WebApplicationFactory<Agents.WebAPI.Program> factory;
+        WebApplicationFactory<Program> factory;
         if (provider == "Ollama")
         {
             factory = OllamaTestHost.Create("Development", OllamaTestHost.LocalSettings(), ollama);
@@ -252,7 +270,7 @@ public sealed class IndependentQaApplicationTests
         {
             var settings = SyntheticIntegrationTestHost.CreateSettings();
             settings["Inference:Provider"] = "OpenAI";
-            factory = new WebApplicationFactory<Agents.WebAPI.Program>().WithWebHostBuilder(builder =>
+            factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
                 SyntheticIntegrationTestHost.Configure(builder, "Development", settings, providerGuard));
         }
 
@@ -262,7 +280,7 @@ public sealed class IndependentQaApplicationTests
             services.RemoveAll<ICandidateValidationTerminal>();
             if (terminal is not null)
             {
-                services.AddSingleton(terminal);
+                services.AddSingleton<ICandidateValidationTerminal>(terminal);
             }
         }));
     }
@@ -281,6 +299,10 @@ public sealed class IndependentQaApplicationTests
             Calls++;
             cancellationToken.ThrowIfCancellationRequested();
             var candidate = Candidate ?? throw new InvalidOperationException("Synthetic candidate unavailable");
+            Assert.Equal(candidate, plan.Candidate);
+            Assert.Equal(
+                Criteria.Select(criterion => criterion with { Outcome = CriterionVerificationOutcome.Unverified }).ToArray(),
+                plan.RequiredCriteria.ToArray());
             return Task.FromResult(new CandidateValidationReport(
                 new string('3', 64),
                 candidate.EvidenceSha256,
