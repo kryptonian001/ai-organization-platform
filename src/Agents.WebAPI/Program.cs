@@ -490,11 +490,10 @@ builder.Services.AddSingleton<WorkAssessmentService>(
         var qa =
             sp.GetRequiredService<IndependentQaService>();
 
-        var evidenceReader =
-            sp.GetService<IIndependentQaEvidenceReader>()
-            ?? (qa.IsConfigured
+        IIndependentQaEvidenceReader? evidenceReader =
+                qa.IsConfigured
                 ? qa
-                : sp.GetService<IIndependentQaEvidenceReader>());
+                : sp.GetService<IIndependentQaEvidenceReader>();
 
         return new WorkAssessmentService(
             sp.GetRequiredService<EmployeeDirectory>(),
