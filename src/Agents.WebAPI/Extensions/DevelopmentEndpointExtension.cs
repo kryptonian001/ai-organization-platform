@@ -18,6 +18,7 @@ using Organization.Application.Interfaces.Runtime;
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 using Organization.Application.Services.Security;
+using Organization.Application.Services.Incidents;
 
 namespace Agents.WebAPI.Extensions;
 
@@ -30,14 +31,32 @@ public static class DevelopmentEndpointExtension
             .RequireAuthorization(
                 LocalOperatorAuthenticationHandler.PolicyName);
 
+        var incidentPilot = app.Services.GetRequiredService<IncidentPilotCoordinator>();
+        
         var approvalAuthority = new HumanApprovalAuthority(app.Services.GetRequiredService<EmployeeDirectory>(),
         app.Services.GetRequiredService<IExecutionLifecycleStore>(),
         app.Services.GetRequiredService<ApprovedPilotResources>(),
         app.Services.GetRequiredService<IToolAuditJournal>(),
         app.Services.GetRequiredService<TimeProvider>(),
-        LocalOperatorAuthenticationHandler.OperatorSubject);
+        LocalOperatorAuthenticationHandler.OperatorSubject, incidentPilot);
 
-            endpoints.MapHumanApprovalEndpoints(approvalAuthority);
+        endpoints.MapHumanApprovalEndpoints(approvalAuthority);
+
+        if (incidentPilot.IsConfigured)
+        {
+            endpoints.MapGet(
+                "/incidents/{executionId:guid}/assessment",
+                (Guid executionId) =>
+                {
+                    var assessment =
+                        incidentPilot.Assess(executionId);
+
+                    return assessment is null
+                        ? Results.NotFound()
+                        : Results.Ok(assessment);
+                });
+        }
+
 
         if (!useOllama)
         {

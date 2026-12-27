@@ -6,6 +6,7 @@ using Organization.Domain.Employees;
 using Organization.Domain.Security;
 using Organization.Domain.Executions;
 using Organization.Domain.WorkItems;
+using Organization.Application.Services.Incidents;
 
 namespace Organization.Application.Services.Security;
 
@@ -15,7 +16,8 @@ public sealed class HumanApprovalAuthority(
     ApprovedPilotResources approvedResources,
     IToolAuditJournal journal,
     TimeProvider timeProvider,
-    string trustedOperatorSubject)
+    string trustedOperatorSubject,
+    IncidentPilotCoordinator? incidentPilot = null)
 {
     public const string PolicyVersion =
         "SEC-006-v1";
@@ -364,6 +366,18 @@ public sealed class HumanApprovalAuthority(
                 assignment.Sequence))
         {
             return "ApprovalRoleBindingMismatch";
+        }
+
+        if (incidentPilot?.RequiresIntegratedHandoff == true)
+        {
+            var assessment =
+                incidentPilot.Assess(target.ExecutionId);
+
+            if (assessment?.ApprovalTarget is null ||
+                assessment.ApprovalTarget != target)
+            {
+                return "ApprovalVerifiedAssessmentRequired";
+            }
         }
 
         return null;
