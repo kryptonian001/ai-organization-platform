@@ -1,12 +1,12 @@
 ﻿using Agents.WebAPI.Agents;
+using Agents.WebAPI.Security;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hosting;
 using Microsoft.Extensions.AI;
-using Agents.WebAPI.Security;
-
 using Organization.Application.Interfaces.Security;
 using Organization.Application.Security;
 using Organization.Application.Services.Security;
+using Organization.Domain.WorkItems;
 
 public static class IncidentWorkflowAgents
 {
@@ -70,16 +70,55 @@ public static class IncidentWorkflowAgents
                 instructions: AgentRoles.QAEngineer.Insructions + "\n\n" + AdvisoryPromptBoundary.Instructions);
         });
 
-        builder.AddAIAgent(AgentRoles.SoftwareEngineer.Name, (sp, name) =>
-        {
-            var chatClient = sp.GetRequiredKeyedService<IChatClient>(
-                name);
+        builder.AddAIAgent(
+            AgentRoles.SoftwareEngineer.Name,
+            (sp, name) =>
+            {
+                var chatClient =
+                    sp.GetRequiredKeyedService<IChatClient>(name);
 
-            return new ChatClientAgent(
-                chatClient,
-                name: name,
-                instructions: AgentRoles.SoftwareEngineer.Insructions + "\n\n" + AdvisoryPromptBoundary.Instructions);
-        });
+                var scope =
+                    sp.GetService<ApprovedPilotResources>()?.Scope;
+
+                var file =
+                    sp.GetService<ApprovedEngineeringFile>();
+
+                var options = new ChatOptions
+                {
+                    Instructions =
+                        AgentRoles.SoftwareEngineer.Insructions
+                        + "\n\n"
+                        + AdvisoryPromptBoundary.Instructions
+                };
+
+                if (scope is not null &&
+                    file is not null &&
+                    file.Scope == scope)
+                {
+                    var workspace =
+                        sp.GetRequiredService<
+                            EngineeringWorkspaceService>();
+
+                    options.Tools =
+                    [
+                        new GovernedEngineeringFunction(
+                    GovernedEngineeringFunction.ReadName,
+                    workspace),
+
+                new GovernedEngineeringFunction(
+                    GovernedEngineeringFunction.ApplyName,
+                    workspace)
+                    ];
+                }
+
+                return new ChatClientAgent(
+                    chatClient,
+                    new ChatClientAgentOptions
+                    {
+                        Name = name,
+                        ChatOptions = options
+                    });
+            });
 
         return builder;
     }
