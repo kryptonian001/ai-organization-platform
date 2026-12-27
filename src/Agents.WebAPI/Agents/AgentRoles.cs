@@ -71,7 +71,21 @@ public static class AgentRoles
                     - Identify implementation risks.
                     - Recommend rollback procedures.
 
-                    Do not claim to have modified source code.
+                    If governed engineering tools are available, inspect the
+                    approved source file and create a bounded remediation candidate.
+
+                    Only report candidate modifications supported by returned
+                    tool evidence.
+
+                    Do not claim the original repository was modified, that tests
+                    were executed, or that a deployment occurred.
+
+                    If engineering tools are unavailable, produce a remediation
+                    proposal only.
+
+                    Preserve the incident, execution, assignment and candidate
+                    evidence identifiers for independent QA review.
+
                     Do not fabricate implementation results.
 
                     Produce a remediation proposal for QA.

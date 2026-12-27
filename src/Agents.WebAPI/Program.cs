@@ -38,7 +38,7 @@ using Organization.Infrastructure.Security;
 using Organization.Application.Services.Incidents;
 using Organization.Application.Interfaces.Assessment;
 using Organization.Application.Services.Assessment;
-
+using Organization.Domain.WorkItems;
 
 
 
@@ -242,6 +242,25 @@ builder.Services.AddSingleton<IncidentTriageService>();
 builder.Services.AddSingleton<ResourceAuthorization>();
 
 builder.Services.AddSingleton<WorkspaceExecutionAuthorization>();
+
+builder.Services.AddSingleton<EngineeringWorkspaceService>(
+    sp => new EngineeringWorkspaceService(
+        sp.GetRequiredKeyedService<IEmployeeExecutionContext>(
+            "SoftwareEngineer"),
+
+        sp.GetRequiredService<ResourceAuthorization>(),
+
+        sp.GetRequiredService<EmployeeDirectory>(),
+
+        sp.GetRequiredService<ApprovedPilotResources>(),
+
+        sp.GetRequiredService<IToolAuditJournal>(),
+
+        sp.GetRequiredService<TimeProvider>(),
+
+        LocalOperatorAuthenticationHandler.OperatorSubject,
+
+        sp.GetService<ApprovedEngineeringFile>()));
 
 foreach (var agentName in agentNames)
 {
