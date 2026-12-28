@@ -591,5 +591,9 @@
   <Folder Name="/tests/">
     <Project Path="../tests/AgentEvaluationTests/AgentEvaluationTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="../tools/DockerIsolationProbe/DockerIsolationProbe.csproj" />
+    <Project Path="../tools/DockerVerificationHost/DockerVerificationHost.csproj" />
+  </Folder>
 </Solution>
 

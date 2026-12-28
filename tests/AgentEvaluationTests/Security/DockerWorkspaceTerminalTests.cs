@@ -55,6 +55,11 @@ public sealed class DockerWorkspaceTerminalTests
         Assert.Contains(create.Arguments, argument => argument == "/scratch:rw,nosuid,nodev,size=768m,uid=10001,gid=10001,mode=0700");
         Assert.Contains(create.Arguments, argument => argument == "/tmp:rw,nosuid,nodev,size=64m,mode=1777");
 
+        Assert.Contains("local", create.Arguments);
+        Assert.Contains("max-size=1m", create.Arguments);
+        Assert.Contains("max-file=1", create.Arguments);
+        Assert.Contains("compress=false", create.Arguments);
+
         Assert.DoesNotContain(create.Arguments, argument =>
             argument.Contains("-v", StringComparison.OrdinalIgnoreCase) ||
             argument.Contains("--publish", StringComparison.OrdinalIgnoreCase) ||
@@ -81,8 +86,31 @@ public sealed class DockerWorkspaceTerminalTests
             terminal.ExecuteAsync(plan, TestContext.Current.CancellationToken));
 
         Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "start");
-        Assert.Equal("inspect", runner.Calls[1].Arguments[1]);
-        Assert.True(runner.Calls.Any(call => call.Arguments[1] == "rm"));
+        Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "rm");
+        Assert.True(terminal.IsQuarantined);
+    }
+
+    [Fact]
+    public async Task ConfigurationMismatchWithVerifiedOwnershipDeniesExecutionAndRemovesContainer()
+    {
+        var plan = CreatePlan(WorkspaceCheckOperation.BuildImplementation);
+        var runner = new SyntheticDockerRunner(ContainerId, exitCode: 0)
+        {
+            InspectionMutator = json => json.Replace(
+                "\"ReadonlyRootfs\":true",
+                "\"ReadonlyRootfs\":false",
+                StringComparison.Ordinal)
+        };
+        var terminal = CreateTerminal(runner);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            terminal.ExecuteAsync(plan, TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "start");
+        Assert.Equal(1, runner.CleanupCount);
+        var removal = Assert.Single(runner.Calls, call => call.Arguments[1] == "rm");
+        Assert.Equal(ContainerId, removal.Arguments[4]);
+        Assert.False(terminal.IsQuarantined);
     }
 
     [Theory]

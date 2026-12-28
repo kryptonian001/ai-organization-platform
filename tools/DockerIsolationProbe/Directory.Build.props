@@ -1,0 +1,18 @@
+<Project>
+
+  <PropertyGroup Condition="'$(AIO_PHYSICAL_PROBE)' == '1'
+                            And '$(OS)' != 'Windows_NT'">
+
+    <BaseOutputPath>/scratch/bin/</BaseOutputPath>
+
+    <BaseIntermediateOutputPath>/scratch/obj/</BaseIntermediateOutputPath>
+
+    <MSBuildProjectExtensionsPath>/workspace/restore/</MSBuildProjectExtensionsPath>
+
+    <RestorePackagesPath>/workspace/packages/</RestorePackagesPath>
+
+    <NuGetAudit>false</NuGetAudit>
+
+  </PropertyGroup>
+
+</Project>
