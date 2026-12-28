@@ -97,6 +97,7 @@ public sealed class DockerWorkspaceTerminal
         Exception? primaryFailure = null;
         var exitCode = -1;
         var createAttempted = false;
+        var ownershipVerified = false;
 
         using var deadline =
             CancellationTokenSource.CreateLinkedTokenSource(
@@ -134,6 +135,12 @@ public sealed class DockerWorkspaceTerminal
 
             using (var document = JsonDocument.Parse(before))
             {
+                var container = document.RootElement[0];
+
+                VerifyOwnership(container, plan, name, containerId);
+
+                ownershipVerified = true;
+
                 VerifyContainer(
                     document.RootElement[0],
                     plan,
@@ -200,7 +207,7 @@ public sealed class DockerWorkspaceTerminal
         }
         finally
         {
-            if (containerId is not null)
+            if (containerId is not null && ownershipVerified)
             {
                 try
                 {
@@ -301,6 +308,7 @@ public sealed class DockerWorkspaceTerminal
             "--log-driver", "local",
             "--log-opt", "max-size=1m",
             "--log-opt", "max-file=1",
+            "--log-opt", "compress=false",
             "--env", "HOME=/scratch",
             "--env", "DOTNET_CLI_HOME=/scratch",
             "--env", "DOTNET_CLI_TELEMETRY_OPTOUT=1",
@@ -464,5 +472,27 @@ public sealed class DockerWorkspaceTerminal
             throw new InvalidOperationException(
                 "Docker workspace enforcement could not be verified.");
         }
+    }
+
+    private static void VerifyOwnership(
+    JsonElement container,
+    WorkspaceCheckPlan plan,
+    string name,
+    string containerId)
+    {
+        Require(
+            container.GetProperty("Id").GetString()
+                == containerId);
+
+        Require(
+            container.GetProperty("Name").GetString()
+                == $"/{name}");
+
+        Require(
+            container.GetProperty("Config")
+                .GetProperty("Labels")
+                .GetProperty("aio.invocation")
+                .GetString()
+                == plan.InvocationId.ToString("D"));
     }
 }
