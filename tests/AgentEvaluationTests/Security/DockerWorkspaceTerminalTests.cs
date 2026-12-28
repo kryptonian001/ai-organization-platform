@@ -68,7 +68,7 @@ public sealed class DockerWorkspaceTerminalTests
     }
 
     [Fact]
-    public async Task ContainerInspectionOccursBeforeStartAndMalformedEvidencePreventsStart()
+    public async Task OwnershipMismatchQuarantinesWithoutRemovingContainer()
     {
         var plan = CreatePlan(WorkspaceCheckOperation.BuildImplementation);
         var runner = new SyntheticDockerRunner(ContainerId, exitCode: 0)
@@ -81,8 +81,31 @@ public sealed class DockerWorkspaceTerminalTests
             terminal.ExecuteAsync(plan, TestContext.Current.CancellationToken));
 
         Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "start");
-        Assert.Equal("inspect", runner.Calls[1].Arguments[1]);
-        Assert.True(runner.Calls.Any(call => call.Arguments[1] == "rm"));
+        Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "rm");
+        Assert.True(terminal.IsQuarantined);
+    }
+
+    [Fact]
+    public async Task ConfigurationMismatchWithVerifiedOwnershipDeniesExecutionAndRemovesContainer()
+    {
+        var plan = CreatePlan(WorkspaceCheckOperation.BuildImplementation);
+        var runner = new SyntheticDockerRunner(ContainerId, exitCode: 0)
+        {
+            InspectionMutator = json => json.Replace(
+                "\"ReadonlyRootfs\":true",
+                "\"ReadonlyRootfs\":false",
+                StringComparison.Ordinal)
+        };
+        var terminal = CreateTerminal(runner);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            terminal.ExecuteAsync(plan, TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(runner.Calls, call => call.Arguments[1] == "start");
+        Assert.Equal(1, runner.CleanupCount);
+        var removal = Assert.Single(runner.Calls, call => call.Arguments[1] == "rm");
+        Assert.Equal(ContainerId, removal.Arguments[4]);
+        Assert.False(terminal.IsQuarantined);
     }
 
     [Theory]
