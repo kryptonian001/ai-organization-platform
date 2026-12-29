@@ -151,6 +151,17 @@ public sealed class IncidentPilotCoordinator(
                     "Duplicate or unavailable incident admission.");
             }
 
+            if (monitoringReader is
+                ICorrelatedIncidentEvidenceReader correlatedReader &&
+                !correlatedReader.TryClaimIncident(
+                observation,
+                executionId,
+                cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    "Correlated incident admission denied.");
+            }
+
             _incidents.Add(
                 executionId,
                 new IncidentBinding(scope, triage));
