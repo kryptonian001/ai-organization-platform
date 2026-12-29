@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/artifacts/" />
+  <Folder Name="/artifacts/infra-010/" />
+  <Folder Name="/artifacts/infra-010/243999d7a52841e8b5041a65ff764ad6/">
+    <File Path="../artifacts/infra-010/243999d7a52841e8b5041a65ff764ad6/monitoring-verification.log" />
+  </Folder>
   <Folder Name="/configuration/" />
   <Folder Name="/configuration/employees/">
     <File Path="../configuration/employees/employees.example.json" />
@@ -594,6 +599,9 @@
   <Folder Name="/tools/">
     <Project Path="../tools/DockerIsolationProbe/DockerIsolationProbe.csproj" />
     <Project Path="../tools/DockerVerificationHost/DockerVerificationHost.csproj" />
+  </Folder>
+  <Folder Name="/tools/Solution Items/">
+    <Project Path="../tools/WebsiteMonitoringVerificationHost/WebsiteMonitoringVerificationHost.csproj" Id="deb09f23-c0a9-42c6-a97b-1fc35530bd2d" />
   </Folder>
 </Solution>
 
