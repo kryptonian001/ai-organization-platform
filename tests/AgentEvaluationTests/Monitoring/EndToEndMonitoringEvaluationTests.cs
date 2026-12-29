@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AgentEvaluationTests.Infrastructure;
 using AgentEvaluationTests.Security;
+using Agents.WebAPI.Extensions;
 using Agents.WebAPI.Monitoring;
 using Agents.WebAPI.Security;
 using Microsoft.AspNetCore.Hosting;
@@ -44,7 +45,8 @@ public sealed class EndToEndMonitoringEvaluationTests
             "Ollama",
             IncidentPilotApplicationHost.PositiveReplies(),
             provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
 
         var correlation = derived.Services.GetRequiredService<IncidentCorrelationService>();
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
@@ -59,7 +61,7 @@ public sealed class EndToEndMonitoringEvaluationTests
         Assert.Same(host.Clock,
             derived.Services.GetRequiredService<TimeProvider>());
 
-        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
         using var response = await client.PostAsJsonAsync(
             "/test/cto/delegate",
             new DelegationRequest("Investigate a healthy synthetic website result."),
@@ -83,7 +85,8 @@ public sealed class EndToEndMonitoringEvaluationTests
             provider,
             IncidentPilotApplicationHost.PositiveReplies(),
             provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
 
         var correlation = derived.Services.GetRequiredService<IncidentCorrelationService>();
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
@@ -107,7 +110,7 @@ public sealed class EndToEndMonitoringEvaluationTests
         Assert.Equal(correlation.ActiveIncident.IncidentId, latest.IncidentId);
         Assert.All(host.ModelCalls.Values, count => Assert.Equal(0, count));
 
-        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
         using var delegation = await client.PostAsJsonAsync(
             "/test/cto/delegate",
             new DelegationRequest("Investigate the synthetic website incident."),
@@ -162,13 +165,17 @@ public sealed class EndToEndMonitoringEvaluationTests
         Assert.Equal(IncidentPilotApplicationHost.Scope.EngineerWorkspaceId,
             candidate.Data.WorkspaceId);
 
-        var qaEvidence = services.GetRequiredService<IndependentQaService>()
-            .GetVerifiedEvidence(executionId, qaAssignment.AssignmentId);
+        var qaService = services.GetRequiredService<IndependentQaService>();
+        var qaEvidence = qaService.GetVerifiedEvidence(executionId, qaAssignment.AssignmentId);
         Assert.NotNull(qaEvidence);
         Assert.Equal(IncidentPilotApplicationHost.Scope.QaWorkspaceId,
             qaEvidence!.QaWorkspaceId);
-        Assert.Equal(candidate.EvidenceSha256,
-            qaEvidence.Target.CandidateEvidenceSha256);
+        var qaRecord = qaService.FindRecord(executionId, qaAssignment.AssignmentId);
+        Assert.NotNull(qaRecord);
+        Assert.Equal(qaEvidence, qaRecord.Evidence);
+        Assert.Equal(candidate.EvidenceSha256, qaRecord.Report.CandidateEvidenceSha256);
+        Assert.Equal(candidate.Data.AfterSha256, qaRecord.Report.MaterializedContentSha256);
+        Assert.Equal(qaRecord.Report.MaterializedRevision, qaEvidence.Target.CandidateRevision);
 
         using var assessmentResponse = await client.GetAsync(
             $"/test/incidents/{executionId}/assessment",
@@ -255,7 +262,8 @@ public sealed class EndToEndMonitoringEvaluationTests
     {
         await using var host = IncidentPilotApplicationHost.Create(
             "Ollama", IncidentPilotApplicationHost.PositiveReplies(), provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
         var correlation = derived.Services.GetRequiredService<IncidentCorrelationService>();
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
 
@@ -263,7 +271,7 @@ public sealed class EndToEndMonitoringEvaluationTests
         probe.Status = 503;
         await monitoring.CheckOnceAsync(TestContext.Current.CancellationToken);
 
-        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
         using var first = await client.PostAsJsonAsync(
             "/test/cto/delegate", new DelegationRequest("First synthetic incident."),
             TestContext.Current.CancellationToken);
@@ -295,7 +303,8 @@ public sealed class EndToEndMonitoringEvaluationTests
     {
         await using var host = IncidentPilotApplicationHost.Create(
             "Ollama", IncidentPilotApplicationHost.PositiveReplies(), provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
         var correlation = derived.Services.GetRequiredService<IncidentCorrelationService>();
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
 
@@ -320,7 +329,7 @@ public sealed class EndToEndMonitoringEvaluationTests
             IncidentPilotApplicationHost.Scope.WebsiteId,
             TestContext.Current.CancellationToken));
 
-        using var recoveredClient = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var recoveredClient = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
         using var recoveredAdmission = await recoveredClient.PostAsJsonAsync(
             "/test/cto/delegate", new DelegationRequest("Recovered evidence cannot authorize work."),
             TestContext.Current.CancellationToken);
@@ -342,9 +351,10 @@ public sealed class EndToEndMonitoringEvaluationTests
     {
         await using var host = IncidentPilotApplicationHost.Create(
             "Ollama", IncidentPilotApplicationHost.PositiveReplies(), provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
-        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
 
         host.Clock.Advance(TimeSpan.FromSeconds(1));
         probe.Exception = new HttpRequestException("synthetic transport failure");
@@ -386,14 +396,15 @@ public sealed class EndToEndMonitoringEvaluationTests
             provideReader: false,
             validationExitCode: exitCode,
             validationOutcome: qaOutcome);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
 
         host.Clock.Advance(TimeSpan.FromSeconds(1));
         probe.Status = 503;
         await monitoring.CheckOnceAsync(TestContext.Current.CancellationToken);
 
-        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived);
+        using var client = SyntheticIntegrationTestHost.CreateOperatorClient(derived.Factory);
         using var delegation = await client.PostAsJsonAsync(
             "/test/cto/delegate", new DelegationRequest("Synthetic failed QA incident."),
             TestContext.Current.CancellationToken);
@@ -428,7 +439,8 @@ public sealed class EndToEndMonitoringEvaluationTests
     {
         await using var host = IncidentPilotApplicationHost.Create(
             "Ollama", IncidentPilotApplicationHost.PositiveReplies(), provideReader: false);
-        await using var derived = CreateDerivedFactory(host, out var probe);
+        await using var derived = CreateDerivedFactory(host);
+        var probe = derived.Probe;
         var correlation = derived.Services.GetRequiredService<IncidentCorrelationService>();
         var monitoring = derived.Services.GetRequiredService<WebsiteMonitoringService>();
 
@@ -436,7 +448,7 @@ public sealed class EndToEndMonitoringEvaluationTests
         probe.Status = 503;
         await monitoring.CheckOnceAsync(TestContext.Current.CancellationToken);
 
-        using var client = derived.CreateClient(new WebApplicationFactoryClientOptions
+        using var client = derived.Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
             AllowAutoRedirect = false
@@ -452,11 +464,10 @@ public sealed class EndToEndMonitoringEvaluationTests
         AssertNoProviderDispatch(host);
     }
 
-    private static WebApplicationFactory<Program> CreateDerivedFactory(
-        IncidentPilotApplicationHost host,
-        out SyntheticProbe probe)
+    private static DerivedMonitoringHost CreateDerivedFactory(
+        IncidentPilotApplicationHost host)
     {
-        probe = new SyntheticProbe();
+        var probe = new SyntheticProbe();
         var approval = new ApprovedWebsiteMonitoring(
             IncidentPilotApplicationHost.Scope,
             new Uri("https://status.example.com/health"),
@@ -464,7 +475,7 @@ public sealed class EndToEndMonitoringEvaluationTests
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(1));
 
-        return host.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        var factory = host.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddWebsiteMonitoring(approval);
 
@@ -479,6 +490,22 @@ public sealed class EndToEndMonitoringEvaluationTests
                 services.Remove(descriptor);
             }
         }));
+
+        return new DerivedMonitoringHost(factory, probe);
+    }
+
+    private sealed class DerivedMonitoringHost(
+        WebApplicationFactory<Program> factory,
+        SyntheticProbe probe) : IAsyncDisposable
+    {
+        internal SyntheticProbe Probe { get; } = probe;
+        internal WebApplicationFactory<Program> Factory { get; } = factory;
+        internal IServiceProvider Services => factory.Services;
+
+        internal HttpClient CreateClient(WebApplicationFactoryClientOptions options) =>
+            factory.CreateClient(options);
+
+        public ValueTask DisposeAsync() => factory.DisposeAsync();
     }
 
     private static void AssertSameCorrelationInstances(
