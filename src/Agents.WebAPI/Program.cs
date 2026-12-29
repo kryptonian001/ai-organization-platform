@@ -235,6 +235,8 @@ builder.Services.AddSingleton<IToolAuditEvidenceReader>(sp =>
 
 builder.Services.AddSingleton(new ApprovedPilotResources(Scope: null));
 
+builder.Services.AddWebsiteMonitoring(approval: null);
+
 builder.Services.AddSingleton<IncidentTriageService>();
 
 builder.Services.AddSingleton<ResourceAuthorization>();
