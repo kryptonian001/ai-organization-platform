@@ -1,6 +1,7 @@
 ﻿using Organization.Application.Interfaces.Monitoring;
 using Organization.Application.Security;
 using Organization.Domain.Incidents;
+using Organization.Application.Services.Incidents;
 
 namespace Organization.Application.Services.Monitoring;
 
@@ -8,7 +9,8 @@ public sealed class WebsiteMonitoringService(
     ApprovedPilotResources approvedResources,
     ApprovedWebsiteMonitoring approval,
     IWebsiteHealthProbe probe,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IncidentCorrelationService? incidentCorrelation = null)
 {
     private readonly SemaphoreSlim _executionGate = new(1, 1);
 
@@ -103,6 +105,8 @@ public sealed class WebsiteMonitoringService(
                 elapsed);
 
             cancellationToken.ThrowIfCancellationRequested();
+
+            incidentCorrelation?.Record(observation,cancellationToken);
 
             Volatile.Write(ref _latest, observation);
 
